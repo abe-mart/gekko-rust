@@ -16,8 +16,10 @@ Release numbers are feature goals, not schedule commitments (spec §23).
 | Phase 0 open items | ⏳ P0-15 (object data, ADR-0009). P0-16 done as a **static** scan — [corpus report](../compatibility/corpus-report.md) |
 | Phase 1 (expression compiler) | ✅ vertical slice done — [phase-1 report](reports/phase-1.md); P1-4a done ([corpus run](../compatibility/corpus-execution.md)); open: P1-16 limitations page, P1-19 upstream issue (needs owner go-ahead) |
 | Phase 2 (automatic differentiation) | ✅ gradient, sparse Jacobian, JVP/VJP, Lagrangian Hessian + HVP — [phase-2 report](reports/phase-2.md), [spec](../numerical/automatic-differentiation.md); P2-R fixtures frozen, local and remote ([P2-R report](reports/p2-r.md)); open: P2-S |
-| Phase 3 (interim solvers, IMODE 1/3) | ✅ `m.solve()` with `SOLVER_EXTENSION="RUST"` — [phase-3 report](reports/phase-3.md), [IPM spec](../numerical/interior-point.md); **drop-in rate 78/107 (73%)** verified by an independent KKT check — [drop-in](../compatibility/drop-in.md). Against frozen APMonitor references (P2-R): **152/212 (72%) local, 154/212 (73%) remote match** — [agreement](../compatibility/reference-agreement.md) (the P2-R harness finds 212 in-scope models; the Phase 3 harness lost models to `id()` reuse) |
-| Next | Phase 4 robust track (filter line search, restoration, sparse LDLᵀ) |
+| Phase 3 (interim solvers, IMODE 1/3) | ✅ `m.solve()` with `SOLVER_EXTENSION="RUST"` — [phase-3 report](reports/phase-3.md), [IPM spec](../numerical/interior-point.md). Drop-in rate at Phase 3 exit, recounted after the harness `id()` fix found by P2-R: 175/210 (83%) KKT-verified |
+| Phase 4 (robust NLP) | ✅ filter line search, feasibility restoration, inertia correction, watchdog — [phase-4 report](reports/phase-4.md), [spec](../numerical/filter-line-search.md). **Drop-in rate 177/210 (84%)** KKT-verified — [drop-in](../compatibility/drop-in.md); against frozen APMonitor references **156/212 (74%) local, 158/212 (75%) remote match** — [agreement](../compatibility/reference-agreement.md). Sparse LDLᵀ moved to the start of Phase 5 by measurement (ADR-0007). Open: P4-C (CUTEst subset with license check), P4-R (restoration stops at an infeasible vertex where IPOPT does not, one corpus start), Ctrl-C during a solve |
+| After Phase 4 | `m.sum` objects and `Connection(a, b)` between two `m.Var` (contracts A-14): 3 corpus models unblocked; **drop-in 179/210 (85%)**, agreement **158/212 local, 160/212 remote** — [phase-4 report](reports/phase-4.md#follow-up-msum-and-connection) |
+| Next | Phase 5 DAE transcription (starts with the sparse backend choice) |
 
 ### 0.1 Plan amendments (2026-11-22, approved by the project owner)
 
@@ -157,7 +159,8 @@ with spec §24 step 2 ("Specify") producing `docs/numerical/<topic>.md` before c
   (contracts §9). Pure-Rust NLP example (ADR-0014). First drop-in rate measurement.
 - **Phase 4 (robust track):** filter line search, restoration, inertia correction, sparse
   factorization (backend chosen with evidence); CUTEst subset with license check. Interim solvers
-  remain as oracles, selectable only explicitly.
+  remain as oracles, selectable only explicitly. *Done 2026-11-22 except the sparse backend
+  (moved to the start of Phase 5 by measurement, ADR-0007) and P4-C, the CUTEst subset.*
 - **Phase 5:** collocation spec incl. `NODES` (A-7), fixed-initial-condition defaults (A-4).
 - **Phase 6:** option→math mapping for every MV/CV option in spec §11.2, each with a
   differential test against the reference backend; runtime sessions; warm start; shifting.

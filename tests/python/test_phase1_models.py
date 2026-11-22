@@ -245,13 +245,15 @@ def test_10_large_flat_sum(no_apmonitor):
     no_apmonitor.assert_clean(m)
 
 
-def test_10b_object_sum_rejected(no_apmonitor):
+def test_10b_object_sum_compiles(no_apmonitor):
+    # m.sum on a list builds a sum object: lowered to the row y = x1 + ... + x5 (A-14).
     m = GEKKO(remote=False)
     xs = [m.Var(value=0.5) for _ in range(5)]
     m.Equation(m.sum(xs) == 1)
-    with pytest.raises(UnsupportedFeatureError) as ei:
-        compile_model(m)
-    assert "obj.sum" in features(ei)
+    c = compile_model(m)
+    assert len(c.variable_names) == 6  # five inputs and the sum's output y (value 0)
+    res = sorted(abs(r) for r in c.evaluate_constraints())
+    assert res == pytest.approx([1.0, 2.5])  # y - 1 and y - Σx at the start
     no_apmonitor.assert_clean(m)
 
 
@@ -357,7 +359,11 @@ def test_12_connection(no_apmonitor):
     y = m.Var(value=1.0)
     m.Equation(x + y == 2)
     m.Connection(x, y)
-    _expect_reject(m, "conn.alias")
+    # y merges into x (A-14): one variable, and the equation becomes x + x = 2.
+    c = compile_model(m)
+    assert c.variable_names == [x.name]
+    assert c.aliases == [(y.name, x.name)]
+    assert c.evaluate_constraints([3.0]) == pytest.approx([4.0])
     no_apmonitor.assert_clean(m)
 
 

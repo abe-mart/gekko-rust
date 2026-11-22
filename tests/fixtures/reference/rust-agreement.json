@@ -9,7 +9,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071912832e-09
+   "x_err": 9.722230071913706e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -17,7 +17,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071912832e-09
+   "x_err": 9.722230071913706e-09
   },
   "rust": {
    "iterations": 11,
@@ -30,17 +30,25 @@
   "group": "corpus",
   "label": "examples/Global_Optimization.ipynb#00c14b7fa01e",
   "local": {
-   "rust_status": "max_iterations",
-   "verdict": "rust fails, reference solves"
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191532e-09
   },
   "remote": {
-   "rust_status": "max_iterations",
-   "verdict": "rust fails, reference solves"
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191532e-09
   },
   "rust": {
-   "iterations": 250,
-   "objective": 947.625785492817,
-   "status": "max_iterations"
+   "iterations": 13,
+   "objective": 936.0000002000002,
+   "status": "converged"
   }
  },
  {
@@ -105,7 +113,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071912356e-09
+   "x_err": 9.722230071911774e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -113,7 +121,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071912356e-09
+   "x_err": 9.722230071911774e-09
   },
   "rust": {
    "iterations": 9,
@@ -153,7 +161,7 @@
   "label": "docs/gekko_examples.ipynb#04071076432f",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -161,7 +169,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -169,7 +177,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -179,7 +187,7 @@
   "label": "examples/gekko_18examples.ipynb#04071076432f",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -187,7 +195,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -195,7 +203,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -283,7 +291,7 @@
   "label": "examples/test_summations.py#0afbf0c02fb3",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -291,7 +299,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -299,7 +307,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -361,23 +369,23 @@
   "label": "e2e/hs71_test.py#0c49cac8f332",
   "local": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "remote": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -387,23 +395,23 @@
   "label": "examples/pickle_test.py#0c49cac8f332",
   "local": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "remote": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -423,23 +431,23 @@
   "label": "hs071_s3",
   "local": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "remote": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -449,7 +457,7 @@
   "label": "fv_status0_imode3_s1",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -457,7 +465,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -465,7 +473,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -479,7 +487,7 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.904764884298264e-08
+   "x_err": 1.904764884798326e-08
   },
   "remote": {
    "f_ref": 951.0,
@@ -487,7 +495,7 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.904764884298264e-08
+   "x_err": 1.904764884798326e-08
   },
   "rust": {
    "iterations": 14,
@@ -601,7 +609,7 @@
   "label": "docs/gekko_examples.ipynb#16aa2ae8949f",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -609,7 +617,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -617,7 +625,7 @@
   },
   "rust": {
    "iterations": 4,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -627,7 +635,7 @@
   "label": "examples/gekko_18examples.ipynb#16aa2ae8949f",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -635,7 +643,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -643,7 +651,7 @@
   },
   "rust": {
    "iterations": 4,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -657,7 +665,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914262e-09
+   "x_err": 9.72223007191728e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -665,10 +673,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914262e-09
+   "x_err": 9.72223007191728e-09
   },
   "rust": {
-   "iterations": 10,
+   "iterations": 11,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -789,7 +797,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072588976e-09
+   "x_err": 9.722230071916776e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -797,10 +805,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072588976e-09
+   "x_err": 9.722230071916776e-09
   },
   "rust": {
-   "iterations": 20,
+   "iterations": 16,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -811,23 +819,23 @@
   "label": "square_singular_start_s1",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 3.3045270222788117e-11
+   "x_err": 3.304319780647555e-11
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 3.3045270222788117e-11
+   "x_err": 3.304319780647555e-11
   },
   "rust": {
    "iterations": 5,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -837,23 +845,23 @@
   "label": "hs071_s1",
   "local": {
    "f_ref": 17.014017289,
-   "f_rust": 17.01401748912007,
-   "obj_err": 1.1109130553067063e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 1.1109287145270552e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 5.760568915182661e-08
+   "x_err": 5.76047238574717e-08
   },
   "remote": {
    "f_ref": 17.014017289,
-   "f_rust": 17.01401748912007,
-   "obj_err": 1.1109130553067063e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 1.1109287145270552e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 5.760568915182661e-08
+   "x_err": 5.76047238574717e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -867,7 +875,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191397e-09
+   "x_err": 9.722230071914632e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -875,7 +883,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191397e-09
+   "x_err": 9.722230071914632e-09
   },
   "rust": {
    "iterations": 12,
@@ -914,17 +922,17 @@
   "group": "corpus",
   "label": "examples/Global_Optimization.ipynb#27a1e6ed15ac",
   "local": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "remote": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "rust": {
-   "iterations": 11,
-   "objective": 963.9170052770892,
-   "status": "line_search_failed"
+   "iterations": 23,
+   "objective": 968.0000000004449,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -1187,11 +1195,26 @@
   "file": "examples/test_matrix.py",
   "group": "corpus",
   "label": "examples/test_matrix.py#2f544669a376",
+  "local": {
+   "f_ref": 5.0,
+   "f_rust": 5.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.353215661542596e-12
+  },
+  "remote": {
+   "f_ref": 5.0,
+   "f_rust": 5.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.353215661542596e-12
+  },
   "rust": {
-   "blocked": [
-    "conn.alias",
-    "obj.sum"
-   ]
+   "iterations": 7,
+   "objective": 5.0,
+   "status": "converged"
   }
  },
  {
@@ -1231,9 +1254,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 8,
-   "objective": 938.7372219467012,
-   "status": "line_search_failed"
+   "iterations": 20,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -1301,7 +1324,7 @@
    "ref_kkt": true,
    "rust_kkt": true,
    "verdict": "different local optimum (rust lower)",
-   "x_err": 7.999999982638878
+   "x_err": 7.999999982638879
   },
   "remote": {
    "f_ref": 951.0,
@@ -1310,10 +1333,10 @@
    "ref_kkt": true,
    "rust_kkt": true,
    "verdict": "different local optimum (rust lower)",
-   "x_err": 7.999999982638878
+   "x_err": 7.999999982638879
   },
   "rust": {
-   "iterations": 10,
+   "iterations": 13,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -1376,7 +1399,7 @@
   "label": "docs/gekko_examples.ipynb#327cabd38ceb",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -1384,7 +1407,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -1392,7 +1415,7 @@
   },
   "rust": {
    "iterations": 5,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -1402,7 +1425,7 @@
   "label": "examples/gekko_18examples.ipynb#327cabd38ceb",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -1410,7 +1433,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -1418,7 +1441,7 @@
   },
   "rust": {
    "iterations": 5,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -1454,23 +1477,23 @@
   "label": "hs006_s1",
   "local": {
    "f_ref": 3.8291151203e-22,
-   "f_rust": 1.1093356479670479e-31,
-   "obj_err": 3.8291151191906645e-22,
+   "f_rust": 0.0,
+   "obj_err": 3.8291151203e-22,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.6653345369377348e-16
+   "x_err": 2.220446049250313e-16
   },
   "remote": {
    "f_ref": 3.8291151203e-22,
-   "f_rust": 1.1093356479670479e-31,
-   "obj_err": 3.8291151191906645e-22,
+   "f_rust": 0.0,
+   "obj_err": 3.8291151203e-22,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.6653345369377348e-16
+   "x_err": 2.220446049250313e-16
   },
   "rust": {
    "iterations": 5,
-   "objective": 1.1093356479670479e-31,
+   "objective": 0.0,
    "status": "converged"
   }
  },
@@ -1615,8 +1638,8 @@
    "verdict": "rust solves, reference fails"
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -1654,23 +1677,23 @@
   "label": "square_singular_start_s3",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 2.8806586745607393e-13
+   "x_err": 2.901382837687076e-13
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 2.8806586745607393e-13
+   "x_err": 2.901382837687076e-13
   },
   "rust": {
    "iterations": 5,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -1684,7 +1707,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914262e-09
+   "x_err": 9.722230071914606e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -1692,7 +1715,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914262e-09
+   "x_err": 9.722230071914606e-09
   },
   "rust": {
    "iterations": 11,
@@ -1930,7 +1953,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071916856e-09
+   "x_err": 9.722230072676327e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -1938,10 +1961,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071916856e-09
+   "x_err": 9.722230072676327e-09
   },
   "rust": {
-   "iterations": 12,
+   "iterations": 15,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -1956,7 +1979,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072592788e-09
+   "x_err": 9.722230073311893e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -1964,10 +1987,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072592788e-09
+   "x_err": 9.722230073311893e-09
   },
   "rust": {
-   "iterations": 20,
+   "iterations": 14,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -2030,23 +2053,23 @@
   "label": "examples/test_hs071.py#56ae7aea5c37",
   "local": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "remote": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -2082,25 +2105,25 @@
   "label": "examples/Optimization_Introduction.ipynb#57adcb665338",
   "local": {
    "f_ref": -0.25000012879,
-   "f_rust": -0.9999997000014229,
-   "obj_err": 0.59999959514998,
+   "f_rust": -0.9999997000014265,
+   "obj_err": 0.5999995951499829,
    "ref_kkt": true,
    "rust_kkt": true,
    "verdict": "different local optimum (rust lower)",
-   "x_err": 0.42857142047352725
+   "x_err": 0.4285714204735273
   },
   "remote": {
    "f_ref": -0.25000012879,
-   "f_rust": -0.9999997000014229,
-   "obj_err": 0.59999959514998,
+   "f_rust": -0.9999997000014265,
+   "obj_err": 0.5999995951499829,
    "ref_kkt": true,
    "rust_kkt": true,
    "verdict": "different local optimum (rust lower)",
-   "x_err": 0.42857142047352725
+   "x_err": 0.4285714204735273
   },
   "rust": {
    "iterations": 8,
-   "objective": -0.9999997000014229,
+   "objective": -0.9999997000014265,
    "status": "converged"
   }
  },
@@ -2221,7 +2244,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191405e-09
+   "x_err": 9.722230071914394e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -2229,10 +2252,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191405e-09
+   "x_err": 9.722230071914394e-09
   },
   "rust": {
-   "iterations": 13,
+   "iterations": 11,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -2274,9 +2297,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 9,
-   "objective": 947.0075636788221,
-   "status": "line_search_failed"
+   "iterations": 21,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -2302,7 +2325,7 @@
    "x_err": 7.999999982638878
   },
   "rust": {
-   "iterations": 28,
+   "iterations": 11,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -2369,7 +2392,7 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.9047648842935366e-08
+   "x_err": 1.9047648825296434e-08
   },
   "remote": {
    "f_ref": 951.0,
@@ -2377,10 +2400,10 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.9047648842935366e-08
+   "x_err": 1.9047648825296434e-08
   },
   "rust": {
-   "iterations": 15,
+   "iterations": 18,
    "objective": 951.0000002000004,
    "status": "converged"
   }
@@ -2405,7 +2428,7 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.9047648825139203e-08
+   "x_err": 1.9047648825296487e-08
   },
   "remote": {
    "f_ref": 951.0,
@@ -2413,10 +2436,10 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.9047648825139203e-08
+   "x_err": 1.9047648825296487e-08
   },
   "rust": {
-   "iterations": 13,
+   "iterations": 14,
    "objective": 951.0000002000004,
    "status": "converged"
   }
@@ -2425,11 +2448,26 @@
   "file": "examples/test_function.py",
   "group": "corpus",
   "label": "examples/test_function.py#6aa8bcf814e1",
+  "local": {
+   "f_ref": 2.3515151887,
+   "f_rust": 2.3515152901654868,
+   "obj_err": 3.0274511964449016e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.0274511964449016e-08
+  },
+  "remote": {
+   "f_ref": 2.3515151887,
+   "f_rust": 2.3515152901654868,
+   "obj_err": 3.0274511964449016e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.0274511964449016e-08
+  },
   "rust": {
-   "blocked": [
-    "conn.alias",
-    "obj.sum"
-   ]
+   "iterations": 8,
+   "objective": 2.3515152901654868,
+   "status": "converged"
   }
  },
  {
@@ -2601,9 +2639,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 5,
-   "objective": 931.7004254754656,
-   "status": "line_search_failed"
+   "iterations": 25,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -2694,7 +2732,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191638e-09
+   "x_err": 9.722230072541251e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -2702,7 +2740,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191638e-09
+   "x_err": 9.722230072541251e-09
   },
   "rust": {
    "iterations": 10,
@@ -2830,23 +2868,23 @@
   "label": "hs006_s3",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 1.1093356479670479e-31,
-   "obj_err": 1.1093356479670479e-31,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.6653345369377348e-16
+   "x_err": 2.220446049250313e-16
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 1.1093356479670479e-31,
-   "obj_err": 1.1093356479670479e-31,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.6653345369377348e-16
+   "x_err": 2.220446049250313e-16
   },
   "rust": {
    "iterations": 5,
-   "objective": 1.1093356479670479e-31,
+   "objective": 0.0,
    "status": "converged"
   }
  },
@@ -2856,7 +2894,7 @@
   "label": "square_newton_s3",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -2864,7 +2902,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -2872,7 +2910,7 @@
   },
   "rust": {
    "iterations": 5,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -2912,7 +2950,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072213979e-09
+   "x_err": 9.722230072483653e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -2920,10 +2958,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072213979e-09
+   "x_err": 9.722230072483653e-09
   },
   "rust": {
-   "iterations": 14,
+   "iterations": 10,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -2965,9 +3003,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 3,
-   "objective": 894.4598375483356,
-   "status": "line_search_failed"
+   "iterations": 25,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -3064,7 +3102,6 @@
   "label": "examples/test_cspline.py#8d6e56ab2ce1",
   "rust": {
    "blocked": [
-    "conn.alias",
     "obj.cspline"
    ]
   }
@@ -3075,7 +3112,7 @@
   "label": "fv_status0_imode3_s3",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -3083,7 +3120,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -3091,7 +3128,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -3132,8 +3169,8 @@
    "verdict": "rust solves, reference fails"
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -3225,7 +3262,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914659e-09
+   "x_err": 9.722230071914526e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -3233,10 +3270,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914659e-09
+   "x_err": 9.722230071914526e-09
   },
   "rust": {
-   "iterations": 10,
+   "iterations": 9,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -3331,7 +3368,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191593e-09
+   "x_err": 9.722230071916009e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -3339,7 +3376,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007191593e-09
+   "x_err": 9.722230071916009e-09
   },
   "rust": {
    "iterations": 10,
@@ -3396,7 +3433,7 @@
    "x_err": 7.999999982638878
   },
   "rust": {
-   "iterations": 17,
+   "iterations": 30,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -3411,7 +3448,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072680165e-09
+   "x_err": 9.72223007319135e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -3419,10 +3456,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072680165e-09
+   "x_err": 9.72223007319135e-09
   },
   "rust": {
-   "iterations": 15,
+   "iterations": 12,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -3461,13 +3498,13 @@
    "verdict": "both fail"
   },
   "remote": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "rust": {
-   "iterations": 3,
-   "objective": 963.7493212830873,
-   "status": "line_search_failed"
+   "iterations": 10,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -3539,7 +3576,6 @@
   "label": "examples/test_thermo.py#a6c275fbe0c4",
   "rust": {
    "blocked": [
-    "conn.alias",
     "model.compounds",
     "obj.unknown"
    ]
@@ -3632,13 +3668,13 @@
    "verdict": "both fail"
   },
   "remote": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "rust": {
-   "iterations": 8,
-   "objective": 923.9009355182401,
-   "status": "line_search_failed"
+   "iterations": 21,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -3652,7 +3688,7 @@
    "ref_kkt": true,
    "rust_kkt": true,
    "verdict": "different local optimum (rust lower)",
-   "x_err": 7.999999982638879
+   "x_err": 7.999999982638878
   },
   "remote": {
    "f_ref": 936.0,
@@ -3660,10 +3696,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071911959e-09
+   "x_err": 9.722230071914368e-09
   },
   "rust": {
-   "iterations": 13,
+   "iterations": 12,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -3699,17 +3735,17 @@
   "group": "corpus",
   "label": "examples/Global_Optimization.ipynb#b20084e25048",
   "local": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "remote": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "rust": {
-   "iterations": 8,
-   "objective": 994.1442567736713,
-   "status": "line_search_failed"
+   "iterations": 13,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -3795,17 +3831,17 @@
   "group": "corpus",
   "label": "examples/Global_Optimization.ipynb#b6ac13f54ce1",
   "local": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "remote": {
-   "rust_status": "line_search_failed",
+   "rust_status": "locally_infeasible",
    "verdict": "rust fails, reference solves"
   },
   "rust": {
-   "iterations": 8,
-   "objective": 994.1442567736713,
-   "status": "line_search_failed"
+   "iterations": 13,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -3818,7 +3854,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071912197e-09
+   "x_err": 9.72223007211702e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -3826,10 +3862,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071912197e-09
+   "x_err": 9.72223007211702e-09
   },
   "rust": {
-   "iterations": 13,
+   "iterations": 12,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -3870,7 +3906,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071913468e-09
+   "x_err": 9.72223007191593e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -3878,10 +3914,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071913468e-09
+   "x_err": 9.72223007191593e-09
   },
   "rust": {
-   "iterations": 13,
+   "iterations": 12,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -3944,7 +3980,7 @@
   "label": "examples/test_mixer.py#b95c44383f18",
   "rust": {
    "blocked": [
-    "conn.alias",
+    "conn.fixed_value",
     "model.compounds",
     "obj.unknown"
    ]
@@ -3956,23 +3992,23 @@
   "label": "examples/Optimization_Introduction.ipynb#badb181f3e99",
   "local": {
    "f_ref": -66.14823499,
-   "f_rust": -66.14823498990664,
-   "obj_err": 1.3904358840225884e-12,
+   "f_rust": -66.14823498990663,
+   "obj_err": 1.3906475180993042e-12,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 4.635541826759179e-11
+   "x_err": 4.63555041510379e-11
   },
   "remote": {
    "f_ref": -66.14823499,
-   "f_rust": -66.14823498990664,
-   "obj_err": 1.3904358840225884e-12,
+   "f_rust": -66.14823498990663,
+   "obj_err": 1.3906475180993042e-12,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 4.635541826759179e-11
+   "x_err": 4.63555041510379e-11
   },
   "rust": {
    "iterations": 9,
-   "objective": -66.14823498990664,
+   "objective": -66.14823498990663,
    "status": "converged"
   }
  },
@@ -4036,7 +4072,7 @@
   "label": "examples/rosenbrock_ndim.py#bc716e7ec7ff",
   "local": {
    "f_ref": 1.1683653994e-08,
-   "f_rust": 4.576967045582596e-15,
+   "f_rust": 4.576967045582597e-15,
    "obj_err": 1.168364928052524e-08,
    "rust_kkt": true,
    "verdict": "match",
@@ -4044,7 +4080,7 @@
   },
   "remote": {
    "f_ref": 1.1679497379e-08,
-   "f_rust": 4.576967045582596e-15,
+   "f_rust": 4.576967045582597e-15,
    "obj_err": 1.167949266562235e-08,
    "rust_kkt": true,
    "verdict": "match",
@@ -4052,7 +4088,7 @@
   },
   "rust": {
    "iterations": 15,
-   "objective": 4.576967045582596e-15,
+   "objective": 4.576967045582597e-15,
    "status": "converged"
   }
  },
@@ -4098,7 +4134,6 @@
   "label": "examples/test_arrays.py#bfab23db229d",
   "rust": {
    "blocked": [
-    "conn.alias",
     "obj.axb"
    ]
   }
@@ -4166,9 +4201,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 7,
-   "objective": 962.5160121054141,
-   "status": "line_search_failed"
+   "iterations": 22,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -4177,25 +4212,23 @@
   "label": "examples/Global_Optimization.ipynb#c4278f22d077",
   "local": {
    "f_ref": 936.0,
-   "f_rust": 951.0000002000004,
-   "obj_err": 0.016008538100320584,
-   "ref_kkt": true,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
-   "verdict": "different local optimum (reference lower)",
-   "x_err": 6.999999973333293
+   "verdict": "match",
+   "x_err": 9.722230072863415e-09
   },
   "remote": {
    "f_ref": 936.0,
-   "f_rust": 951.0000002000004,
-   "obj_err": 0.016008538100320584,
-   "ref_kkt": true,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
-   "verdict": "different local optimum (reference lower)",
-   "x_err": 6.999999973333293
+   "verdict": "match",
+   "x_err": 9.722230072863415e-09
   },
   "rust": {
-   "iterations": 15,
-   "objective": 951.0000002000004,
+   "iterations": 19,
+   "objective": 936.0000002000002,
    "status": "converged"
   }
  },
@@ -4205,7 +4238,7 @@
   "label": "examples/test_arc_hypbolics.py#c492668c560f",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -4213,7 +4246,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -4221,7 +4254,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -4261,7 +4294,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072636622e-09
+   "x_err": 9.722230071916856e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -4269,10 +4302,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072636622e-09
+   "x_err": 9.722230071916856e-09
   },
   "rust": {
-   "iterations": 14,
+   "iterations": 13,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -4287,7 +4320,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914976e-09
+   "x_err": 9.722230071913785e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -4295,10 +4328,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071914976e-09
+   "x_err": 9.722230071913785e-09
   },
   "rust": {
-   "iterations": 11,
+   "iterations": 10,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -4335,7 +4368,7 @@
   "label": "examples/test_summations.py#c8e16ee37b8b",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -4343,7 +4376,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -4351,7 +4384,7 @@
   },
   "rust": {
    "iterations": 1,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -4359,11 +4392,18 @@
   "file": "examples/test_summations.py",
   "group": "corpus",
   "label": "examples/test_summations.py#ca6ef2fd2a8c",
+  "local": {
+   "rust_status": "linear_solver_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "remote": {
+   "rust_status": "linear_solver_failed",
+   "verdict": "rust fails, reference solves"
+  },
   "rust": {
-   "blocked": [
-    "conn.alias",
-    "obj.sum"
-   ]
+   "iterations": 0,
+   "objective": -0.0,
+   "status": "linear_solver_failed"
   }
  },
  {
@@ -4428,7 +4468,7 @@
   "label": "square_newton_s1",
   "local": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -4436,7 +4476,7 @@
   },
   "remote": {
    "f_ref": 0.0,
-   "f_rust": 0.0,
+   "f_rust": -0.0,
    "obj_err": 0.0,
    "rust_kkt": true,
    "verdict": "match",
@@ -4444,7 +4484,7 @@
   },
   "rust": {
    "iterations": 5,
-   "objective": 0.0,
+   "objective": -0.0,
    "status": "converged"
   }
  },
@@ -4510,7 +4550,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072281636e-09
+   "x_err": 9.72223007191757e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -4518,10 +4558,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230072281636e-09
+   "x_err": 9.72223007191757e-09
   },
   "rust": {
-   "iterations": 12,
+   "iterations": 11,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -4537,9 +4577,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 3,
-   "objective": 0.0,
-   "status": "line_search_failed"
+   "iterations": 8,
+   "objective": -0.0,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -4600,23 +4640,23 @@
   "label": "examples/Optimization_Introduction.ipynb#d247e91816bd",
   "local": {
    "f_ref": 17.014017127,
-   "f_rust": 17.01401748912007,
-   "obj_err": 2.0102127695423907e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 2.0102284287628806e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.747081751659059e-08
+   "x_err": 1.747033790025762e-08
   },
   "remote": {
    "f_ref": 17.01401725,
-   "f_rust": 17.01401748912007,
-   "obj_err": 1.3274111474251126e-08,
+   "f_rust": 17.014017489122892,
+   "obj_err": 1.3274268066454954e-08,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 5.041902880857435e-08
+   "x_err": 5.0418063514212505e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 17.01401748912007,
+   "iterations": 8,
+   "objective": 17.014017489122892,
    "status": "converged"
   }
  },
@@ -4705,9 +4745,7 @@
   "label": "examples/test_sum.py#d755cfa0e1b2",
   "rust": {
    "blocked": [
-    "conn.alias",
-    "entity.integer",
-    "obj.sum"
+    "entity.integer"
    ]
   }
  },
@@ -4721,7 +4759,7 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.9047648825289816e-08
+   "x_err": 1.9047648825248312e-08
   },
   "remote": {
    "f_ref": 951.0,
@@ -4729,7 +4767,7 @@
    "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 1.9047648825289816e-08
+   "x_err": 1.9047648825248312e-08
   },
   "rust": {
    "iterations": 10,
@@ -5012,9 +5050,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 3,
-   "objective": 0.0,
-   "status": "line_search_failed"
+   "iterations": 8,
+   "objective": -0.0,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -5049,7 +5087,6 @@
   "label": "examples/test_bspline.py#e46e54cc3a6e",
   "rust": {
    "blocked": [
-    "conn.alias",
     "obj.bspline"
    ]
   }
@@ -5093,9 +5130,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 6,
-   "objective": 969.998836679344,
-   "status": "line_search_failed"
+   "iterations": 20,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -5103,17 +5140,25 @@
   "group": "corpus",
   "label": "examples/Global_Optimization.ipynb#ea8d07956076",
   "local": {
-   "rust_status": "line_search_failed",
-   "verdict": "rust fails, reference solves"
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648843606216e-08
   },
   "remote": {
-   "rust_status": "line_search_failed",
-   "verdict": "rust fails, reference solves"
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648843606216e-08
   },
   "rust": {
-   "iterations": 7,
-   "objective": 963.2005727423902,
-   "status": "line_search_failed"
+   "iterations": 12,
+   "objective": 951.0000002000004,
+   "status": "converged"
   }
  },
  {
@@ -5336,7 +5381,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007247235e-09
+   "x_err": 9.72223007254689e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -5344,10 +5389,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.72223007247235e-09
+   "x_err": 9.72223007254689e-09
   },
   "rust": {
-   "iterations": 15,
+   "iterations": 13,
    "objective": 936.0000002000002,
    "status": "converged"
   }
@@ -5384,7 +5429,6 @@
   "label": "examples/test_pwl.py#f3133ed828c0",
   "rust": {
    "blocked": [
-    "conn.alias",
     "obj.pwl"
    ]
   }
@@ -5447,25 +5491,23 @@
   "label": "examples/Global_Optimization.ipynb#f56bd7d1c939",
   "local": {
    "f_ref": 951.0,
-   "f_rust": 936.0000002000002,
-   "obj_err": 0.015756302310924203,
-   "ref_kkt": true,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
-   "verdict": "different local optimum (rust lower)",
-   "x_err": 7.999999982638878
+   "verdict": "match",
+   "x_err": 1.9047648847732378e-08
   },
   "remote": {
    "f_ref": 951.0,
-   "f_rust": 936.0000002000002,
-   "obj_err": 0.015756302310924203,
-   "ref_kkt": true,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
    "rust_kkt": true,
-   "verdict": "different local optimum (rust lower)",
-   "x_err": 7.999999982638878
+   "verdict": "match",
+   "x_err": 1.9047648847732378e-08
   },
   "rust": {
-   "iterations": 22,
-   "objective": 936.0000002000002,
+   "iterations": 14,
+   "objective": 951.0000002000004,
    "status": "converged"
   }
  },
@@ -5558,9 +5600,9 @@
    "verdict": "both fail"
   },
   "rust": {
-   "iterations": 9,
-   "objective": 961.9124923689545,
-   "status": "line_search_failed"
+   "iterations": 22,
+   "objective": 968.0000000001185,
+   "status": "locally_infeasible"
   }
  },
  {
@@ -5663,7 +5705,7 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071913653e-09
+   "x_err": 9.722230071915585e-09
   },
   "remote": {
    "f_ref": 936.0,
@@ -5671,10 +5713,10 @@
    "obj_err": 2.1344734114900892e-10,
    "rust_kkt": true,
    "verdict": "match",
-   "x_err": 9.722230071913653e-09
+   "x_err": 9.722230071915585e-09
   },
   "rust": {
-   "iterations": 11,
+   "iterations": 10,
    "objective": 936.0000002000002,
    "status": "converged"
   }

@@ -62,6 +62,98 @@ fn object_feature(ty: &str) -> &'static str {
     }
 }
 
+/// One string of `m._connections` (contracts §7).
+#[derive(Clone, Debug, PartialEq)]
+enum Conn {
+    /// `a=b`: `Connection(a, b)`; `b` becomes an alias of `a` (A-14).
+    Alias(String, String),
+    /// Any connection that names an object attribute (`obj.attr`), with the objects it names.
+    /// `port` is `(var, obj, attr)` for the plain form `var = obj.attr` that object ports use
+    /// (`sum` objects: `x[i]` and `y`, contracts §8).
+    Object {
+        objects: Vec<String>,
+        port: Option<(String, String, String)>,
+    },
+    /// Forms that need a time horizon or value pinning, with their manifest feature id.
+    Other(&'static str),
+    /// Not a form GEKKO 1.3.3 emits.
+    Malformed,
+}
+
+fn is_name(t: &str) -> bool {
+    !t.is_empty()
+        && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !t.starts_with(|c: char| c.is_ascii_digit())
+}
+
+fn parse_connection(s: &str) -> Conn {
+    let Some((l, r)) = s.split_once('=') else {
+        return Conn::Malformed;
+    };
+    let (l, r) = (l.trim(), r.trim());
+    if l.starts_with("p(") || r.starts_with("p(") {
+        return Conn::Other("conn.position");
+    }
+    let object_of = |t: &str| t.split_once('.').map(|(o, _)| o.to_string());
+    let objects: Vec<String> = [l, r].iter().filter_map(|t| object_of(t)).collect();
+    if !objects.is_empty() {
+        if objects.iter().any(|o| !is_name(o)) {
+            return Conn::Malformed;
+        }
+        let port = match (is_name(l), r.split_once('.')) {
+            (true, Some((o, attr))) => Some((l.to_string(), o.to_string(), attr.to_string())),
+            _ => None,
+        };
+        return Conn::Object { objects, port };
+    }
+    if r == "fixed" || r.parse::<f64>().is_ok() {
+        return Conn::Other("conn.fixed_value");
+    }
+    if r == "calculated" {
+        return Conn::Other("conn.free");
+    }
+    if is_name(l) && is_name(r) {
+        Conn::Alias(l.to_string(), r.to_string())
+    } else {
+        Conn::Malformed
+    }
+}
+
+/// Merged variables from `Connection(a, b)` between two `m.Var`s, as `(alias, target)` with
+/// chains resolved to the first variable (A-14). Invalid connections are left to [`lower`].
+pub fn connection_aliases(raw: &RawModel) -> Vec<(String, String)> {
+    let is_var: std::collections::HashSet<&str> = raw
+        .variables
+        .iter()
+        .filter(|v| v.class == EntityClass::Var)
+        .map(|v| v.name.as_str())
+        .collect();
+    let mut parent: HashMap<String, String> = HashMap::new();
+    let find = |parent: &HashMap<String, String>, mut n: String| {
+        while let Some(p) = parent.get(&n) {
+            n = p.clone();
+        }
+        n
+    };
+    for c in &raw.connections {
+        if let Conn::Alias(a, b) = parse_connection(c) {
+            if !is_var.contains(a.as_str()) || !is_var.contains(b.as_str()) {
+                continue;
+            }
+            let (ra, rb) = (find(&parent, a), find(&parent, b));
+            if ra != rb {
+                parent.insert(rb, ra);
+            }
+        }
+    }
+    let mut out: Vec<(String, String)> = parent
+        .keys()
+        .map(|k| (k.clone(), find(&parent, k.clone())))
+        .collect();
+    out.sort();
+    out
+}
+
 /// Lower a raw GEKKO model to the IR.
 pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError> {
     let mut diags: Vec<Diagnostic> = Vec::new();
@@ -113,26 +205,132 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             .entity("m.options.IMODE"),
         );
     }
-    for c in &raw.connections {
-        diags.push(
-            unsupported("connections are not supported yet", "conn.alias")
-                .entity("connection")
-                .at(c.clone(), None),
-        );
-    }
+    // ---- objects and connections (contracts §7–§8) ------------------------------------------
+    // Supported: `sum` objects (y = Σ xᵢ) and `Connection(a, b)` between two m.Var (A-14).
+    let mut sums: Vec<(String, usize)> = Vec::new();
+    let mut unsupported_objects: Vec<String> = Vec::new();
     for o in &raw.objects {
         let (name, ty) = o
             .split_once('=')
             .map(|(a, b)| (a.trim(), b.trim()))
             .unwrap_or((o.as_str(), "?"));
         let ty_base = ty.split('(').next().unwrap_or(ty).trim();
-        diags.push(
-            unsupported(
-                format!("GEKKO object '{name}' of type '{ty_base}' is not supported yet"),
-                object_feature(ty_base),
-            )
-            .entity(format!("object {name}")),
-        );
+        let arg = ty
+            .strip_prefix(ty_base)
+            .map(str::trim)
+            .and_then(|t| t.strip_prefix('('))
+            .and_then(|t| t.strip_suffix(')'))
+            .and_then(|t| t.trim().parse::<usize>().ok());
+        match (ty_base, arg) {
+            ("sum", Some(n)) => sums.push((name.to_string(), n)),
+            _ => {
+                unsupported_objects.push(name.to_string());
+                diags.push(
+                    unsupported(
+                        format!("GEKKO object '{name}' of type '{ty_base}' is not supported yet"),
+                        object_feature(ty_base),
+                    )
+                    .entity(format!("object {name}")),
+                );
+            }
+        }
+    }
+    let var_class: HashMap<&str, EntityClass> = raw
+        .variables
+        .iter()
+        .chain(&raw.parameters)
+        .map(|e| (e.name.as_str(), e.class))
+        .collect();
+    let aliases: HashMap<String, String> = connection_aliases(raw).into_iter().collect();
+    // Port bindings per sum object: x[1..n] and y.
+    let mut ports: HashMap<&str, (Vec<Vec<String>>, Vec<String>)> = sums
+        .iter()
+        .map(|(name, n)| (name.as_str(), (vec![Vec::new(); *n], Vec::new())))
+        .collect();
+    for c in &raw.connections {
+        let bad = |msg: String| {
+            Diagnostic::new(ErrorKind::InvalidModel, msg)
+                .entity("connection")
+                .at(c.clone(), None)
+        };
+        match parse_connection(c) {
+            Conn::Alias(a, b) => {
+                let ca = var_class.get(a.as_str()).copied();
+                let cb = var_class.get(b.as_str()).copied();
+                match (ca, cb) {
+                    (Some(EntityClass::Var), Some(EntityClass::Var)) => {}
+                    (None, _) | (_, None) => {
+                        let n = if ca.is_none() { &a } else { &b };
+                        diags.push(
+                            Diagnostic::new(
+                                ErrorKind::UnknownName,
+                                format!("connection refers to unknown variable '{n}'"),
+                            )
+                            .entity("connection")
+                            .at(c.clone(), None),
+                        );
+                    }
+                    _ => diags.push(
+                        unsupported(
+                            "Connection(a, b) is supported only between two m.Var (not parameters, FV/MV or SV/CV)",
+                            "conn.alias",
+                        )
+                        .entity("connection")
+                        .at(c.clone(), None),
+                    ),
+                }
+            }
+            Conn::Object { objects, port } => {
+                if objects.iter().any(|o| unsupported_objects.contains(o)) {
+                    continue; // the object itself is already reported as unsupported
+                }
+                if let Some(o) = objects.iter().find(|o| !ports.contains_key(o.as_str())) {
+                    diags.push(bad(format!("connection to unknown object '{o}'")));
+                    continue;
+                }
+                let Some((var, obj, attr)) = port else {
+                    diags.push(bad(
+                        "sum objects are connected only as 'v = sum_k.x[i]' or 'v = sum_k.y'"
+                            .into(),
+                    ));
+                    continue;
+                };
+                if !var_class.contains_key(var.as_str()) {
+                    diags.push(
+                        Diagnostic::new(
+                            ErrorKind::UnknownName,
+                            format!("connection refers to unknown variable '{var}'"),
+                        )
+                        .entity("connection")
+                        .at(c.clone(), None),
+                    );
+                    continue;
+                }
+                let (xs, ys) = ports.get_mut(obj.as_str()).expect("checked above");
+                let index = attr
+                    .strip_prefix("x[")
+                    .and_then(|t| t.strip_suffix(']'))
+                    .and_then(|t| t.parse::<usize>().ok());
+                match (attr.as_str(), index) {
+                    ("y", _) => ys.push(var),
+                    (_, Some(i)) if (1..=xs.len()).contains(&i) => xs[i - 1].push(var),
+                    (_, Some(i)) => diags.push(bad(format!(
+                        "object '{obj}' has inputs x[1]..x[{}], got x[{i}]",
+                        xs.len()
+                    ))),
+                    _ => diags.push(bad(format!("sum object '{obj}' has no attribute '{attr}'"))),
+                }
+            }
+            Conn::Other(feature) => diags.push(
+                unsupported(
+                    "this connection form is not supported yet (it needs a time horizon or pins a value)",
+                    feature,
+                )
+                .entity("connection")
+                .at(c.clone(), None),
+            ),
+            Conn::Malformed => diags.push(bad("unrecognized connection string".into())),
+        }
     }
     if purpose == LowerPurpose::Solve && !raw.solver_options.is_empty() {
         diags.push(
@@ -187,6 +385,10 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     for v in &raw.variables {
         let value = entity_scalar(v, imode, &mut diags);
         check_entity(v, imode, &mut diags);
+        if aliases.contains_key(&v.name) {
+            // Merged into its target by Connection (A-14): no variable of its own.
+            continue;
+        }
         if let (Some(l), Some(u)) = (v.lower, v.upper) {
             if l > u {
                 diags.push(
@@ -200,6 +402,11 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         }
         let id = b.variable(&v.name, value, v.lower, v.upper);
         define(&mut syms, &mut diags, &v.name, Sym::Var(id), "variable");
+    }
+    for (alias, target) in &aliases {
+        if let Some(t) = syms.get(target).copied() {
+            define(&mut syms, &mut diags, alias, t, "variable");
+        }
     }
 
     // ---- intermediates (in declaration order; may reference earlier ones) -------------------
@@ -249,6 +456,64 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 diags.extend(l.err());
                 diags.extend(r.err());
             }
+        }
+    }
+
+    // ---- sum objects: y = x[1] + ... + x[n] --------------------------------------------------
+    for (name, _) in &sums {
+        let (xs, ys) = &ports[name.as_str()];
+        let label = format!("object {name}");
+        let one = |names: &[String], port: String, diags: &mut Vec<Diagnostic>| match names {
+            [v] => Some(v.clone()),
+            _ => {
+                diags.push(
+                    Diagnostic::new(
+                        ErrorKind::InvalidModel,
+                        format!(
+                            "port {port} of sum object '{name}' must be connected exactly once, found {}",
+                            names.len()
+                        ),
+                    )
+                    .entity(label.clone()),
+                );
+                None
+            }
+        };
+        let y = one(ys, "y".into(), &mut diags);
+        let x: Vec<Option<String>> = xs
+            .iter()
+            .enumerate()
+            .map(|(i, v)| one(v, format!("x[{}]", i + 1), &mut diags))
+            .collect();
+        let (Some(y), Some(x)) = (y, x.into_iter().collect::<Option<Vec<String>>>()) else {
+            continue;
+        };
+        let expr_of = |b: &mut ModelBuilder, n: &str| match syms.get(n) {
+            Some(Sym::Var(id)) => Some(b.var(*id)),
+            Some(Sym::Param(id)) => Some(b.param(*id)),
+            Some(Sym::Const(v)) => Some(b.num(*v)),
+            _ => None,
+        };
+        let mut total = b.num(0.0);
+        let mut ok = true;
+        for n in &x {
+            match expr_of(&mut b, n) {
+                Some(e) => total = b.add(total, e),
+                None => ok = false,
+            }
+        }
+        match (ok, expr_of(&mut b, &y)) {
+            (true, Some(ye)) => {
+                let src = format!("{y} = sum({})", x.join(", "));
+                b.equal(ye, total, origin(label, Some(&src)));
+            }
+            _ => diags.push(
+                Diagnostic::new(
+                    ErrorKind::InvalidModel,
+                    format!("sum object '{name}' is connected to something that is not a variable or parameter"),
+                )
+                .entity(label),
+            ),
         }
     }
 
@@ -541,8 +806,15 @@ mod tests {
         iv.integer = true;
         r.variables = vec![var("x", 1.0), var("x", 2.0), iv];
         r.equations = vec!["y=1".into(), "(x+".into(), "$x=1".into()];
-        r.objects = vec!["sum_1 = sum(3)".into()];
-        r.connections = vec!["v1 = sum_1.x[1]".into()];
+        r.objects = vec!["pwl_1 = pwl".into()];
+        // Attribute connections of an unsupported object are covered by the object's own
+        // diagnostic (test_mixer.py, test_pwl.py in the corpus).
+        r.connections = vec![
+            "x = fixed".into(),
+            "x = pwl_1.x".into(),
+            "pwl_1.y=0".into(),
+            "pwl_1.*=pwl_1.inlet[1].*".into(),
+        ];
         r.raw_apm = vec!["Model\nEnd Model".into()];
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         let kinds: Vec<_> = e
@@ -558,13 +830,91 @@ mod tests {
             Some("model.remote_true")
         ));
         assert!(has(ErrorKind::UnsupportedFeature, Some("entity.integer")));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("obj.sum")));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("conn.alias")));
+        assert!(has(ErrorKind::UnsupportedFeature, Some("obj.pwl")));
+        assert!(has(ErrorKind::UnsupportedFeature, Some("conn.fixed_value")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("model.raw")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("expr.derivative")));
         assert!(has(ErrorKind::DuplicateName, None));
         assert!(has(ErrorKind::UnknownName, None));
         assert!(has(ErrorKind::ParseError, None));
+        assert!(!e.diagnostics.iter().any(
+            |d| d.kind == ErrorKind::InvalidModel && d.entity.as_deref() == Some("connection")
+        ));
+    }
+
+    #[test]
+    fn sum_object_and_alias() {
+        // y = sum(v1, v2, v3) with v3 merged into v2 by Connection(v2, v3).
+        let mut r = base();
+        r.variables = vec![
+            var("v1", 1.0),
+            var("v2", 2.0),
+            var("v3", 9.0),
+            var("y", 0.0),
+        ];
+        r.objects = vec!["sum_1 = sum(3)".into()];
+        r.connections = vec![
+            "v1 = sum_1.x[1]".into(),
+            "v2 = sum_1.x[2]".into(),
+            "v3 = sum_1.x[3]".into(),
+            "y = sum_1.y".into(),
+            "v2=v3".into(),
+        ];
+        assert_eq!(
+            connection_aliases(&r),
+            vec![("v3".to_string(), "v2".to_string())]
+        );
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Evaluate).unwrap()).unwrap();
+        // Variables v1, v2, y; the sum row is y - (v1 + v2 + v2) = 0.
+        assert_eq!(c.model().variables.len(), 3);
+        let res = c.evaluate_constraints(&[1.0, 2.0, 5.0], &[]).unwrap();
+        assert_eq!(res.len(), 1);
+        assert!((res[0].abs() - 0.0).abs() < 1e-12, "{res:?}");
+        let res = c.evaluate_constraints(&[1.0, 2.0, 4.0], &[]).unwrap();
+        assert!((res[0].abs() - 1.0).abs() < 1e-12, "{res:?}");
+    }
+
+    #[test]
+    fn alias_chains_resolve_to_first() {
+        let mut r = base();
+        r.variables = vec![var("a", 0.0), var("b", 0.0), var("c", 0.0)];
+        r.connections = vec!["b=c".into(), "a=b".into()];
+        assert_eq!(
+            connection_aliases(&r),
+            vec![
+                ("b".to_string(), "a".to_string()),
+                ("c".to_string(), "a".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn bad_connections_are_reported() {
+        let mut r = base();
+        let mut p = var("p", 0.0);
+        p.class = EntityClass::Param;
+        r.variables = vec![var("v1", 0.0), var("y", 0.0)];
+        r.parameters = vec![p];
+        r.objects = vec!["sum_1 = sum(2)".into()];
+        r.connections = vec![
+            "v1 = sum_1.x[3]".into(), // index out of range
+            "y = sum_2.y".into(),     // unknown object
+            "v1=p".into(),            // Var = Param
+            "v1=zz".into(),           // unknown name
+            "y = sum_1.y".into(),
+        ];
+        let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
+        let has = |k: ErrorKind, f: Option<&str>, text: &str| {
+            e.diagnostics
+                .iter()
+                .any(|d| d.kind == k && d.feature.as_deref() == f && d.message.contains(text))
+        };
+        assert!(has(ErrorKind::InvalidModel, None, "x[3]"));
+        assert!(has(ErrorKind::InvalidModel, None, "unknown object 'sum_2'"));
+        assert!(has(ErrorKind::UnsupportedFeature, Some("conn.alias"), ""));
+        assert!(has(ErrorKind::UnknownName, None, "'zz'"));
+        // sum_1.x[1] and x[2] are never bound
+        assert!(has(ErrorKind::InvalidModel, None, "sum_1"));
     }
 
     #[test]

@@ -187,12 +187,18 @@ def _patch_gekko():
 
     def solve(self, *_a, **_k):
         with _LOCK:  # threaded examples call solve() concurrently
-            n = PER_MODEL.get(id(self), 0) + 1
-            PER_MODEL[id(self)] = n
+            # A serial number, not id(self): CPython reuses the id of a collected model, so a
+            # new model built in a loop looked like a second solve of the previous one and was
+            # dropped (found by P2-R: 107 instead of 212 in-scope models).
+            serial = self.__dict__.get("_rust_serial")
+            if serial is None:
+                serial = self.__dict__["_rust_serial"] = len(PER_MODEL)
+            n = PER_MODEL.get(serial, 0) + 1
+            PER_MODEL[serial] = n
             if n > MAX_PER_MODEL or _RESERVED[0] >= MAX_SOLVES:
                 raise StopScript()
             _RESERVED[0] += 1
-        rec = {"model": id(self) % 100003, "call": n}
+        rec = {"model": serial, "call": n}
         try:
             raw = gekko_rust.inspect(self)
             rec["raw"] = raw

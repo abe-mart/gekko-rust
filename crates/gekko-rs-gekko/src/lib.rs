@@ -21,5 +21,5 @@ pub mod raw;
 #[cfg(feature = "python")]
 mod python;
 
-pub use lower::{lower, LowerPurpose};
+pub use lower::{connection_aliases, lower, LowerPurpose};
 pub use raw::RawModel;

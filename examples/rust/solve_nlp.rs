@@ -20,7 +20,7 @@ use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::builder::{origin, ModelBuilder};
 use gekko_rs_core::model::Sense;
 use gekko_rs_core::{CompiledModel, ExprId};
-use gekko_rs_solvers::{solve, SolveOptions};
+use gekko_rs_solvers::{solve, Algorithm, SolveOptions};
 use std::time::Instant;
 
 fn pow2(b: &mut ModelBuilder, e: ExprId) -> ExprId {
@@ -95,7 +95,7 @@ fn chained_rosenbrock(n: usize, classical_start: bool) -> ModelBuilder {
     b
 }
 
-fn run(name: &str, b: ModelBuilder, max_iter: usize) {
+fn run(name: &str, b: ModelBuilder, max_iter: usize, algorithm: Algorithm) {
     let t0 = Instant::now();
     let d = DiffModel::new(CompiledModel::new(b.finish()).expect("valid model"));
     let setup = t0.elapsed().as_secs_f64();
@@ -107,10 +107,16 @@ fn run(name: &str, b: ModelBuilder, max_iter: usize) {
     let opts = SolveOptions {
         tol: 1e-8,
         max_iter,
-        log: false,
+        log: std::env::var("GKLOG").is_ok(),
+        algorithm,
         ..Default::default()
     };
     let r = solve(&d, &p, &opts).expect("model evaluates");
+    if std::env::var("GKLOG").is_ok() && !r.status.is_success() {
+        for it in r.log.iter().take(60) {
+            eprintln!("{it:?}");
+        }
+    }
     let xmax = r.x.iter().fold(0.0f64, |m, v| m.max((v - 1.0).abs()));
     println!(
         "{name:<28} {:>10} {:>5} it  f = {:<14.9} inf_pr {:.1e}  inf_du {:.1e}  max|x-1| {:.1e}  setup {:.3}s  solve {:.3}s",
@@ -141,19 +147,25 @@ fn main() {
     println!("  f = {:.10} (reference 17.0140173)", r.objective);
     println!();
     println!("Scaling (start 0.5, x >= 0):");
-    for n in [100, 250, 500, 1000, 1500] {
-        run(
-            &format!("chained Rosenbrock n={n}"),
-            chained_rosenbrock(n, false),
-            250,
-        );
+    for alg in [Algorithm::Filter, Algorithm::Interim] {
+        for n in [100, 250, 500, 1000, 1500] {
+            run(
+                &format!("{alg:?} chained Rosenbrock n={n}"),
+                chained_rosenbrock(n, false),
+                250,
+                alg,
+            );
+        }
     }
     println!("Classical start (-1.2, 1, ...):");
-    for n in [10, 50] {
-        run(
-            &format!("chained Rosenbrock n={n}"),
-            chained_rosenbrock(n, true),
-            1000,
-        );
+    for alg in [Algorithm::Filter, Algorithm::Interim] {
+        for n in [10, 50, 200] {
+            run(
+                &format!("{alg:?} chained Rosenbrock n={n}"),
+                chained_rosenbrock(n, true),
+                1000,
+                alg,
+            );
+        }
     }
 }

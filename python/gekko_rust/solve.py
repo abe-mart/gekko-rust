@@ -33,6 +33,7 @@ LOG_COLUMNS = (
     "alpha_pr",
     "alpha_du",
     "ls_trials",
+    "restoration",
 )
 
 
@@ -71,6 +72,7 @@ class RustSolveResult:
         self.scaled_error: float = report["scaled_error"]
         self.x: list = list(report["x"])
         self.variable_names: list = list(compiled.variable_names)
+        self.aliases: list = [tuple(a) for a in compiled.aliases]
         self.parameters: list = list(p)
         self.parameter_names: list = list(compiled.parameter_names)
         self.intermediates: list = list(report["intermediates"])
@@ -125,7 +127,7 @@ def solver_options(m: Any) -> dict:
 def _print_log(res: RustSolveResult, compiled: Any) -> None:
     n_free = len(res.variable_names)
     print("-" * 74)
-    print(" gekko_rust: Rust interior-point solver (interim dense track, ADR-0007)")
+    print(f" gekko_rust: Rust interior-point solver ({res.options['algorithm']} method, ADR-0007)")
     print(f" Variables: {n_free}   Constraints: {compiled.num_constraints}")
     print(f" Options: tol={res.options['tol']:g} max_iter={res.options['max_iter']}")
     print("-" * 74)
@@ -133,8 +135,9 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
     for r in res.log:
         lmu = math.log10(r["mu"]) if r["mu"] > 0 else float("-inf")
         lrg = f"{math.log10(r['delta_w']):6.1f}" if r["delta_w"] > 0 else "     -"
+        mark = "r" if r["restoration"] else " "
         print(
-            f" {r['iter']:4d}  {r['objective']: .7e}  {r['inf_pr']:.2e}  {r['inf_du']:.2e}"
+            f" {r['iter']:4d}{mark} {r['objective']: .7e}  {r['inf_pr']:.2e}  {r['inf_du']:.2e}"
             f"  {lmu:6.1f}  {lrg}  {r['alpha_du']:.2e}  {r['alpha_pr']:.2e}  {r['ls_trials']:2d}"
         )
     print("-" * 74)
@@ -155,6 +158,8 @@ def _set_output(m: Any, name: str, value: Any) -> None:
 def _write_back(m: Any, res: RustSolveResult) -> None:
     values = dict(zip(res.variable_names, res.x))
     values.update(zip(res.parameter_names, res.parameters))
+    # A variable merged by Connection(a, b) takes its target's value (A-14).
+    values.update({alias: values[target] for alias, target in res.aliases if target in values})
     for e in list(m._parameters) + list(m._variables):
         name = e.__dict__["NAME"]
         if name in values:
@@ -168,7 +173,7 @@ def _write_back(m: Any, res: RustSolveResult) -> None:
             i.value.change = False
 
 
-def solve(m: Any, disp: bool = True, debug: int = 1) -> RustSolveResult:
+def solve(m: Any, disp: bool = True, debug: int = 1, algorithm: str = "filter") -> RustSolveResult:
     """Solve the GEKKO model ``m`` in Rust (IMODE 1 and 3) and write the results back.
 
     Equivalent in effect to ``m.solve(disp, debug)`` with ``m.options.SOLVER_EXTENSION =
@@ -177,16 +182,21 @@ def solve(m: Any, disp: bool = True, debug: int = 1) -> RustSolveResult:
 
     Raises :class:`ModelError` (or a subclass) before solving when the model uses anything
     unsupported, and :class:`SolveError` when the solver does not converge and ``debug >= 1``.
+
+    ``algorithm`` is ``"filter"`` (the robust method with feasibility restoration, used by
+    ``m.solve()``) or ``"interim"`` (the Phase 3 method, kept as an oracle; ADR-0007).
     """
     raw = extract(m)
     compiled = _native.compile_raw(raw, "solve")
     options = solver_options(m)
+    options["algorithm"] = algorithm
     p = compiled.parameter_values
     report = compiled.solve(
         tol=options["tol"],
         max_iter=options["max_iter"],
         max_time=options["max_time"],
         log=True,
+        algorithm=algorithm,
     )
     res = RustSolveResult(report, compiled, p, options)
     m._rust_result = res

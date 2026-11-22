@@ -1,0 +1,159 @@
+# Robust interior-point method: filter line search and feasibility restoration
+
+**Status:** implemented (Phase 4, ADR-0007 robust track) · **Code:**
+`crates/gekko-rs-solvers/src/{filter.rs,nlp.rs}` · **Default** for `m.solve()` and
+`gekko_rs_solvers::solve` (`Algorithm::Filter`). The Phase 3 method
+([interior-point.md](interior-point.md)) stays selectable as an oracle (`Algorithm::Interim`,
+`gekko_rust.solve(m, algorithm="interim")`); it is never used as a fallback.
+
+**Source:** A. Wächter and L. T. Biegler, "On the implementation of an interior-point filter
+line-search algorithm for large-scale nonlinear programming", *Math. Program.* 106 (2006) 25–57
+(below "W&B"). Watchdog: R. M. Chamberlain, M. J. D. Powell, C. Lemaréchal, H. C. Pedersen,
+"The watchdog technique for forcing convergence in algorithms for constrained optimization",
+*Math. Prog. Study* 16 (1982) 1–17. No code was copied from IPOPT or any other solver.
+
+## 1. Problem and interface
+
+Standard form (W&B eq. 1): `min f(z)  s.t.  g(z) = 0,  z_L ≤ z ≤ z_U`. The method runs over the
+`Nlp` trait (dimensions, bounds, objective, gradient, residuals, Jacobian and lower-triangle
+Lagrangian Hessian as fixed coordinate lists), so it does not depend on where the problem came
+from. Two implementations:
+
+- **`ModelNlp`**: a compiled model. Fixed variables (`lower == upper`) are removed; an equality
+  row `c(x) = l` becomes `c(x) − l = 0`; an inequality row `l ≤ c(x) ≤ u` gets a slack `s` with
+  `c(x) − s = 0`, `l ≤ s ≤ u`, starting at `s = c(x₀)`.
+- **`RestorationNlp`**: the restoration problem of §5 built on any other `Nlp`.
+
+## 2. Iteration (W&B Algorithm A)
+
+Unchanged from the interim method ([interior-point.md](interior-point.md) §2–3): starting point
+pushed inside the bounds (κ₁ = κ₂ = 1e-2), bound multipliers 1, least-squares λ₀ (discarded if
+‖λ₀‖∞ > 1e3), μ₀ = 0.1, monotone barrier update (κ_ε = 10, κ_μ = 0.2, θ_μ = 1.5, μ ≥ tol/10),
+τ = max(0.99, 1 − μ), the primal-dual system with Σ = V/S, fraction to the boundary for the
+primal and bound-multiplier steps, λ ← λ + α dλ, κ_Σ = 1e10 safeguard, and the same scaled
+optimality error E₀ ≤ tol (s_max = 100) as the only success test.
+
+## 3. Inertia correction (W&B §3.1) and KKT scaling
+
+Required inertia `(n, m, 0)`. If the matrix is singular, δc = 1e-8 μ^¼ is tried first with δw
+unchanged (W&B). Otherwise δw starts at 1e-4 (first time) or max(1e-20, δw_last/3), and grows
+×100 (no previous δw) or ×8, up to 1e40 (then `regularization_failed`).
+
+**Deviation 1 (δc keeps pace with δw).** The dense Bunch–Kaufman factorization counts a pivot as
+zero when it is below 1e-14 · max|K|. Once δw is large, max|K| ≥ δw, and a δc of 1e-8 μ^¼ (or
+even 1) looks like zero, so the matrix "stays singular" and δw grows to 1e40. When zero pivots
+persist, δc ← max(min(100 δc, 1), 1e-10 δw).
+
+**Deviation 2 (equilibration on zero pivots).** Barrier terms Σ = v/s reach 1e10 and more near a
+bound, which makes valid pivots elsewhere look singular for the same reason. When the unscaled
+factorization reports zero pivots, the matrix is refactored after six passes of symmetric Ruiz
+equilibration `D K D`. A positive diagonal congruence leaves the inertia unchanged (Sylvester's
+law), and solves are mapped back exactly. Scaling is not applied by default because it changes
+Bunch–Kaufman's pivot order and destroyed the band structure the dense code exploits: measured
+25× slower on chained Rosenbrock n = 1000 (7.2 s vs 0.29 s of factorization).
+
+Both deviations come from `Global_Optimization.ipynb`, where all failures but one ended in
+`regularization_failed` before them.
+
+## 4. Filter line search (W&B §2.3–2.4)
+
+θ(z) = ‖g(z)‖₁, φ_μ(z) = f(z) − μ Σ ln(bound distances). θ_max = 1e4 max(1, θ₀),
+θ_min = 1e-4 max(1, θ₀). The filter holds pairs (θⱼ, φⱼ); a point is acceptable if θ < θ_max
+and, for every pair, θ < θⱼ or φ < φⱼ. The filter is emptied whenever μ changes.
+
+Backtracking from α = α_max by halving. A trial point that is acceptable to the filter is
+accepted
+
+- as an **f-type** step if θ ≤ θ_min and the switching condition α(−∇φᵀd)^{s_φ} > δ θ^{s_θ}
+  holds, by the Armijo test φ_t ≤ φ + η_φ α ∇φᵀd (no filter entry);
+- otherwise as an **h-type** step if θ_t ≤ (1 − γ_θ) θ or φ_t ≤ φ − γ_φ θ; then
+  ((1 − γ_θ) θ, φ − γ_φ θ) is added to the filter.
+
+Constants: γ_θ = 1e-5, γ_φ = 1e-8, δ = 1, s_θ = 1.1, s_φ = 2.3, η_φ = 1e-4, γ_α = 0.05. When α
+falls below α_min of W&B eq. 23 the restoration phase starts (§5). A trial point that cannot be
+evaluated (domain error) is treated as rejected.
+
+**Second-order correction (W&B §2.4):** when the first trial is rejected and θ_t ≥ θ, up to four
+corrections reuse the factorization, each tested with the same rules and the original α; the
+loop stops when θ does not drop by κ_soc = 0.99.
+
+**Tiny steps:** if |dzᵢ| ≤ 10 ε (1 + |zᵢ|) for all i, the step is taken without a line search
+(as IPOPT's `tiny_step_tol`).
+
+**Watchdog (deviation 3, not in W&B 2006).** After 10 consecutive shortened steps (α < α_max), the
+iterate is saved and up to 3 full steps are taken without checks. As soon as an iterate is
+acceptable for the saved one (same filter rules, its α_max, its filter), the method continues
+from there; otherwise it goes back to the saved iterate, replaces λ by its least-squares
+estimate, and does an ordinary line search. The trigger and length are IPOPT's documented
+defaults. The λ reset is ours: on chained Rosenbrock n = 50 from (−1.2, 1, …) the method was
+stuck for 990 iterations at steps of 6e-5 with ‖∇L‖∞ ≈ 4900 because λ only moves by α dλ; with the
+reset it converges in 121 iterations (the interim method needs 165).
+
+## 5. Feasibility restoration (W&B §3.3)
+
+Started when the line search fails (and the iterate is not already feasible: if ‖g‖∞ ≤ tol the
+status is `line_search_failed`, since restoration cannot help). The current (θ, φ) margin pair
+is first added to the filter. At the reference point z_R the restoration problem is
+
+```text
+min  ρ Σ (pᵣ + nᵣ) + ζ/2 Σ (Dᵢ (zᵢ − z_Rᵢ))²
+s.t. g(z) − p + n = 0,  z_L ≤ z ≤ z_U,  p, n ≥ 0
+```
+
+with ρ = 1000, ζ = √μ, Dᵢ = min(1, 1/|z_Rᵢ|) (W&B eq. 30), solved by the same method (§2–4)
+started at z_R with p, n from W&B eq. 33 (so g − p + n = 0 and pᵣnᵣ-complementarity μ_R),
+μ_R = max(μ, ‖g(z_R)‖∞), λ = 0, bound multipliers min(ρ, v) for z and μ_R/p, μ_R/n for p, n.
+Restoration does not start a nested restoration: its own line-search failure ends it.
+
+It returns to the original problem at the first restoration iterate whose inner point satisfies
+θ(z) ≤ 0.9 θ(z_R) and is acceptable to the original filter (with the original μ). Then λ is the
+least-squares estimate (0 if ‖λ‖∞ > 1e3), and the bound multipliers come from the restoration
+problem, reset to 1 if their max exceeds 1e3 (IPOPT's `bound_mult_reset_threshold`).
+
+If the restoration problem converges without that happening:
+
+- inner ‖g‖∞ ≤ tol: accept the point, empty the filter and continue;
+- otherwise **`locally_infeasible`**: the point minimizes the constraint violation locally. The
+  report carries that point and its violation.
+
+Restoration line-search, regularization or divergence failures give **`restoration_failed`**.
+Restoration iterations count toward `MAX_ITER` and are marked in the log (`r` after the iteration
+number in the `disp=True` table, `restoration` in `m._rust_result.log`).
+
+## 6. Termination statuses
+
+| Status | Meaning | Success |
+|---|---|---|
+| `converged` | E₀ ≤ tol | yes |
+| `max_iterations`, `time_limit` | limits | no |
+| `locally_infeasible` | restoration converged to an infeasible point (§5) | no |
+| `restoration_failed` | restoration could not make progress | no |
+| `line_search_failed` | line search failed at a point that is already feasible | no |
+| `regularization_failed` | δw > 1e40 | no |
+| `diverged` | ‖z‖∞ > 1e20 | no |
+| `linear_solver_failed` | KKT too large for the dense solver (n + m > 2000) or solve failed | no |
+
+As before, a failure sets `APPSTATUS = SOLVESTATUS = 0`, leaves GEKKO's values untouched and
+raises `SolveError` when `debug ≥ 1`.
+
+## 7. Validation
+
+- `crates/gekko-rs-solvers/tests/known_optima.rs`: the 11 Phase 3 problems with known optima
+  (HS 6, 21, 35, 71, Rosenbrock, square systems incl. a singular Jacobian at the start, maximize
+  with a fixed variable, transcendental with a parameter, iteration limit, infeasible) run
+  against **both** methods; for the filter method the infeasible problem x² + 1 = 0 must end
+  `locally_infeasible` at x = 0, the minimizer of |x² + 1|.
+- `tests/restoration.rs`: the `Global_Optimization.ipynb` problem, whose local minima and
+  locally infeasible vertex are derived by hand in the file: two starts where the interim
+  method fails now reach (7, 0, 0), f = 951, and (0, 0, 8), f = 936; a third start reaches the
+  vertex (0, 4, 0) and is reported `locally_infeasible` with violation 9.
+- Corpus drop-in rate with the independent KKT check, and agreement with the frozen APMonitor
+  references: see the [Phase 4 report](../development/reports/phase-4.md).
+
+## 8. Known limitations
+
+- Dense KKT factorization (n + m ≤ 2000); see ADR-0007 for the sparse decision.
+- Local method: nonconvex problems end at a local optimum, or at a local minimizer of the
+  infeasibility (`locally_infeasible`) that a different start may avoid.
+- No `SCALING` of the model (gradient-based scaling of W&B §3.8 is not implemented).
+- RTOL/OTOL semantics are still assumption A-12.

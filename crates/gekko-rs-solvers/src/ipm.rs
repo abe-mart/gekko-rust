@@ -27,6 +27,18 @@ pub struct SolveOptions {
     pub max_time: f64,
     /// Keep a per-iteration log in the report.
     pub log: bool,
+    /// Which method to run (default: the robust filter method).
+    pub algorithm: Algorithm,
+}
+
+/// Interior-point variant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Algorithm {
+    /// Robust method: filter line search and feasibility restoration (Phase 4, `filter.rs`).
+    #[default]
+    Filter,
+    /// Phase 3 interim method: ℓ₁ merit, no restoration (kept as an oracle, ADR-0007).
+    Interim,
 }
 
 impl Default for SolveOptions {
@@ -36,6 +48,7 @@ impl Default for SolveOptions {
             max_iter: 250,
             max_time: 1e20,
             log: true,
+            algorithm: Algorithm::Filter,
         }
     }
 }
@@ -58,6 +71,11 @@ pub enum SolveStatus {
     Diverged,
     /// The linear algebra failed (e.g. problem too large for the dense interim solver).
     LinearSolverFailed(String),
+    /// Feasibility restoration converged to a point that minimizes the constraint violation
+    /// locally but is not feasible (filter method only).
+    LocallyInfeasible,
+    /// Feasibility restoration could not make progress (filter method only).
+    RestorationFailed,
 }
 
 impl SolveStatus {
@@ -88,6 +106,8 @@ pub struct IterationRecord {
     pub alpha_du: f64,
     /// Line-search backtracks.
     pub ls_trials: usize,
+    /// True for an iteration of the feasibility restoration phase.
+    pub restoration: bool,
 }
 
 /// Result of a solve. Values are always those of the last accepted iterate.
@@ -342,11 +362,14 @@ fn inf_norm(v: &[f64]) -> f64 {
     v.iter().fold(0.0f64, |m, x| m.max(x.abs()))
 }
 
-/// Solve the NLP defined by `d` with parameter values `p`, starting from the variables' initial
+/// Solve the NLP defined by `d` with parameter values `p` using `opts.algorithm`, starting from the variables' initial
 /// values. Model errors (e.g. a domain error at the initial point) are returned as `Err`;
 /// solver failures are a non-success [`SolveStatus`] in the report.
 pub fn solve(d: &DiffModel, p: &[f64], opts: &SolveOptions) -> Result<SolveReport, ModelError> {
-    solve_impl(d, None, p, opts)
+    match opts.algorithm {
+        Algorithm::Interim => solve_impl(d, None, p, opts),
+        Algorithm::Filter => crate::filter::solve(d, None, p, opts),
+    }
 }
 
 /// Like [`solve`], but starting from `x0` (all variables, in model order) instead of the
@@ -357,7 +380,10 @@ pub fn solve_from(
     p: &[f64],
     opts: &SolveOptions,
 ) -> Result<SolveReport, ModelError> {
-    solve_impl(d, Some(x0), p, opts)
+    match opts.algorithm {
+        Algorithm::Interim => solve_impl(d, Some(x0), p, opts),
+        Algorithm::Filter => crate::filter::solve(d, Some(x0), p, opts),
+    }
 }
 
 fn solve_impl(
@@ -476,6 +502,7 @@ fn solve_impl(
                 alpha_pr: last_alpha.0,
                 alpha_du: last_alpha.1,
                 ls_trials: last_alpha.2,
+                restoration: false,
             });
         }
         let e0 = err(0.0);
@@ -901,6 +928,9 @@ fn finish(
         SolveStatus::RegularizationFailed => "KKT regularization failed".into(),
         SolveStatus::Diverged => "iterates diverged".into(),
         SolveStatus::LinearSolverFailed(s) => s.clone(),
+        SolveStatus::LocallyInfeasible | SolveStatus::RestorationFailed => {
+            unreachable!("the interim method has no restoration phase")
+        }
     };
     SolveReport {
         status,

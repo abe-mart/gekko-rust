@@ -9,12 +9,21 @@
 //! `J dx = −c`), damped by the line search. Numerical spec:
 //! `docs/numerical/interior-point.md`.
 //!
-//! Later phases add the robust IPM (filter, restoration, sparse LDLᵀ), transcription,
+//! **Phase 4 (robust track):** [`filter`] is the default method: filter line search and
+//! feasibility restoration over the [`Nlp`] interface (`docs/numerical/filter-line-search.md`).
+//! The interim method stays selectable with [`Algorithm::Interim`] as an oracle.
+//!
+//! Later phases add sparse LDLᵀ, transcription,
 //! integrators, MPC/MHE and runtime sessions as modules here. This crate must never depend on
 //! GEKKO, APMonitor, or Python.
 
 #![allow(clippy::result_large_err)] // ModelError is the cold error path.
 
+pub mod filter;
 pub mod ipm;
+pub mod nlp;
 
-pub use ipm::{solve, solve_from, IterationRecord, SolveOptions, SolveReport, SolveStatus};
+pub use ipm::{
+    solve, solve_from, Algorithm, IterationRecord, SolveOptions, SolveReport, SolveStatus,
+};
+pub use nlp::{ModelNlp, Nlp, RestorationNlp};

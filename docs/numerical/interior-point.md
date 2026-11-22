@@ -1,8 +1,11 @@
 # Interim interior-point method (IMODE 1 and 3)
 
 Status: implemented in Phase 3 (`crates/gekko-rs-solvers/src/ipm.rs`), interim track of
-ADR-0007, manifest status `supported-limited`. This page is the specification the code and its
-tests are checked against (CLAUDE.md step 2).
+ADR-0007. This page is the specification the code and its tests are checked against (CLAUDE.md
+step 2). **Since Phase 4 this method is no longer the default:** `m.solve()` uses the filter
+method of [filter-line-search.md](filter-line-search.md), which shares §2–3 below. This method
+is kept as an oracle and runs only when selected (`Algorithm::Interim`,
+`gekko_rust.solve(m, algorithm="interim")`).
 
 **Reference.** A. Wächter and L. T. Biegler, "On the implementation of an interior-point filter
 line-search algorithm for large-scale nonlinear programming", *Math. Program.* 106 (2006) 25–57

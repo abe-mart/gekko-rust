@@ -5,13 +5,13 @@
 //! the hot path, ADR-0006). Every entry point catches Rust panics and converts them into
 //! `gekko_rust.InternalError` (spec §18): no panic crosses the FFI boundary.
 
-use crate::lower::{check, lower, LowerPurpose};
+use crate::lower::{check, connection_aliases, lower, LowerPurpose};
 use crate::parser::parse_expression;
 use crate::raw::*;
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
-use gekko_rs_solvers::{SolveOptions, SolveStatus};
+use gekko_rs_solvers::{Algorithm, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -271,6 +271,7 @@ pub struct PyCompiledModel {
     diff: DiffModel,
     x0: Vec<f64>,
     p0: Vec<f64>,
+    aliases: Vec<(String, String)>,
 }
 
 impl PyCompiledModel {
@@ -334,6 +335,13 @@ impl PyCompiledModel {
                 .evaluate_intermediates(&x, &p)
                 .map_err(|e| model_error_to_py(py, &e))
         })
+    }
+
+    /// Variables merged by `Connection(a, b)`, as `(alias, target)` pairs (A-14). An alias has
+    /// no variable of its own and takes its target's value.
+    #[getter]
+    fn aliases(&self) -> Vec<(String, String)> {
+        self.aliases.clone()
     }
 
     /// Variable names in Rust order (= GEKKO declaration order).
@@ -585,16 +593,18 @@ impl PyCompiledModel {
     fn hessian_colors(&self) -> usize {
         self.diff.hessian_colors()
     }
-    /// Solve the model with the interim interior-point method (IMODE 1 and 3; ADR-0007).
+    /// Solve the model with the interior-point method (IMODE 1 and 3; ADR-0007): `algorithm`
+    /// is `"filter"` (robust method with feasibility restoration, default) or `"interim"`
+    /// (Phase 3 method, kept as an oracle).
     ///
     /// Returns a dict with `status` (`"converged"`, `"max_iterations"`, `"time_limit"`,
     /// `"line_search_failed"`, `"regularization_failed"`, `"diverged"`,
-    /// `"linear_solver_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
+    /// `"linear_solver_failed"`, `"locally_infeasible"`, `"restoration_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
     /// `lambda`, `z_lower`, `z_upper`, `intermediates`, `iterations`, the final primal/dual
     /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
     /// stored initial point is used unless `x` is given. Never raises on a solver failure: the
     /// caller decides (the GEKKO adapter raises when `debug >= 1`).
-    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true))]
+    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true, algorithm="filter"))]
     #[allow(clippy::too_many_arguments)]
     fn solve<'py>(
         &self,
@@ -605,6 +615,7 @@ impl PyCompiledModel {
         max_iter: usize,
         max_time: f64,
         log: bool,
+        algorithm: &str,
     ) -> PyResult<Bound<'py, PyDict>> {
         guarded(|| {
             let (x, p) = self.point(x, p);
@@ -620,11 +631,21 @@ impl PyCompiledModel {
             if tol.is_nan() || tol <= 0.0 || max_time.is_nan() || max_time <= 0.0 {
                 return Err(PyValueError::new_err("tol and max_time must be positive"));
             }
+            let algorithm = match algorithm {
+                "filter" => Algorithm::Filter,
+                "interim" => Algorithm::Interim,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "algorithm must be 'filter' or 'interim', got {other:?}"
+                    )))
+                }
+            };
             let opts = SolveOptions {
                 tol,
                 max_iter,
                 max_time,
                 log,
+                algorithm,
             };
             let r = py
                 .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
@@ -637,6 +658,8 @@ impl PyCompiledModel {
                 SolveStatus::RegularizationFailed => ("regularization_failed", None),
                 SolveStatus::Diverged => ("diverged", None),
                 SolveStatus::LinearSolverFailed(m) => ("linear_solver_failed", Some(m.clone())),
+                SolveStatus::LocallyInfeasible => ("locally_infeasible", None),
+                SolveStatus::RestorationFailed => ("restoration_failed", None),
             };
             let inter = self
                 .diff
@@ -672,6 +695,7 @@ impl PyCompiledModel {
                     it.alpha_pr,
                     it.alpha_du,
                     it.ls_trials,
+                    it.restoration,
                 ))?;
             }
             d.set_item("log", rows)?;
@@ -703,6 +727,7 @@ fn compile_raw(
     guarded(|| {
         let raw = raw_from_py(raw)?;
         let model = lower(&raw, self::purpose(purpose)?).map_err(|e| model_error_to_py(py, &e))?;
+        let aliases = connection_aliases(&raw);
         let x0 = model
             .initial_point()
             .ok_or_else(|| InternalError::new_err("non-scalar initial point"))?;
@@ -714,6 +739,7 @@ fn compile_raw(
             diff: DiffModel::new(inner),
             x0,
             p0,
+            aliases,
         })
     })
 }

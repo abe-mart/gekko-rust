@@ -15,20 +15,20 @@ References are frozen fixtures from the separately labelled reference environmen
 
 | Verdict | local | remote |
 |---|---|---|
-| blocked by unsupported feature | 22 | 22 |
+| blocked by unsupported feature | 19 | 19 |
 | both fail | 9 | 7 |
-| different local optimum (reference lower) | 2 | 2 |
-| different local optimum (rust lower) | 8 | 7 |
-| match | 148 | 149 |
+| different local optimum (reference lower) | 1 | 1 |
+| different local optimum (rust lower) | 7 | 6 |
+| match | 154 | 155 |
 | reference point fails KKT | 12 | 11 |
-| rust fails, reference solves | 5 | 7 |
+| rust fails, reference solves | 4 | 6 |
 | rust solves, reference fails | 2 | 2 |
 | same objective, other point | 4 | 5 |
 | **total** | 212 | 212 |
 
-**Drop-in rate against `local` references:** 152/212 (72%) of in-scope corpus models match (roadmap §6 definition).
+**Drop-in rate against `local` references:** 158/212 (75%) of in-scope corpus models match (roadmap §6 definition).
 
-**Drop-in rate against `remote` references:** 154/212 (73%) of in-scope corpus models match (roadmap §6 definition).
+**Drop-in rate against `remote` references:** 160/212 (75%) of in-scope corpus models match (roadmap §6 definition).
 
 ## Summary: tests
 
@@ -38,18 +38,35 @@ References are frozen fixtures from the separately labelled reference environmen
 | match | 22 | 22 |
 | **total** | 24 | 24 |
 
+## Multistart selection
+
+Corpus models that solve the same problem from several starting points (everything in the raw model equal except the variables' initial values). A multistart script keeps the lowest objective among successful solves, so this compares that selection rather than each start. Agreement uses the same tolerances as above.
+
+| File | Starts | Rust solved | Rust best | local solved | local best | local verdict | remote solved | remote best | remote verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| examples/Global_Optimization.ipynb | 64 | 53 | 936 | 55 | 936 | same selection | 57 | 936 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 1.38889e-28 | 10 | 1.16995e-09 | same selection | 10 | 2.68768e-09 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 4.17357e-28 | 10 | 5.69982e-10 | same selection | 10 | 0 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 2.1743e-29 | 10 | 4.86829e-11 | same selection | 10 | 1.58016e-12 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 1.76123e-27 | 10 | 6.60954e-09 | same selection | 10 | 0 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 1.19625e-26 | 10 | 1.20939e-11 | same selection | 10 | 1.20939e-11 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 2.61224e-25 | 10 | 1.18019e-10 | same selection | 10 | 0 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 4.82477e-27 | 10 | 1.30635e-11 | same selection | 10 | 0 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 2.09555e-25 | 10 | 5.37253e-11 | same selection | 10 | 5.37253e-11 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 9.44681e-26 | 10 | 1.6208e-16 | same selection | 10 | 0 | same selection |
+| examples/rosenbrock_ndim.py | 10 | 10 | 5.02948e-28 | 10 | 3.64061e-16 | same selection | 10 | 3.64061e-16 | same selection |
+
 ## Corpus models blocked in Rust
 
 | Feature | Models |
 |---|---|
 | `entity.integer` | 10 |
-| `conn.alias` | 10 |
-| `obj.sum` | 4 |
 | `entity.sv` | 2 |
 | `model.compounds` | 2 |
 | `obj.unknown` | 2 |
 | `expr.derivative` | 1 |
 | `obj.cspline` | 1 |
+| `conn.fixed_value` | 1 |
 | `obj.axb` | 1 |
 | `obj.bspline` | 1 |
 | `obj.pwl` | 1 |
@@ -58,15 +75,15 @@ References are frozen fixtures from the separately labelled reference environmen
 
 | Group | Model | local verdict | local f_ref | local solver | remote verdict | remote f_ref | remote solver | f_rust | obj err | x err |
 |---|---|---|---|---|---|---|---|---|---|---|
-| corpus | docs/gekko_examples.ipynb#04071076432f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 3.7e-17 |
-| corpus | docs/gekko_examples.ipynb#16aa2ae8949f | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 0 | 0.0e+00 | 1.9e-11 |
-| corpus | docs/gekko_examples.ipynb#327cabd38ceb | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 2.4e-12 |
+| corpus | docs/gekko_examples.ipynb#04071076432f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 3.7e-17 |
+| corpus | docs/gekko_examples.ipynb#16aa2ae8949f | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 1.9e-11 |
+| corpus | docs/gekko_examples.ipynb#327cabd38ceb | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 2.4e-12 |
 | corpus | docs/gekko_examples.ipynb#7f1114f9cdd7 | blocked: entity.integer | | | | | | | | |
 | corpus | docs/gekko_examples.ipynb#8fd82dd2b048 | rust solves, reference fails |  | IPOPT (v3.14) | rust solves, reference fails |  | IPOPT (v3.14.20) |  |  |  |
 | corpus | docs/gekko_examples.ipynb#a613d7203b04 | blocked: entity.sv | | | | | | | | |
 | corpus | e2e/hs71_test.py#0c49cac8f332 | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 2.0e-08 | 1.7e-08 |
 | corpus | examples/Global_Optimization.ipynb#0041ee7e974d | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
-| corpus | examples/Global_Optimization.ipynb#00c14b7fa01e | rust fails, reference solves | 936 | APOPT (v1.0) | rust fails, reference solves | 936 | APOPT (v1.0) |  |  |  |
+| corpus | examples/Global_Optimization.ipynb#00c14b7fa01e | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#02009b50e1eb | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#0ecdd11fd793 | match | 951 | APOPT (v1.0) | match | 951 | APOPT (v1.0) | 951 | 2.1e-10 | 1.9e-08 |
 | corpus | examples/Global_Optimization.ipynb#0f3b61fd8742 | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
@@ -117,17 +134,17 @@ References are frozen fixtures from the separately labelled reference environmen
 | corpus | examples/Global_Optimization.ipynb#b878719f3796 | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#c1c6836fcf83 | match | 951 | APOPT (v1.0) | match | 951 | APOPT (v1.0) | 951 | 2.1e-10 | 1.9e-08 |
 | corpus | examples/Global_Optimization.ipynb#c3732d95ba72 | both fail |  | APOPT (v1.0) | both fail |  | APOPT (v1.0) |  |  |  |
-| corpus | examples/Global_Optimization.ipynb#c4278f22d077 | different local optimum (reference lower) | 936 | APOPT (v1.0) | different local optimum (reference lower) | 936 | APOPT (v1.0) | 951 | 1.6e-02 | 7.0e+00 |
+| corpus | examples/Global_Optimization.ipynb#c4278f22d077 | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#c6164d7c142f | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#c754ca5911ee | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#ceb79806fb71 | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#d8298c626ee0 | match | 951 | APOPT (v1.0) | match | 951 | APOPT (v1.0) | 951 | 2.1e-10 | 1.9e-08 |
 | corpus | examples/Global_Optimization.ipynb#e98552b7eb05 | both fail |  | APOPT (v1.0) | both fail |  | APOPT (v1.0) |  |  |  |
-| corpus | examples/Global_Optimization.ipynb#ea8d07956076 | rust fails, reference solves | 951 | APOPT (v1.0) | rust fails, reference solves | 951 | APOPT (v1.0) |  |  |  |
+| corpus | examples/Global_Optimization.ipynb#ea8d07956076 | match | 951 | APOPT (v1.0) | match | 951 | APOPT (v1.0) | 951 | 2.1e-10 | 1.9e-08 |
 | corpus | examples/Global_Optimization.ipynb#f1acbab9e27a | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Global_Optimization.ipynb#f21b8e1d903c | match | 951 | APOPT (v1.0) | match | 951 | APOPT (v1.0) | 951 | 2.1e-10 | 1.9e-08 |
 | corpus | examples/Global_Optimization.ipynb#f5236ec2186c | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
-| corpus | examples/Global_Optimization.ipynb#f56bd7d1c939 | different local optimum (rust lower) | 951 | APOPT (v1.0) | different local optimum (rust lower) | 951 | APOPT (v1.0) | 936 | 1.6e-02 | 8.0e+00 |
+| corpus | examples/Global_Optimization.ipynb#f56bd7d1c939 | match | 951 | APOPT (v1.0) | match | 951 | APOPT (v1.0) | 951 | 2.1e-10 | 1.9e-08 |
 | corpus | examples/Global_Optimization.ipynb#f9aa665bab16 | both fail |  | APOPT (v1.0) | both fail |  | APOPT (v1.0) |  |  |  |
 | corpus | examples/Global_Optimization.ipynb#fe5d980eb96e | match | 936 | APOPT (v1.0) | match | 936 | APOPT (v1.0) | 936 | 2.1e-10 | 9.7e-09 |
 | corpus | examples/Optimization_Introduction.ipynb#0e234578f214 | blocked: entity.integer | | | | | | | | |
@@ -142,9 +159,9 @@ References are frozen fixtures from the separately labelled reference environmen
 | corpus | examples/Optimization_Introduction.ipynb#d247e91816bd | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 1.3e-08 | 5.0e-08 |
 | corpus | examples/Optimization_Introduction.ipynb#f056b6b0f33c | match | 7 | IPOPT (v3.14) | match | 7 | IPOPT (v3.14.20) | 7 | 4.0e-08 | 5.1e-08 |
 | corpus | examples/distillation.py#2cf979611ee6 | blocked: expr.derivative | | | | | | | | |
-| corpus | examples/gekko_18examples.ipynb#04071076432f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 3.7e-17 |
-| corpus | examples/gekko_18examples.ipynb#16aa2ae8949f | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 0 | 0.0e+00 | 1.9e-11 |
-| corpus | examples/gekko_18examples.ipynb#327cabd38ceb | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 2.4e-12 |
+| corpus | examples/gekko_18examples.ipynb#04071076432f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 3.7e-17 |
+| corpus | examples/gekko_18examples.ipynb#16aa2ae8949f | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 1.9e-11 |
+| corpus | examples/gekko_18examples.ipynb#327cabd38ceb | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 2.4e-12 |
 | corpus | examples/gekko_18examples.ipynb#3da1ee07478e | rust solves, reference fails |  | IPOPT (v3.14) | rust solves, reference fails |  | IPOPT (v3.14.20) |  |  |  |
 | corpus | examples/gekko_18examples.ipynb#bf9c5a4ddb88 | blocked: entity.sv | | | | | | | | |
 | corpus | examples/gekko_18examples.ipynb#fcc89001dead | blocked: entity.integer | | | | | | | | |
@@ -251,31 +268,31 @@ References are frozen fixtures from the separately labelled reference environmen
 | corpus | examples/rosenbrock_ndim.py#fa87b00d979c | match | 1.82086e-08 | APOPT (v1.0) | match | 1.37937e-08 | APOPT (v1.0) | 9.02234e-20 | 1.4e-08 | 3.5e-05 |
 | corpus | examples/rosenbrock_ndim.py#faf2d8b66266 | match | 2.66531e-08 | APOPT (v1.0) | match | 4.33983e-08 | APOPT (v1.0) | 5.79904e-22 | 4.3e-08 | 6.5e-05 |
 | corpus | examples/rosenbrock_ndim.py#fd880d6916d1 | same objective, other point | 4.82384e-08 | APOPT (v1.0) | same objective, other point | 4.82384e-08 | APOPT (v1.0) | 5.52043e-18 | 4.8e-08 | 1.4e-04 |
-| corpus | examples/test_arc_hypbolics.py#c492668c560f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 1.1e-11 |
-| corpus | examples/test_arrays.py#bfab23db229d | blocked: conn.alias, obj.axb | | | | | | | | |
-| corpus | examples/test_bspline.py#e46e54cc3a6e | blocked: conn.alias, obj.bspline | | | | | | | | |
+| corpus | examples/test_arc_hypbolics.py#c492668c560f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 1.1e-11 |
+| corpus | examples/test_arrays.py#bfab23db229d | blocked: obj.axb | | | | | | | | |
+| corpus | examples/test_bspline.py#e46e54cc3a6e | blocked: obj.bspline | | | | | | | | |
 | corpus | examples/test_count_bins.py#128aba39ddbe | blocked: entity.integer | | | | | | | | |
-| corpus | examples/test_cspline.py#8d6e56ab2ce1 | blocked: conn.alias, obj.cspline | | | | | | | | |
+| corpus | examples/test_cspline.py#8d6e56ab2ce1 | blocked: obj.cspline | | | | | | | | |
 | corpus | examples/test_directory.py#44dc83c1556c | match | 4 | IPOPT (v3.14) | match | 4 | IPOPT (v3.14.20) | 4 | 0.0e+00 | 0.0e+00 |
-| corpus | examples/test_function.py#6aa8bcf814e1 | blocked: conn.alias, obj.sum | | | | | | | | |
+| corpus | examples/test_function.py#6aa8bcf814e1 | match | 2.35152 | IPOPT (v3.14) | match | 2.35152 | IPOPT (v3.14.20) | 2.35152 | 3.0e-08 | 3.0e-08 |
 | corpus | examples/test_hs071.py#56ae7aea5c37 | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 2.0e-08 | 1.7e-08 |
 | corpus | examples/test_if3.py#2e23608d32f6 | blocked: entity.integer | | | | | | | | |
-| corpus | examples/test_matrix.py#2f544669a376 | blocked: conn.alias, obj.sum | | | | | | | | |
-| corpus | examples/test_mixer.py#b95c44383f18 | blocked: conn.alias, model.compounds, obj.unknown | | | | | | | | |
-| corpus | examples/test_pwl.py#f3133ed828c0 | blocked: conn.alias, obj.pwl | | | | | | | | |
+| corpus | examples/test_matrix.py#2f544669a376 | match | 5 | IPOPT (v3.14) | match | 5 | IPOPT (v3.14.20) | 5 | 0.0e+00 | 2.4e-12 |
+| corpus | examples/test_mixer.py#b95c44383f18 | blocked: conn.fixed_value, model.compounds, obj.unknown | | | | | | | | |
+| corpus | examples/test_pwl.py#f3133ed828c0 | blocked: obj.pwl | | | | | | | | |
 | corpus | examples/test_sigmoid.py#63ccff8f08b9 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 6.1e-12 |
 | corpus | examples/test_sos1.py#10acb202ccbf | blocked: entity.integer | | | | | | | | |
-| corpus | examples/test_sum.py#d755cfa0e1b2 | blocked: conn.alias, entity.integer, obj.sum | | | | | | | | |
-| corpus | examples/test_summations.py#0afbf0c02fb3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 0.0e+00 |
-| corpus | examples/test_summations.py#c8e16ee37b8b | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 0.0e+00 |
-| corpus | examples/test_summations.py#ca6ef2fd2a8c | blocked: conn.alias, obj.sum | | | | | | | | |
-| corpus | examples/test_thermo.py#a6c275fbe0c4 | blocked: conn.alias, model.compounds, obj.unknown | | | | | | | | |
-| tests | fv_status0_imode3_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 0 | 0.0e+00 | 0.0e+00 |
-| tests | fv_status0_imode3_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 0.0e+00 |
+| corpus | examples/test_sum.py#d755cfa0e1b2 | blocked: entity.integer | | | | | | | | |
+| corpus | examples/test_summations.py#0afbf0c02fb3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 0.0e+00 |
+| corpus | examples/test_summations.py#c8e16ee37b8b | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 0.0e+00 |
+| corpus | examples/test_summations.py#ca6ef2fd2a8c | rust fails, reference solves | 0 | IPOPT (v3.14) | rust fails, reference solves | 0 | IPOPT (v3.14.20) |  |  |  |
+| corpus | examples/test_thermo.py#a6c275fbe0c4 | blocked: model.compounds, obj.unknown | | | | | | | | |
+| tests | fv_status0_imode3_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 0.0e+00 |
+| tests | fv_status0_imode3_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 0.0e+00 |
 | tests | fv_status1_imode3_s1 | match | 0.235085 | APOPT (v1.0) | match | 0.235085 | APOPT (v1.0) | 0.235085 | 2.8e-12 | 3.9e-10 |
 | tests | fv_status1_imode3_s3 | match | 0.235085 | IPOPT (v3.14) | match | 0.235085 | IPOPT (v3.14.20) | 0.235085 | 2.8e-12 | 3.9e-10 |
-| tests | hs006_s1 | match | 3.82912e-22 | APOPT (v1.0) | match | 3.82912e-22 | APOPT (v1.0) | 1.10934e-31 | 3.8e-22 | 1.7e-16 |
-| tests | hs006_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 1.10934e-31 | 1.1e-31 | 1.7e-16 |
+| tests | hs006_s1 | match | 3.82912e-22 | APOPT (v1.0) | match | 3.82912e-22 | APOPT (v1.0) | 0 | 3.8e-22 | 2.2e-16 |
+| tests | hs006_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 2.2e-16 |
 | tests | hs021_s1 | match | -99.96 | APOPT (v1.0) | match | -99.96 | APOPT (v1.0) | -99.96 | 9.9e-10 | 8.3e-07 |
 | tests | hs021_s3 | match | -99.96 | IPOPT (v3.14) | match | -99.96 | IPOPT (v3.14.20) | -99.96 | 4.3e-09 | 3.6e-06 |
 | tests | hs035_s1 | match | 0.111111 | APOPT (v1.0) | match | 0.111111 | APOPT (v1.0) | 0.111111 | 9.0e-08 | 1.7e-07 |
@@ -288,9 +305,9 @@ References are frozen fixtures from the separately labelled reference environmen
 | tests | maximize_fixed_s3 | match | 9 | IPOPT (v3.14) | match | 9 | IPOPT (v3.14.20) | 9 | 0.0e+00 | 0.0e+00 |
 | tests | rosenbrock_s1 | match | 7.88113e-15 | APOPT (v1.0) | match | 7.88113e-15 | APOPT (v1.0) | 3.74398e-21 | 7.9e-15 | 8.0e-08 |
 | tests | rosenbrock_s3 | match | 3.74398e-21 | IPOPT (v3.14) | match | 3.74398e-21 | IPOPT (v3.14.20) | 3.74398e-21 | 3.9e-32 | 5.5e-13 |
-| tests | square_newton_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 0 | 0.0e+00 | 1.1e-11 |
-| tests | square_newton_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 1.1e-11 |
-| tests | square_singular_start_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 0 | 0.0e+00 | 3.3e-11 |
-| tests | square_singular_start_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 2.9e-13 |
+| tests | square_newton_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 1.1e-11 |
+| tests | square_newton_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 1.1e-11 |
+| tests | square_singular_start_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 3.3e-11 |
+| tests | square_singular_start_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 2.9e-13 |
 | tests | transcendental_param_s1 | match | 1.69627e-14 | APOPT (v1.0) | match | 1.69627e-14 | APOPT (v1.0) | 1.21872e-14 | 4.8e-15 | 1.7e-07 |
 | tests | transcendental_param_s3 | match | 7.78562e-20 | IPOPT (v3.14) | match | 7.78562e-20 | IPOPT (v3.14.20) | 1.21872e-14 | 1.2e-14 | 8.4e-08 |

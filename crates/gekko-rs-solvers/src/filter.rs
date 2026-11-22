@@ -1,0 +1,1015 @@
+//! Robust primal-dual interior-point method: filter line search and feasibility restoration
+//! (Phase 4, ADR-0007 robust track).
+//!
+//! Algorithm A of A. Wächter and L. T. Biegler, "On the implementation of an interior-point
+//! filter line-search algorithm for large-scale nonlinear programming", Math. Program. 106
+//! (2006) 25–57: barrier problem and primal-dual step (§2.1–2.3), filter line search with the
+//! switching condition and Armijo test (§2.3, eqs. 18–23), second-order correction (§2.4),
+//! inertia correction (§3.1), feasibility restoration as its own NLP (§3.3), initialization
+//! (§3.6). The method runs over any [`Nlp`]; the restoration phase is the same method applied to
+//! [`RestorationNlp`]. Deviations and constants: `docs/numerical/filter-line-search.md`.
+//!
+//! The KKT system is still factored densely (`gekko_rs_linalg::Ldlt`, n + m ≤ 2000).
+
+#![allow(clippy::needless_range_loop)]
+
+use std::time::Instant;
+
+use gekko_rs_autodiff::DiffModel;
+use gekko_rs_core::diag::ModelError;
+use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError};
+
+use crate::ipm::{IterationRecord, SolveOptions, SolveReport, SolveStatus};
+use crate::nlp::{ModelNlp, Nlp, RestorationNlp, RESTORATION_RHO};
+
+// Barrier and step (W&B 2006 §3, same values as the interim method).
+const MU0: f64 = 0.1;
+const KAPPA_EPS: f64 = 10.0;
+const KAPPA_MU: f64 = 0.2;
+const THETA_MU: f64 = 1.5;
+const TAU_MIN: f64 = 0.99;
+const KAPPA_1: f64 = 1e-2;
+const KAPPA_2: f64 = 1e-2;
+const KAPPA_SIGMA: f64 = 1e10;
+const S_MAX: f64 = 100.0;
+const DIVERGE: f64 = 1e20;
+// Filter line search (W&B §2.3 and Table 1 of §4).
+const GAMMA_THETA: f64 = 1e-5;
+const GAMMA_PHI: f64 = 1e-8;
+const DELTA: f64 = 1.0;
+const S_THETA: f64 = 1.1;
+const S_PHI: f64 = 2.3;
+const ETA_PHI: f64 = 1e-4;
+const GAMMA_ALPHA: f64 = 0.05;
+const SOC_MAX: usize = 4;
+const KAPPA_SOC: f64 = 0.99;
+const KAPPA_RESTO: f64 = 0.9;
+// Watchdog (IPOPT `watchdog_shortened_iter_trigger`, `watchdog_trial_iter_max`; Chamberlain,
+// Powell, Lemarechal & Pedersen, Math. Prog. Study 16 (1982) 1–17).
+const WATCHDOG_TRIGGER: usize = 10;
+const WATCHDOG_TRIALS: usize = 3;
+// Inertia correction (W&B §3.1; δc growth as in the interim method).
+const DELTA_W_INIT: f64 = 1e-4;
+const DELTA_W_MAX: f64 = 1e40;
+const DELTA_W_MIN: f64 = 1e-20;
+const KAPPA_W_PLUS: f64 = 8.0;
+const KAPPA_W_PLUS_BAR: f64 = 100.0;
+const KAPPA_W_MINUS: f64 = 1.0 / 3.0;
+const DELTA_C_BAR: f64 = 1e-8;
+const KAPPA_C: f64 = 0.25;
+const DELTA_C_MAX: f64 = 1.0;
+const DELTA_C_REL: f64 = 1e-10;
+// Multipliers (W&B §3.6).
+const LAMBDA_MAX: f64 = 1e3;
+const LAMBDA_RESET: f64 = 1e6;
+const LS_REG: f64 = 1e-10;
+const BOUND_MULT_RESET: f64 = 1e3;
+
+/// The filter: forbidden regions `{θ ≥ θⱼ and φ ≥ φⱼ}` plus `θ ≥ θ_max` (W&B eq. 18–21).
+#[derive(Clone, Debug)]
+struct Filter {
+    entries: Vec<(f64, f64)>,
+    theta_max: f64,
+}
+
+impl Filter {
+    fn acceptable(&self, theta: f64, phi: f64) -> bool {
+        theta < self.theta_max && self.entries.iter().all(|&(t, p)| theta < t || phi < p)
+    }
+    fn add(&mut self, theta: f64, phi: f64) {
+        self.entries.retain(|&(t, p)| !(t >= theta && p >= phi));
+        self.entries.push((theta, phi));
+    }
+}
+
+/// The acceptance test of W&B eqs. 19–21 against a reference iterate.
+#[derive(Clone, Copy, Debug)]
+struct Ref {
+    theta: f64,
+    phi: f64,
+    dphi: f64,
+    theta_min: f64,
+}
+
+impl Ref {
+    fn switching(&self, alpha: f64) -> bool {
+        self.dphi < 0.0 && alpha * (-self.dphi).powf(S_PHI) > DELTA * self.theta.powf(S_THETA)
+    }
+    /// `Some(true)`: f-type (Armijo) step; `Some(false)`: h-type step; `None`: rejected.
+    fn accept(&self, alpha: f64, th: f64, ph: f64, filter: &Filter) -> Option<bool> {
+        if !ph.is_finite() || !th.is_finite() || !filter.acceptable(th, ph) {
+            return None;
+        }
+        if self.theta <= self.theta_min && self.switching(alpha) {
+            (ph <= self.phi + ETA_PHI * alpha * self.dphi).then_some(true)
+        } else {
+            (th <= (1.0 - GAMMA_THETA) * self.theta || ph <= self.phi - GAMMA_PHI * self.theta)
+                .then_some(false)
+        }
+    }
+}
+
+/// Saved iterate while the watchdog takes unchecked full steps.
+struct Watchdog {
+    z: Vec<f64>,
+    lambda: Vec<f64>,
+    vl: Vec<f64>,
+    vu: Vec<f64>,
+    filter: Filter,
+    r: Ref,
+    alpha: f64,
+    left: usize,
+}
+
+/// How one run of the method ended.
+#[derive(Clone, Debug, PartialEq)]
+enum Exit {
+    Converged,
+    MaxIterations,
+    TimeLimit,
+    LineSearchFailed,
+    RegularizationFailed,
+    Diverged,
+    LinearSolverFailed(String),
+    /// Restoration mode only: the inner point is acceptable to the original filter.
+    Returned,
+    LocallyInfeasible,
+    RestorationFailed,
+}
+
+/// Restoration mode: when to hand the point back to the original problem (W&B §3.3).
+struct Hook<'f> {
+    theta_r: f64,
+    filter: &'f Filter,
+    mu: f64,
+    lo: Vec<f64>,
+    hi: Vec<f64>,
+}
+
+struct Start {
+    z: Vec<f64>,
+    lambda: Option<Vec<f64>>,
+    vl: Vec<f64>,
+    vu: Vec<f64>,
+    mu: f64,
+}
+
+struct Ctx {
+    start: Instant,
+    iter: usize,
+    log: Vec<IterationRecord>,
+    restorations: usize,
+}
+
+struct Out {
+    z: Vec<f64>,
+    lambda: Vec<f64>,
+    vl: Vec<f64>,
+    vu: Vec<f64>,
+    mu: f64,
+    exit: Exit,
+    scaled_error: f64,
+    inf_du: f64,
+    compl: f64,
+}
+
+struct Ev {
+    f: f64,
+    grad: Vec<f64>,
+    g: Vec<f64>,
+    jac: Vec<f64>,
+}
+
+fn inf_norm(v: &[f64]) -> f64 {
+    v.iter().fold(0.0f64, |m, x| m.max(x.abs()))
+}
+
+fn one_norm(v: &[f64]) -> f64 {
+    v.iter().map(|x| x.abs()).sum()
+}
+
+fn eval(nlp: &mut dyn Nlp, z: &[f64]) -> Result<Ev, ModelError> {
+    let (n, m) = (nlp.n(), nlp.m());
+    let mut grad = vec![0.0; n];
+    let f = nlp.gradient(z, &mut grad)?;
+    let mut g = vec![0.0; m];
+    let mut jac = vec![0.0; nlp.jacobian_structure().len()];
+    nlp.jacobian(z, &mut g, &mut jac)?;
+    Ok(Ev { f, grad, g, jac })
+}
+
+fn trial(nlp: &mut dyn Nlp, z: &[f64]) -> Option<(f64, Vec<f64>)> {
+    let f = nlp.objective(z).ok()?;
+    let mut g = vec![0.0; nlp.m()];
+    nlp.constraints(z, &mut g).ok()?;
+    (f.is_finite() && g.iter().all(|v| v.is_finite())).then_some((f, g))
+}
+
+fn jt_mul(nlp: &dyn Nlp, jac: &[f64], y: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.0; nlp.n()];
+    for (&(r, c), v) in nlp.jacobian_structure().iter().zip(jac) {
+        out[c] += v * y[r];
+    }
+    out
+}
+
+fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
+    let mut v = f;
+    for k in 0..lo.len() {
+        if lo[k].is_finite() {
+            v -= mu * (z[k] - lo[k]).ln();
+        }
+        if hi[k].is_finite() {
+            v -= mu * (hi[k] - z[k]).ln();
+        }
+    }
+    if v.is_nan() {
+        f64::INFINITY
+    } else {
+        v
+    }
+}
+
+/// Least-squares constraint multipliers (W&B §3.6, eq. 36).
+fn ls_multipliers(nlp: &dyn Nlp, e: &Ev, vl: &[f64], vu: &[f64]) -> Option<Vec<f64>> {
+    let (n, m) = (nlp.n(), nlp.m());
+    let mut a = DenseMatrix::zeros(n + m);
+    for k in 0..n {
+        a.add(k, k, 1.0);
+    }
+    for (&(r, c), v) in nlp.jacobian_structure().iter().zip(&e.jac) {
+        a.add(n + r, c, *v);
+    }
+    for r in 0..m {
+        a.add(n + r, n + r, -LS_REG);
+    }
+    let f = Ldlt::factor(&a).ok()?;
+    let mut rhs: Vec<f64> = (0..n)
+        .map(|k| -(e.grad[k] - vl[k] + vu[k]))
+        .chain(std::iter::repeat(0.0).take(m))
+        .collect();
+    f.solve(&mut rhs).ok()?;
+    let lam = rhs.split_off(n);
+    lam.iter().all(|v| v.is_finite()).then_some(lam)
+}
+
+/// A factored KKT matrix `K = D⁻¹ (D K D) D⁻¹` with symmetric Ruiz equilibration `D`.
+///
+/// Deviation (filter-line-search.md §3): the dense Bunch–Kaufman factorization judges a pivot
+/// zero relative to `max|K|`. Barrier terms `Σ = v/s` near a bound reach 1e10 and more, so valid
+/// pivots elsewhere looked singular and δw/δc grew without end. When the unscaled matrix shows
+/// zero pivots it is refactored after scaling. Scaling by a positive diagonal is a congruence,
+/// so it leaves the inertia unchanged (Sylvester's law of inertia).
+struct Kkt {
+    f: Ldlt,
+    d: Vec<f64>,
+}
+
+impl Kkt {
+    fn factor(k: &mut DenseMatrix) -> Result<Self, LinalgError> {
+        const PASSES: usize = 6;
+        let n = k.n();
+        let mut d = vec![1.0; n];
+        // Unscaled first: scaling changes Bunch–Kaufman's pivot order and can destroy the
+        // band structure the dense factorization exploits (measured: 25× slower on chained
+        // Rosenbrock n = 1000), so it is only used when zero pivots appear.
+        let f = Ldlt::factor(k)?;
+        if f.inertia().zero == 0 {
+            return Ok(Self { f, d });
+        }
+        let mut r = vec![0.0f64; n];
+        for _ in 0..PASSES {
+            r.iter_mut().for_each(|v| *v = 0.0);
+            for i in 0..n {
+                for j in 0..=i {
+                    let a = k.get(i, j).abs();
+                    r[i] = r[i].max(a);
+                    r[j] = r[j].max(a);
+                }
+            }
+            let s: Vec<f64> = r
+                .iter()
+                .map(|&v| {
+                    if v > 0.0 && v.is_finite() {
+                        1.0 / v.sqrt()
+                    } else {
+                        1.0
+                    }
+                })
+                .collect();
+            for i in 0..n {
+                for j in 0..=i {
+                    k.set(i, j, k.get(i, j) * s[i] * s[j]);
+                }
+                d[i] *= s[i];
+            }
+        }
+        Ok(Self {
+            f: Ldlt::factor(k)?,
+            d,
+        })
+    }
+    fn inertia(&self) -> gekko_rs_linalg::Inertia {
+        self.f.inertia()
+    }
+    fn solve(&self, b: &mut [f64]) -> Result<(), LinalgError> {
+        for (v, d) in b.iter_mut().zip(&self.d) {
+            *v *= d;
+        }
+        self.f.solve(b)?;
+        for (v, d) in b.iter_mut().zip(&self.d) {
+            *v *= d;
+        }
+        Ok(())
+    }
+}
+
+/// Push a point strictly inside its bounds (W&B §3.6, eq. 34–35).
+fn push_inside(z: &mut [f64], lo: &[f64], hi: &[f64]) {
+    for k in 0..z.len() {
+        let (l, u) = (lo[k], hi[k]);
+        let both = l.is_finite() && u.is_finite();
+        let pl = if both {
+            (KAPPA_1 * l.abs().max(1.0)).min(KAPPA_2 * (u - l))
+        } else {
+            KAPPA_1 * l.abs().max(1.0)
+        };
+        let pu = if both {
+            (KAPPA_1 * u.abs().max(1.0)).min(KAPPA_2 * (u - l))
+        } else {
+            KAPPA_1 * u.abs().max(1.0)
+        };
+        if l.is_finite() {
+            z[k] = z[k].max(l + pl);
+        }
+        if u.is_finite() {
+            z[k] = z[k].min(u - pu);
+        }
+    }
+}
+
+/// One run of Algorithm A on `nlp`. With a `hook` the run is a restoration phase: it returns
+/// [`Exit::Returned`] as soon as the inner point is acceptable, and a failed line search ends it
+/// instead of starting another restoration.
+fn run(
+    nlp: &mut dyn Nlp,
+    st: Start,
+    opts: &SolveOptions,
+    ctx: &mut Ctx,
+    hook: Option<&Hook<'_>>,
+) -> Result<Out, ModelError> {
+    let (n, m) = (nlp.n(), nlp.m());
+    let lo = nlp.lower().to_vec();
+    let hi = nlp.upper().to_vec();
+    let has_lo: Vec<bool> = lo.iter().map(|v| v.is_finite()).collect();
+    let has_hi: Vec<bool> = hi.iter().map(|v| v.is_finite()).collect();
+    let nb = has_lo.iter().chain(&has_hi).filter(|b| **b).count();
+    let resto = hook.is_some();
+
+    let Start {
+        mut z,
+        lambda,
+        mut vl,
+        mut vu,
+        mut mu,
+    } = st;
+    let mut e = eval(nlp, &z)?;
+    let mut lambda = match lambda {
+        Some(l) => l,
+        None => ls_multipliers(nlp, &e, &vl, &vu)
+            .filter(|l| inf_norm(l) <= LAMBDA_MAX)
+            .unwrap_or_else(|| vec![0.0; m]),
+    };
+    let theta0 = one_norm(&e.g);
+    let theta_min = 1e-4 * theta0.max(1.0);
+    let mut filter = Filter {
+        entries: Vec::new(),
+        theta_max: 1e4 * theta0.max(1.0),
+    };
+    let mut delta_w_last = 0.0;
+    let mut hv = vec![0.0; nlp.hessian_structure().len()];
+    let mut kkt = DenseMatrix::zeros(n + m);
+    let mut last = (0.0, 0.0, 0usize, 0.0);
+    let mut local_iter = 0usize;
+    let mut shortened = 0usize;
+    let mut watchdog: Option<Watchdog> = None;
+    let mut force_ls = false;
+
+    loop {
+        // ---- optimality measures (W&B eq. 5) ----
+        let jt_l = jt_mul(nlp, &e.jac, &lambda);
+        let dual: Vec<f64> = (0..n)
+            .map(|k| e.grad[k] + jt_l[k] - vl[k] + vu[k])
+            .collect();
+        let inf_du = inf_norm(&dual);
+        let inf_pr = inf_norm(&e.g);
+        let compl = |mu: f64| {
+            let mut a = 0.0f64;
+            for k in 0..n {
+                if has_lo[k] {
+                    a = a.max(((z[k] - lo[k]) * vl[k] - mu).abs());
+                }
+                if has_hi[k] {
+                    a = a.max(((hi[k] - z[k]) * vu[k] - mu).abs());
+                }
+            }
+            a
+        };
+        let vsum: f64 = vl.iter().chain(&vu).map(|v| v.abs()).sum();
+        let lsum: f64 = lambda.iter().map(|v| v.abs()).sum();
+        let s_d = S_MAX.max((lsum + vsum) / ((m + nb).max(1) as f64)) / S_MAX;
+        let s_c = S_MAX.max(vsum / (nb.max(1) as f64)) / S_MAX;
+        let err = |mu: f64| (inf_du / s_d).max(inf_pr).max(compl(mu) / s_c);
+        let e0 = err(0.0);
+        if opts.log {
+            ctx.log.push(IterationRecord {
+                iter: ctx.iter,
+                objective: e.f,
+                inf_pr,
+                inf_du,
+                mu,
+                delta_w: last.3,
+                alpha_pr: last.0,
+                alpha_du: last.1,
+                ls_trials: last.2,
+                restoration: resto,
+            });
+        }
+        let c0 = compl(0.0);
+        macro_rules! out {
+            ($exit:expr) => {
+                Out {
+                    z: z.clone(),
+                    lambda: lambda.clone(),
+                    vl: vl.clone(),
+                    vu: vu.clone(),
+                    mu,
+                    exit: $exit,
+                    scaled_error: e0,
+                    inf_du,
+                    compl: c0,
+                }
+            };
+        }
+        // ---- restoration: back to the original problem? (W&B §3.3) ----
+        if let Some(h) = hook {
+            if local_iter > 0 {
+                if let Some(Ok((fi, gi))) = nlp.inner_point(&z) {
+                    let th = one_norm(&gi);
+                    let ph = barrier(&z, fi, &h.lo, &h.hi, h.mu);
+                    if th <= KAPPA_RESTO * h.theta_r && h.filter.acceptable(th, ph) {
+                        return Ok(out!(Exit::Returned));
+                    }
+                }
+            }
+        }
+        if e0 <= opts.tol {
+            return Ok(out!(Exit::Converged));
+        }
+        if ctx.iter >= opts.max_iter {
+            return Ok(out!(Exit::MaxIterations));
+        }
+        if ctx.start.elapsed().as_secs_f64() > opts.max_time {
+            return Ok(out!(Exit::TimeLimit));
+        }
+        if inf_norm(&z) > DIVERGE {
+            return Ok(out!(Exit::Diverged));
+        }
+        // ---- barrier update (monotone, W&B eq. 7); the filter is reset when μ changes ----
+        let mu_old = mu;
+        while err(mu) <= KAPPA_EPS * mu && mu > opts.tol / 10.0 {
+            mu = (opts.tol / 10.0).max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
+        }
+        if mu != mu_old {
+            filter.entries.clear();
+            watchdog = None;
+        }
+        // ---- watchdog check: is the current point acceptable for the saved iterate? ----
+        if let Some(wd) = watchdog.take() {
+            let th = one_norm(&e.g);
+            let ph = barrier(&z, e.f, &lo, &hi, mu);
+            if let Some(ftype) = wd.r.accept(wd.alpha, th, ph, &wd.filter) {
+                filter = wd.filter;
+                if !ftype {
+                    filter.add(
+                        (1.0 - GAMMA_THETA) * wd.r.theta,
+                        wd.r.phi - GAMMA_PHI * wd.r.theta,
+                    );
+                }
+                shortened = 0;
+            } else if wd.left == 0 {
+                // Failed: back to the saved iterate and an ordinary line search from it, with
+                // least-squares multipliers (deviation, filter-line-search.md §5: the λ that
+                // went with the stalled iterate was the reason the steps stayed short).
+                z = wd.z;
+                lambda = wd.lambda;
+                vl = wd.vl;
+                vu = wd.vu;
+                filter = wd.filter;
+                e = eval(nlp, &z)?;
+                if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu) {
+                    lambda = l;
+                }
+                shortened = 0;
+                force_ls = true;
+                last = (0.0, 0.0, 0, 0.0);
+                continue;
+            } else {
+                watchdog = Some(wd);
+            }
+        }
+        let tau = TAU_MIN.max(1.0 - mu);
+
+        // ---- primal-dual system ----
+        nlp.hessian(&z, 1.0, &lambda, &mut hv)?;
+        let sigma: Vec<f64> = (0..n)
+            .map(|k| {
+                let mut s = 0.0;
+                if has_lo[k] {
+                    s += vl[k] / (z[k] - lo[k]);
+                }
+                if has_hi[k] {
+                    s += vu[k] / (hi[k] - z[k]);
+                }
+                s
+            })
+            .collect();
+        let grad_phi: Vec<f64> = (0..n)
+            .map(|k| {
+                let mut gk = e.grad[k];
+                if has_lo[k] {
+                    gk -= mu / (z[k] - lo[k]);
+                }
+                if has_hi[k] {
+                    gk += mu / (hi[k] - z[k]);
+                }
+                gk
+            })
+            .collect();
+        let rhs_z: Vec<f64> = (0..n).map(|k| -(grad_phi[k] + jt_l[k])).collect();
+        let hs = nlp.hessian_structure().to_vec();
+        let js = nlp.jacobian_structure().to_vec();
+        let fill = |kkt: &mut DenseMatrix, dw: f64, dc: f64| {
+            kkt.fill_zero();
+            for (&(i, j), v) in hs.iter().zip(&hv) {
+                kkt.add(i, j, *v);
+            }
+            for k in 0..n {
+                kkt.add(k, k, sigma[k] + dw);
+            }
+            for (&(r, c), v) in js.iter().zip(&e.jac) {
+                kkt.add(n + r, c, *v);
+            }
+            for r in 0..m {
+                kkt.add(n + r, n + r, -dc);
+            }
+        };
+
+        // ---- inertia correction (W&B §3.1) ----
+        let mut dw = 0.0;
+        let mut dc = 0.0;
+        let mut attempt = 0;
+        let factor = loop {
+            fill(&mut kkt, dw, dc);
+            let t0 = std::time::Instant::now();
+            let fr = Kkt::factor(&mut kkt);
+            if std::env::var("GKDBG").is_ok() {
+                eprintln!(
+                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {:?}",
+                    t0.elapsed().as_secs_f64(),
+                    fr.as_ref().map(|f| f.inertia())
+                );
+            }
+            let f = match fr {
+                Ok(f) => f,
+                Err(LinalgError::ProblemTooLarge { n, limit }) => {
+                    let msg =
+                        format!("KKT system of size {n} exceeds the dense interim limit {limit}");
+                    return Ok(out!(Exit::LinearSolverFailed(msg)));
+                }
+                Err(err) => return Ok(out!(Exit::LinearSolverFailed(err.to_string()))),
+            };
+            let inr = f.inertia();
+            if inr.positive == n && inr.negative == m && inr.zero == 0 {
+                break Some(f);
+            }
+            if inr.zero > 0 && m > 0 && dc == 0.0 {
+                // W&B §3.1: a singular KKT matrix first gets δc alone (δw unchanged).
+                dc = DELTA_C_BAR * mu.powf(KAPPA_C);
+                continue;
+            }
+            dw = if attempt == 0 {
+                if delta_w_last == 0.0 {
+                    DELTA_W_INIT
+                } else {
+                    DELTA_W_MIN.max(KAPPA_W_MINUS * delta_w_last)
+                }
+            } else if delta_w_last == 0.0 {
+                KAPPA_W_PLUS_BAR * dw
+            } else {
+                KAPPA_W_PLUS * dw
+            };
+            if inr.zero > 0 && m > 0 {
+                // Deviation (filter-line-search.md §3): zero pivots are judged relative to
+                // max|K| ≥ δw, so δc must keep pace with δw or a large δw makes the constraint
+                // block look singular forever.
+                dc = (dc * KAPPA_W_PLUS_BAR)
+                    .min(DELTA_C_MAX)
+                    .max(DELTA_C_REL * dw);
+            }
+            attempt += 1;
+            if dw > DELTA_W_MAX {
+                break None;
+            }
+        };
+        let Some(factor) = factor else {
+            return Ok(out!(Exit::RegularizationFailed));
+        };
+        if dw > 0.0 {
+            delta_w_last = dw;
+        }
+        let mut sol: Vec<f64> = rhs_z
+            .iter()
+            .copied()
+            .chain(e.g.iter().map(|v| -v))
+            .collect();
+        if factor.solve(&mut sol).is_err() || sol.iter().any(|v| !v.is_finite()) {
+            let msg = "KKT solve failed".to_string();
+            return Ok(out!(Exit::LinearSolverFailed(msg)));
+        }
+        let (dz, dl) = sol.split_at(n);
+        let dvl: Vec<f64> = (0..n)
+            .map(|k| {
+                if has_lo[k] {
+                    let s = z[k] - lo[k];
+                    mu / s - vl[k] - vl[k] / s * dz[k]
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let dvu: Vec<f64> = (0..n)
+            .map(|k| {
+                if has_hi[k] {
+                    let s = hi[k] - z[k];
+                    mu / s - vu[k] + vu[k] / s * dz[k]
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+
+        // ---- fraction to boundary (W&B eq. 15) ----
+        let ftb = |d: &[f64]| {
+            let mut a: f64 = 1.0;
+            for k in 0..n {
+                if has_lo[k] && d[k] < 0.0 {
+                    a = a.min(-tau * (z[k] - lo[k]) / d[k]);
+                }
+                if has_hi[k] && d[k] > 0.0 {
+                    a = a.min(tau * (hi[k] - z[k]) / d[k]);
+                }
+            }
+            a
+        };
+        let a_max = ftb(dz);
+        let mut a_du: f64 = 1.0;
+        for k in 0..n {
+            if has_lo[k] && dvl[k] < 0.0 {
+                a_du = a_du.min(-tau * vl[k] / dvl[k]);
+            }
+            if has_hi[k] && dvu[k] < 0.0 {
+                a_du = a_du.min(-tau * vu[k] / dvu[k]);
+            }
+        }
+
+        // ---- filter line search (W&B §2.3) ----
+        let theta = one_norm(&e.g);
+        let phi = barrier(&z, e.f, &lo, &hi, mu);
+        let dphi: f64 = grad_phi.iter().zip(dz).map(|(a, b)| a * b).sum();
+        let rf = Ref {
+            theta,
+            phi,
+            dphi,
+            theta_min,
+        };
+        let accept =
+            |alpha: f64, th: f64, ph: f64, filter: &Filter| rf.accept(alpha, th, ph, filter);
+        let alpha_min = GAMMA_ALPHA
+            * if dphi < 0.0 {
+                let a = GAMMA_THETA.min(GAMMA_PHI * theta / -dphi);
+                if theta <= theta_min {
+                    a.min(DELTA * theta.powf(S_THETA) / (-dphi).powf(S_PHI))
+                } else {
+                    a
+                }
+            } else {
+                GAMMA_THETA
+            };
+        // Tiny step (IPOPT's `tiny_step_tol`): take it without a line search.
+        let tiny = (0..n).all(|k| dz[k].abs() <= 10.0 * f64::EPSILON * (1.0 + z[k].abs()));
+        let mut alpha = a_max;
+        let mut trials = 0;
+        let full: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
+        let watchdog_step = !tiny
+            && (watchdog.is_some() || (shortened >= WATCHDOG_TRIGGER && !force_ls))
+            && trial(nlp, &full).is_some();
+        let accepted: Option<(Vec<f64>, bool)> = if tiny {
+            Some((full, true))
+        } else if watchdog_step {
+            // Watchdog: take the full step unchecked (no filter entry); it must pay off within
+            // WATCHDOG_TRIALS iterations or the iterate is restored.
+            let wd = watchdog.get_or_insert_with(|| Watchdog {
+                z: z.clone(),
+                lambda: lambda.clone(),
+                vl: vl.clone(),
+                vu: vu.clone(),
+                filter: filter.clone(),
+                r: rf,
+                alpha: a_max,
+                left: WATCHDOG_TRIALS,
+            });
+            wd.left -= 1;
+            Some((full, true))
+        } else {
+            'ls: loop {
+                let zt: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
+                if let Some((ft, gt)) = trial(nlp, &zt) {
+                    let th = one_norm(&gt);
+                    let ph = barrier(&zt, ft, &lo, &hi, mu);
+                    if let Some(ftype) = accept(alpha, th, ph, &filter) {
+                        break 'ls Some((zt, ftype));
+                    }
+                    // ---- second-order correction (W&B §2.4) ----
+                    if trials == 0 && th >= theta && m > 0 {
+                        let mut c_soc: Vec<f64> =
+                            e.g.iter().zip(&gt).map(|(a, b)| alpha * a + b).collect();
+                        let mut theta_old = th;
+                        for _ in 0..SOC_MAX {
+                            let mut s2: Vec<f64> = rhs_z
+                                .iter()
+                                .copied()
+                                .chain(c_soc.iter().map(|v| -v))
+                                .collect();
+                            if factor.solve(&mut s2).is_err() {
+                                break;
+                            }
+                            let dsoc = &s2[..n];
+                            let a_soc = ftb(dsoc);
+                            let zs: Vec<f64> =
+                                z.iter().zip(dsoc).map(|(a, b)| a + a_soc * b).collect();
+                            let Some((fs, gs)) = trial(nlp, &zs) else {
+                                break;
+                            };
+                            let ths = one_norm(&gs);
+                            let phs = barrier(&zs, fs, &lo, &hi, mu);
+                            if let Some(ftype) = accept(alpha, ths, phs, &filter) {
+                                alpha = a_soc;
+                                break 'ls Some((zs, ftype));
+                            }
+                            if ths > KAPPA_SOC * theta_old {
+                                break;
+                            }
+                            theta_old = ths;
+                            c_soc = c_soc.iter().zip(&gs).map(|(a, b)| a_soc * a + b).collect();
+                        }
+                    }
+                }
+                trials += 1;
+                alpha *= 0.5;
+                if alpha < alpha_min {
+                    break 'ls None;
+                }
+            }
+        };
+
+        let Some((zt, ftype)) = accepted else {
+            // ---- feasibility restoration (W&B §3.3) ----
+            if resto {
+                return Ok(out!(Exit::LineSearchFailed));
+            }
+            if inf_pr <= opts.tol {
+                // Feasible already: restoration cannot help (roundoff stall).
+                return Ok(out!(Exit::LineSearchFailed));
+            }
+            filter.add((1.0 - GAMMA_THETA) * theta, phi - GAMMA_PHI * theta);
+            ctx.restorations += 1;
+            let mu_r = mu.max(inf_pr);
+            let hk = Hook {
+                theta_r: theta,
+                filter: &filter,
+                mu,
+                lo: lo.clone(),
+                hi: hi.clone(),
+            };
+            let (r, back) = {
+                let mut rn = RestorationNlp::new(&mut *nlp, &z, mu_r);
+                let w0 = rn.initial(mu_r)?;
+                let nr = w0.len();
+                let mut rvl = vec![0.0; nr];
+                let mut rvu = vec![0.0; nr];
+                for k in 0..n {
+                    if has_lo[k] {
+                        rvl[k] = vl[k].min(RESTORATION_RHO);
+                    }
+                    if has_hi[k] {
+                        rvu[k] = vu[k].min(RESTORATION_RHO);
+                    }
+                }
+                for k in n..nr {
+                    rvl[k] = mu_r / w0[k];
+                }
+                let st = Start {
+                    z: w0,
+                    lambda: Some(vec![0.0; m]),
+                    vl: rvl,
+                    vu: rvu,
+                    mu: mu_r,
+                };
+                let r = run(&mut rn, st, opts, ctx, Some(&hk))?;
+                let back = match &r.exit {
+                    Exit::Returned => Ok(false),
+                    Exit::Converged => match rn.inner_values(&r.z) {
+                        Ok((_, gi)) if inf_norm(&gi) <= opts.tol => Ok(true),
+                        _ => Err(Exit::LocallyInfeasible),
+                    },
+                    Exit::LineSearchFailed | Exit::RegularizationFailed | Exit::Diverged => {
+                        Err(Exit::RestorationFailed)
+                    }
+                    other => Err(other.clone()),
+                };
+                (r, back)
+            };
+            let reset_filter = match back {
+                Ok(reset) => reset,
+                Err(exit) => {
+                    let mut o = out!(exit);
+                    if o.exit == Exit::LocallyInfeasible {
+                        // Report the least-infeasible point the restoration found.
+                        o.z = r.z[..n].to_vec();
+                    }
+                    return Ok(o);
+                }
+            };
+            z = r.z[..n].to_vec();
+            vl = r.vl[..n].to_vec();
+            vu = r.vu[..n].to_vec();
+            // IPOPT's `bound_mult_reset_threshold` (Wächter's thesis; IPOPT docs): bound
+            // multipliers from the restoration problem that are large carry its penalty scale,
+            // not the original problem's, so reset them to the initial value 1.
+            if inf_norm(&vl).max(inf_norm(&vu)) > BOUND_MULT_RESET {
+                for k in 0..n {
+                    vl[k] = if has_lo[k] { 1.0 } else { 0.0 };
+                    vu[k] = if has_hi[k] { 1.0 } else { 0.0 };
+                }
+            }
+            if reset_filter {
+                filter.entries.clear();
+            }
+            e = eval(nlp, &z)?;
+            lambda = ls_multipliers(nlp, &e, &vl, &vu)
+                .filter(|l| inf_norm(l) <= LAMBDA_MAX)
+                .unwrap_or_else(|| vec![0.0; m]);
+            last = (0.0, 0.0, 0, 0.0);
+            local_iter += 1;
+            continue;
+        };
+        if !ftype {
+            filter.add((1.0 - GAMMA_THETA) * theta, phi - GAMMA_PHI * theta);
+        }
+        if !watchdog_step {
+            shortened = if trials > 0 { shortened + 1 } else { 0 };
+            force_ls = false;
+        }
+
+        // ---- update (W&B eq. 14) ----
+        z = zt;
+        for r in 0..m {
+            lambda[r] += alpha * dl[r];
+        }
+        for k in 0..n {
+            if has_lo[k] {
+                vl[k] += a_du * dvl[k];
+                let s = z[k] - lo[k];
+                vl[k] = vl[k].clamp(mu / (KAPPA_SIGMA * s), KAPPA_SIGMA * mu / s);
+            }
+            if has_hi[k] {
+                vu[k] += a_du * dvu[k];
+                let s = hi[k] - z[k];
+                vu[k] = vu[k].clamp(mu / (KAPPA_SIGMA * s), KAPPA_SIGMA * mu / s);
+            }
+        }
+        last = (alpha, a_du, trials, dw);
+        ctx.iter += 1;
+        local_iter += 1;
+        e = eval(nlp, &z)?;
+        // Multiplier reset as in the interim method (interior-point.md §5).
+        if m > 0 && inf_norm(&lambda) > LAMBDA_RESET {
+            if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu) {
+                if inf_norm(&l) < inf_norm(&lambda) {
+                    lambda = l;
+                }
+            }
+        }
+    }
+}
+
+/// Solve the NLP defined by `d` with the robust filter method, from `x0` (all variables, model
+/// order) or the model's stored initial values.
+pub fn solve(
+    d: &DiffModel,
+    x0: Option<&[f64]>,
+    p: &[f64],
+    opts: &SolveOptions,
+) -> Result<SolveReport, ModelError> {
+    let start = Instant::now();
+    let mut nlp = ModelNlp::new(d, p, x0)?;
+    let mut z = nlp.initial();
+    push_inside(&mut z, nlp.lower(), nlp.upper());
+    let vl: Vec<f64> = nlp
+        .lower()
+        .iter()
+        .map(|v| if v.is_finite() { 1.0 } else { 0.0 })
+        .collect();
+    let vu: Vec<f64> = nlp
+        .upper()
+        .iter()
+        .map(|v| if v.is_finite() { 1.0 } else { 0.0 })
+        .collect();
+    let mut ctx = Ctx {
+        start,
+        iter: 0,
+        log: Vec::new(),
+        restorations: 0,
+    };
+    let st = Start {
+        z,
+        lambda: None,
+        vl,
+        vu,
+        mu: MU0,
+    };
+    let o = run(&mut nlp, st, opts, &mut ctx, None)?;
+    let iter = ctx.iter;
+    let status = match o.exit {
+        Exit::Converged => SolveStatus::Converged,
+        Exit::MaxIterations => SolveStatus::MaxIterations,
+        Exit::TimeLimit => SolveStatus::TimeLimit,
+        Exit::LineSearchFailed => SolveStatus::LineSearchFailed,
+        Exit::RegularizationFailed => SolveStatus::RegularizationFailed,
+        Exit::Diverged => SolveStatus::Diverged,
+        Exit::LinearSolverFailed(s) => SolveStatus::LinearSolverFailed(s),
+        Exit::LocallyInfeasible => SolveStatus::LocallyInfeasible,
+        Exit::RestorationFailed | Exit::Returned => SolveStatus::RestorationFailed,
+    };
+    let x = nlp.x_of(&o.z);
+    let (f, c) = nlp.model_values(&o.z)?;
+    let mut z_lower = vec![0.0; nlp.nx];
+    let mut z_upper = vec![0.0; nlp.nx];
+    for (k, &i) in nlp.free.iter().enumerate() {
+        z_lower[i] = o.vl[k];
+        z_upper[i] = o.vu[k];
+    }
+    let mut inf_pr = 0.0f64;
+    for r in 0..c.len() {
+        inf_pr = inf_pr.max(nlp.c_lo[r] - c[r]).max(c[r] - nlp.c_hi[r]);
+    }
+    let resto = ctx.restorations;
+    let message = match &status {
+        SolveStatus::Converged => {
+            format!("converged in {iter} iterations ({resto} restoration phases)")
+        }
+        SolveStatus::MaxIterations => format!("maximum iterations ({iter}) reached"),
+        SolveStatus::TimeLimit => "time limit reached".into(),
+        SolveStatus::LineSearchFailed => format!(
+            "line search failed at iteration {iter} at a feasible point (primal infeasibility {inf_pr:.3e})"
+        ),
+        SolveStatus::RegularizationFailed => "KKT regularization failed".into(),
+        SolveStatus::Diverged => "iterates diverged".into(),
+        SolveStatus::LinearSolverFailed(s) => s.clone(),
+        SolveStatus::LocallyInfeasible => format!(
+            "converged to a point of locally minimal infeasibility ({inf_pr:.3e}); the problem may be infeasible"
+        ),
+        SolveStatus::RestorationFailed => {
+            format!("feasibility restoration failed at iteration {iter} (primal infeasibility {inf_pr:.3e})")
+        }
+    };
+    Ok(SolveReport {
+        status,
+        x,
+        objective: f,
+        constraints: c,
+        lambda: o.lambda,
+        z_lower,
+        z_upper,
+        iterations: iter,
+        primal_infeasibility: inf_pr.max(0.0),
+        dual_infeasibility: o.inf_du,
+        complementarity: o.compl,
+        scaled_error: o.scaled_error,
+        mu: o.mu,
+        solve_time: start.elapsed().as_secs_f64(),
+        log: ctx.log,
+        message,
+    })
+}

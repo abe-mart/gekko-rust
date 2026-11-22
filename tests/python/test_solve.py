@@ -197,6 +197,55 @@ def test_debug_0_does_not_raise_but_status_fails(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
+def _global_opt(m, start):
+    # GEKKO's Global_Optimization.ipynb problem; see crates/gekko-rs-solvers/tests/restoration.rs
+    # for the hand analysis (local minima (7,0,0) f=951 and (0,0,8) f=936; (0,4,0) is a strict
+    # local minimizer of the infeasibility, violation 9).
+    x = [m.Var(v, lb=0) for v in start]
+    m.Equation(8 * x[0] + 14 * x[1] + 7 * x[2] == 56)
+    m.Equation(x[0] ** 2 + x[1] ** 2 + x[2] ** 2 >= 25)
+    m.Minimize(1000 - x[0] ** 2 - 2 * x[1] ** 2 - x[2] ** 2 - x[0] * x[1] - x[0] * x[2])
+    return x
+
+
+def test_restoration_solves_where_interim_stalls(no_apmonitor, ext, capsys):
+    m = _m()
+    x = _global_opt(m, (3, 3, 0))
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=True)
+    out = capsys.readouterr().out
+    assert "filter method" in out
+    assert m.options.APPSTATUS == 1
+    assert math.isclose(m.options.OBJFCNVAL, 951.0, rel_tol=1e-7)
+    assert [round(v.value[0], 5) for v in x] == [7.0, 0.0, 0.0]
+    assert all("restoration" in r for r in m._rust_result.log)
+    no_apmonitor.assert_clean(m)
+    m2 = _m()
+    _global_opt(m2, (3, 3, 0))
+    res = gekko_rust.solve(m2, disp=False, debug=0, algorithm="interim")
+    assert res.status == "line_search_failed" and m2.options.APPSTATUS == 0
+    no_apmonitor.assert_clean(m2)
+
+
+def test_locally_infeasible_is_a_failure(no_apmonitor, ext):
+    m = _m()
+    x = _global_opt(m, (0, 3, 0))
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(gekko_rust.SolveError, match="locally_infeasible"):
+        m.solve(disp=False)
+    assert (m.options.APPSTATUS, m.options.SOLVESTATUS) == (0, 0)
+    assert [v.value for v in x] == [0, 3, 0]  # values untouched on failure
+    assert m._rust_result.primal_infeasibility == pytest.approx(9.0, abs=1e-4)
+    no_apmonitor.assert_clean(m)
+
+
+def test_unknown_algorithm_is_rejected(no_apmonitor):
+    m = _m()
+    _global_opt(m, (3, 3, 0))
+    with pytest.raises(ValueError, match="algorithm"):
+        gekko_rust.solve(m, disp=False, algorithm="newton")
+
+
 def test_max_iter_is_a_failure(no_apmonitor):
     m = _m()
     _hs071(m)
@@ -320,3 +369,63 @@ def test_patch_routes_rust_and_keeps_debug(patched_gekko):
 def test_patch_missing_gekko_rust_is_importerror_not_fallback(patched_gekko):
     out = _child("missing", patched_gekko)
     assert "IMPORTERROR" in out and "does not fall back" in out
+
+
+# ---- m.sum objects and Connection between two m.Var (A-14) -----------------------------------
+
+
+def test_m_sum_object_through_m_solve(no_apmonitor, ext):
+    # min x1² + 2 x2² + 3 x3²  s.t.  sum(x1, x2, x3 + 1, p) = 7 with p = 1 (a parameter input and
+    # an expression input, which GEKKO turns into a new variable). Optimum by hand: x = λ (1/2,
+    # 1/4, 1/6) with Σx = 5 → λ = 60/11.
+    m = _m()
+    x = [m.Var(0) for _ in range(3)]
+    p = m.Param(1)
+    y = m.sum([x[0], x[1], x[2] + 1, p])
+    assert any(o.startswith("sum_") for o in m._objects)  # the object form, not an expression
+    m.Equation(y == 7)
+    m.Minimize(x[0] ** 2 + 2 * x[1] ** 2 + 3 * x[2] ** 2)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    lam = 60 / 11
+    for xi, ref in zip(x, (lam / 2, lam / 4, lam / 6)):
+        assert xi.value[0] == pytest.approx(ref, abs=1e-6)
+    assert y.value[0] == pytest.approx(7.0, abs=1e-6)
+    assert m.options.APPSTATUS == 1
+    no_apmonitor.assert_clean(m)
+
+
+def test_connection_merges_two_vars(no_apmonitor, ext):
+    # Connection(a, b): b becomes an alias of a and a keeps its properties (bounds a ≥ 2).
+    m = _m()
+    a = m.Var(5, lb=2)
+    b = m.Var(0, lb=-10)
+    m.Connection(a, b)
+    m.Minimize((b - 1) ** 2)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert a.value[0] == pytest.approx(2.0, abs=1e-6)
+    assert b.value[0] == a.value[0]
+    assert m._rust_result.aliases == [(b.name, a.name)]
+    assert len(m._rust_result.variable_names) == 1
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("form", ["param", "fixed"])
+def test_unsupported_connections_raise_before_solving(no_apmonitor, ext, form):
+    m = _m()
+    a = m.Var(1)
+    if form == "param":
+        m.Connection(a, m.Param(2))
+        feature = "conn.alias"
+    else:
+        m.Connection(a, "fixed")
+        feature = "conn.fixed_value"
+    m.Minimize(a**2)
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(gekko_rust.ModelError) as e:
+        m.solve(disp=False)
+    assert feature in str(e.value) or any(
+        d.get("feature") == feature for d in getattr(e.value, "diagnostics", [])
+    )
+    no_apmonitor.assert_clean(m)

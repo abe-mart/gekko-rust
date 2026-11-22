@@ -8,7 +8,7 @@
 #   not-applicable     = meaningless for this backend (e.g. web UI options)
 #
 # Phase 1-3 entries are "supported-limited": compiled, evaluated, differentiated and (steady state,
-# IMODE 1/3) solved in Rust by the interim dense interior-point method (ADR-0007). Everything else is "unsupported" or "not-applicable" until code and tests land. `target_phase` is the plan, not a claim. `deferred = true` marks out of scope for 1.0.
+# IMODE 1/3) solved in Rust by the dense interior-point method with filter line search and restoration (ADR-0007). Everything else is "unsupported" or "not-applicable" until code and tests land. `target_phase` is the plan, not a claim. `deferred = true` marks out of scope for 1.0.
 # A loader test (roadmap task P0-9) validates this file and checks that every supported*/experimental
 # entry lists at least one existing test.
 #
@@ -33,7 +33,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_02_linear_system_with_const",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "entity.param"
@@ -44,7 +44,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_09_param_and_fv",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "entity.var"
@@ -56,7 +56,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_01_acceptance",
   "tests/python/test_acceptance.py::test_acceptance_model_residual_zero",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "entity.fv"
@@ -67,7 +67,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_09_param_and_fv",
 ]
-limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); STATUS=0 (fixed value) only, other STATUS rejected (fv.status)"
+limitations = "Steady state only (IMODE 1/3), dense interior-point solver (ADR-0007); STATUS=0 (fixed value) only, other STATUS rejected (fv.status)"
 notes = "Phase 1: STATUS=0 only (fixed value); decision FV in Phase 3/7"
 
 [[feature]]
@@ -103,7 +103,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_06_intermediates_chained",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 notes = "Lowered to shared sub-expressions (ADR-0003)"
 
 [[feature]]
@@ -123,7 +123,7 @@ status = "supported-limited"
 target_phase = 1
 tests = [
   "tests/python/test_solve.py::test_hs071_through_m_solve",
-  "crates/gekko-rs-solvers/tests/known_optima.rs::hs071_mixed_constraints_and_bounds",
+  "crates/gekko-rs-solvers/tests/suite/known_optima.rs::hs071_mixed_constraints_and_bounds",
 ]
 limitations = "Scalar bounds; array or symbolic bounds rejected as invalid"
 notes = "Enforced strictly by the interior-point method (iterates stay inside)"
@@ -137,7 +137,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_13_sigmoid_equations_array",
 ]
-limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); steady-state scalars only"
+limitations = "Steady state only (IMODE 1/3), dense interior-point solver (ADR-0007); steady-state scalars only"
 notes = "Produces ordinary entities; nothing special needed"
 
 # ======================================================================
@@ -153,7 +153,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_01_acceptance",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "eq.equations"
@@ -164,7 +164,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_13_sigmoid_equations_array",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "eq.strict_inequality"
@@ -175,7 +175,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_07_inequalities",
 ]
-limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); strict treated as non-strict (assumption A-1)"
+limitations = "Steady state only (IMODE 1/3), dense interior-point solver (ADR-0007); strict treated as non-strict (assumption A-1)"
 notes = "Treated as <=, >= (Assumption A-1)"
 
 [[feature]]
@@ -187,7 +187,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_08_objectives",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "obj.maximize"
@@ -198,7 +198,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_08_objectives",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "obj.multiple"
@@ -209,7 +209,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_08_objectives",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 notes = "Summed; maximize negated"
 
 [[feature]]
@@ -244,7 +244,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "op.sub"
@@ -257,7 +257,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "op.mul"
@@ -270,7 +270,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "op.div"
@@ -283,7 +283,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "op.pow"
@@ -296,7 +296,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "op.neg"
@@ -309,7 +309,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "op.pos"
@@ -322,7 +322,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_05_reflected_operators",
   "tests/python/test_property_expressions.py::test_random_expression_matches_float",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.abs"
@@ -334,7 +334,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 notes = "Nonsmooth at 0: evaluation in Phase 1; NLP use needs care"
 
 [[feature]]
@@ -347,7 +347,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.log"
@@ -359,7 +359,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.log10"
@@ -371,7 +371,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.sqrt"
@@ -383,7 +383,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.sin"
@@ -395,7 +395,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.cos"
@@ -407,7 +407,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.tan"
@@ -419,7 +419,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.asin"
@@ -431,7 +431,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.acos"
@@ -443,7 +443,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.atan"
@@ -455,7 +455,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.sinh"
@@ -467,7 +467,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.cosh"
@@ -479,7 +479,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.tanh"
@@ -491,7 +491,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.erf"
@@ -503,7 +503,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.erfc"
@@ -515,7 +515,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 
 [[feature]]
 id = "fn.sigmd"
@@ -526,7 +526,7 @@ target_phase = 1
 tests = [
   "tests/python/test_phase1_models.py::test_13_sigmoid_equations_array",
 ]
-limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); logistic function (assumption A-8)"
+limitations = "Steady state only (IMODE 1/3), dense interior-point solver (ADR-0007); logistic function (assumption A-8)"
 
 [[feature]]
 id = "fn.acosh_asinh_atanh"
@@ -538,7 +538,7 @@ tests = [
   "tests/python/test_phase1_models.py::test_03_smooth_function",
   "tests/python/test_phase1_models.py::test_11_domain_errors",
 ]
-limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+limitations = "Steady state only (IMODE 1/3); solved by the dense interior-point method (ADR-0007)"
 notes = "GEKKO expands these to log/sqrt text; no special handling"
 
 [[feature]]
@@ -557,9 +557,13 @@ tests = []
 id = "conn.alias"
 category = "connection"
 gekko_api = "Connection(a, b)"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 3
-tests = []
+tests = [
+  "tests/python/test_solve.py::test_connection_merges_two_vars",
+  "tests/python/test_solve.py::test_unsupported_connections_raise_before_solving",
+]
+limitations = "Steady state (IMODE 1/3), between two m.Var only: the second becomes an alias of the first, which keeps its own bounds and value (contracts A-14). Parameters, FV/MV/SV/CV stay unsupported"
 notes = "Semantic merge, not just an equality (spec §13.2)"
 
 [[feature]]
@@ -610,9 +614,12 @@ tests = []
 id = "obj.sum"
 category = "object"
 gekko_api = "m.sum (object path)"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 3
-tests = []
+tests = [
+  "tests/python/test_solve.py::test_m_sum_object_through_m_solve",
+]
+limitations = "Steady state (IMODE 1/3): lowered to the equation y = x[1] + ... + x[n] (contracts A-14)"
 notes = "Linear; no data files"
 
 [[feature]]
@@ -786,10 +793,10 @@ status = "supported-limited"
 target_phase = 3
 tests = [
   "tests/python/test_solve.py::test_imode1_square_system_is_newton",
-  "crates/gekko-rs-solvers/tests/known_optima.rs::square_system_is_newton",
-  "crates/gekko-rs-solvers/tests/known_optima.rs::square_system_with_singular_jacobian_at_start",
+  "crates/gekko-rs-solvers/tests/suite/known_optima.rs::square_system_is_newton",
+  "crates/gekko-rs-solvers/tests/suite/known_optima.rs::square_system_with_singular_jacobian_at_start",
 ]
-limitations = "Steady state only (IMODE 1/3); interim dense interior-point solver (ADR-0007), KKT size n + m <= 2000; solved by the same interior-point method, which is a damped Newton method on a square system without bounds (assumption A-10)"
+limitations = "Steady state only (IMODE 1/3); dense interior-point solver with filter line search and feasibility restoration (ADR-0007, docs/numerical/filter-line-search.md), KKT size n + m <= 2000; a square system without bounds is solved by damped Newton steps of the same method (assumption A-10)"
 
 [[feature]]
 id = "imode.3"
@@ -799,9 +806,11 @@ status = "supported-limited"
 target_phase = 3
 tests = [
   "tests/python/test_solve.py::test_hs071_through_m_solve",
-  "crates/gekko-rs-solvers/tests/known_optima.rs::hs071_mixed_constraints_and_bounds",
+  "crates/gekko-rs-solvers/tests/suite/known_optima.rs::hs071_mixed_constraints_and_bounds",
+  "crates/gekko-rs-solvers/tests/restoration.rs::restoration_reaches_a_local_minimum_where_the_interim_method_stalls",
+  "tests/python/test_solve.py::test_locally_infeasible_is_a_failure",
 ]
-limitations = "Steady state only (IMODE 1/3); interim dense interior-point solver (ADR-0007), KKT size n + m <= 2000; local optimum only; no restoration phase (Phase 4), so bad starting points can end in line_search_failed"
+limitations = "Steady state only (IMODE 1/3); dense interior-point solver with filter line search and feasibility restoration (ADR-0007, docs/numerical/filter-line-search.md), KKT size n + m <= 2000; local optimum only; a bad starting point can end at a local minimizer of the infeasibility (status locally_infeasible)"
 notes = "Drop-in rate in docs/compatibility/drop-in.md"
 
 [[feature]]

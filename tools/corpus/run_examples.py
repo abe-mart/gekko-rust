@@ -281,9 +281,10 @@ def drop_in(solve_rows, commit):
         f"(≤ {kkt_check.FEAS_TOL:g} relative), and first-order stationarity with finite-"
         "difference derivatives and multipliers re-fitted by sign-constrained least squares "
         f"(≤ {kkt_check.STAT_TOL:g} relative). See `tools/corpus/kkt_check.py`.",
-        "- **No APMonitor reference values exist for this corpus** (CI never runs APMonitor, "
-        "ADR-0011), so this verifies a KKT point, not agreement with GEKKO's own answer. For "
-        "nonconvex models a different local optimum would still count.",
+        "- This verifies a KKT point, not agreement with GEKKO's own answer: for nonconvex "
+        "models a different local optimum still counts here. Agreement with frozen APMonitor "
+        "results (ADR-0011) is measured separately in "
+        "[reference-agreement.md](reference-agreement.md).",
         "- *Setup* marks scripts that also need `GEKKO(remote=False)` or have APOPT/IPOPT "
         "option strings; they are solved with those stripped and are excluded from the strict "
         "rate.\n",

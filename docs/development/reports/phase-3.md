@@ -6,6 +6,11 @@ decision, so nothing here is compared with APMonitor's own answers), Ctrl-C duri
 
 ## Headline: drop-in rate
 
+> **Correction (P2-R, 2026-11-22):** the harness below counted models by `id()`, which CPython
+> reuses, so models built in a loop were lost. With a serial number instead, the same Phase 3
+> solver verifies **175 of 210** in-scope models (83%). The table is kept as first reported.
+> Current figures: [Phase 4 report](phase-4.md).
+
 Measured on the upstream GEKKO 1.3.3 examples, run in the P1-4a sandbox (APMonitor never ran),
 with only `SOLVER_EXTENSION = "RUST"` added. A model counts only if the solve converged **and**
 an independent check passed (feasibility from the model, stationarity from finite differences with
