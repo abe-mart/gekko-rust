@@ -1,0 +1,5682 @@
+[
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#0041ee7e974d",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071912832e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071912832e-09
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#00c14b7fa01e",
+  "local": {
+   "rust_status": "max_iterations",
+   "verdict": "rust fails, reference solves"
+  },
+  "remote": {
+   "rust_status": "max_iterations",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 250,
+   "objective": 947.625785492817,
+   "status": "max_iterations"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#0137775aa938",
+  "local": {
+   "f_ref": 2.6872719193e-09,
+   "f_rust": 9.481437887819646e-19,
+   "obj_err": 2.687271911130426e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.624428956533542e-06
+  },
+  "remote": {
+   "f_ref": 1.5841449924e-08,
+   "f_rust": 9.481437887819646e-19,
+   "obj_err": 1.5841449672100322e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.6208534668015293e-05
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 9.481437887819646e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#019422ce2b23",
+  "local": {
+   "f_ref": 9.7555734374e-13,
+   "f_rust": 1.6053705963091149e-24,
+   "obj_err": 9.755573437374429e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.427983752830278e-07
+  },
+  "remote": {
+   "f_ref": 9.7555734374e-13,
+   "f_rust": 1.6053705963091149e-24,
+   "obj_err": 9.755573437374429e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.427983752830278e-07
+  },
+  "rust": {
+   "iterations": 29,
+   "objective": 1.6053705963091149e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#02009b50e1eb",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071912356e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071912356e-09
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#02927a04c59c",
+  "local": {
+   "f_ref": 2.5515866244e-09,
+   "f_rust": 2.4297516198335077e-16,
+   "obj_err": 2.551586374914244e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0945894225541557e-05
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 2.4297516198335077e-16,
+   "obj_err": 2.4297516198335077e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.2885819522523434e-08
+  },
+  "rust": {
+   "iterations": 36,
+   "objective": 2.4297516198335077e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "docs/gekko_examples.ipynb",
+  "group": "corpus",
+  "label": "docs/gekko_examples.ipynb#04071076432f",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.700743415417188e-17
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.700743415417188e-17
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/gekko_18examples.ipynb",
+  "group": "corpus",
+  "label": "examples/gekko_18examples.ipynb#04071076432f",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.700743415417188e-17
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.700743415417188e-17
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#046fac37ea9a",
+  "local": {
+   "f_ref": 7.8368345237e-09,
+   "f_rust": 1.9172901685084147e-18,
+   "obj_err": 7.836834460366734e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.8694024857286566e-06
+  },
+  "remote": {
+   "f_ref": 7.8368345237e-09,
+   "f_rust": 1.9172901685084147e-18,
+   "obj_err": 7.836834460366734e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.8694024857286566e-06
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 1.9172901685084147e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#062b74cedec3",
+  "local": {
+   "f_ref": 6.6095428376e-09,
+   "f_rust": 1.7612305785190615e-27,
+   "obj_err": 6.609542793913943e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.696556212895228e-05
+  },
+  "remote": {
+   "f_ref": 5.7893370362e-09,
+   "f_rust": 1.7612305785190615e-27,
+   "obj_err": 5.789337002683577e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.4999622857279466e-06
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 1.7612305785190615e-27,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#067f9fc1d63a",
+  "local": {
+   "f_ref": 1.2921901731e-09,
+   "f_rust": 7.136301583721669e-18,
+   "obj_err": 1.292190164293943e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.3568162867597632e-05
+  },
+  "remote": {
+   "f_ref": 1.2921901731e-09,
+   "f_rust": 7.136301583721669e-18,
+   "obj_err": 1.292190164293943e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.3568162867597632e-05
+  },
+  "rust": {
+   "iterations": 23,
+   "objective": 7.136301583721669e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_summations.py",
+  "group": "corpus",
+  "label": "examples/test_summations.py#0afbf0c02fb3",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs021_s3",
+  "local": {
+   "f_ref": -99.959999469,
+   "f_rust": -99.95999990004283,
+   "obj_err": 4.269441734051723e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.5954749011491096e-06
+  },
+  "remote": {
+   "f_ref": -99.959999469,
+   "f_rust": -99.95999990004283,
+   "obj_err": 4.269441734051723e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.5954749011491096e-06
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": -99.95999990004283,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#0c20a6eb199e",
+  "local": {
+   "f_ref": 1.1360384359e-13,
+   "f_rust": 5.029481308849713e-28,
+   "obj_err": 1.1360384358998658e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3711013542957757e-07
+  },
+  "remote": {
+   "f_ref": 1.1360384359e-13,
+   "f_rust": 5.029481308849713e-28,
+   "obj_err": 1.1360384358998658e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3711013542957757e-07
+  },
+  "rust": {
+   "iterations": 25,
+   "objective": 5.029481308849713e-28,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "e2e/hs71_test.py",
+  "group": "corpus",
+  "label": "e2e/hs71_test.py#0c49cac8f332",
+  "local": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "remote": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/pickle_test.py",
+  "group": "corpus",
+  "label": "examples/pickle_test.py#0c49cac8f332",
+  "local": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "remote": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#0e234578f214",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs071_s3",
+  "local": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "remote": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "fv_status0_imode3_s1",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#0ecdd11fd793",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.904764884298264e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.904764884298264e-08
+  },
+  "rust": {
+   "iterations": 14,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#0f3b61fd8742",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191225e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191225e-09
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#108ec96ed11b",
+  "local": {
+   "f_ref": 3.9866240219,
+   "f_rust": 4.173567226684916e-28,
+   "obj_err": 0.7994635257023086,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866239363,
+   "f_rust": 4.173567226684916e-28,
+   "obj_err": 0.799463522259915,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 4.173567226684916e-28,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_sos1.py",
+  "group": "corpus",
+  "label": "examples/test_sos1.py#10acb202ccbf",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/test_count_bins.py",
+  "group": "corpus",
+  "label": "examples/test_count_bins.py#128aba39ddbe",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#1465cd57d020",
+  "local": {
+   "f_ref": 9.3689675164e-09,
+   "f_rust": 9.566161322127502e-22,
+   "obj_err": 9.36896742862149e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9648294367253475e-05
+  },
+  "remote": {
+   "f_ref": 9.3689675164e-09,
+   "f_rust": 9.566161322127502e-22,
+   "obj_err": 9.36896742862149e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9648294367253475e-05
+  },
+  "rust": {
+   "iterations": 26,
+   "objective": 9.566161322127502e-22,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "docs/gekko_examples.ipynb",
+  "group": "corpus",
+  "label": "docs/gekko_examples.ipynb#16aa2ae8949f",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9426348966320986e-11
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9426348966320986e-11
+  },
+  "rust": {
+   "iterations": 4,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/gekko_18examples.ipynb",
+  "group": "corpus",
+  "label": "examples/gekko_18examples.ipynb#16aa2ae8949f",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9426348966320986e-11
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9426348966320986e-11
+  },
+  "rust": {
+   "iterations": 4,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#17c70308ed2e",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914262e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914262e-09
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#1b5444373d44",
+  "local": {
+   "f_ref": 4.8081712564e-08,
+   "f_rust": 7.010706458388416e-25,
+   "obj_err": 4.808171025214902e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.4097086643360715e-05
+  },
+  "remote": {
+   "f_ref": 1.0690244583e-09,
+   "f_rust": 7.010706458388416e-25,
+   "obj_err": 1.0690244571571861e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.533426474310539e-06
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 7.010706458388416e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#1d0b586af67a",
+  "local": {
+   "f_ref": 3.9866238664,
+   "f_rust": 1.4317311607471157e-15,
+   "obj_err": 0.7994635194488946,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000142
+  },
+  "remote": {
+   "f_ref": 3.986623892,
+   "f_rust": 1.4317311607471157e-15,
+   "obj_err": 0.7994635204783955,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000142
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 1.4317311607471157e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#1e0fef6c0ae6",
+  "local": {
+   "f_ref": 4.7952137993e-10,
+   "f_rust": 1.2996521323622268e-19,
+   "obj_err": 4.795213795700941e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.7479811254996317e-06
+  },
+  "remote": {
+   "f_ref": 4.795510487e-10,
+   "f_rust": 1.2996521323622268e-19,
+   "obj_err": 4.795510483400656e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.720920923380701e-06
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 1.2996521323622268e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#1eb0eac5ba93",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825291352e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825291352e-08
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#1ff84ba848fe",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072588976e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072588976e-09
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "square_singular_start_s1",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3045270222788117e-11
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3045270222788117e-11
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs071_s1",
+  "local": {
+   "f_ref": 17.014017289,
+   "f_rust": 17.01401748912007,
+   "obj_err": 1.1109130553067063e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.760568915182661e-08
+  },
+  "remote": {
+   "f_ref": 17.014017289,
+   "f_rust": 17.01401748912007,
+   "obj_err": 1.1109130553067063e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.760568915182661e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#260d47cb65ba",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191397e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191397e-09
+  },
+  "rust": {
+   "iterations": 12,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#27328d822ef7",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191585e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191585e-09
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#27a1e6ed15ac",
+  "local": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "remote": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 963.9170052770892,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#286e84c4f0c0",
+  "local": {
+   "f_ref": 1.3063492549e-11,
+   "f_rust": 2.054882423461966e-24,
+   "obj_err": 1.3063492548827288e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.1554871084430705e-07
+  },
+  "remote": {
+   "f_ref": 1.3063492549e-11,
+   "f_rust": 2.054882423461966e-24,
+   "obj_err": 1.3063492548827288e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.1554871084430705e-07
+  },
+  "rust": {
+   "iterations": 28,
+   "objective": 2.054882423461966e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#2878b1a286b4",
+  "local": {
+   "f_ref": 1.0583192323e-15,
+   "f_rust": 4.7273517039482957e-23,
+   "obj_err": 1.0583191850264818e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6341342768327245e-08
+  },
+  "remote": {
+   "f_ref": 1.0583192323e-15,
+   "f_rust": 4.7273517039482957e-23,
+   "obj_err": 1.0583191850264818e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6341342768327245e-08
+  },
+  "rust": {
+   "iterations": 25,
+   "objective": 4.7273517039482957e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#28b3ed187685",
+  "local": {
+   "f_ref": -775.00000023,
+   "f_rust": -774.9999998000001,
+   "obj_err": 5.541235647383204e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.200002205982768e-10
+  },
+  "remote": {
+   "f_ref": -775.00000023,
+   "f_rust": -774.9999998000001,
+   "obj_err": 5.541235647383204e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.200002205982768e-10
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": -774.9999998000001,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#2a62823e39be",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#2c0e99b3827b",
+  "local": {
+   "f_ref": 2.6380665589e-15,
+   "f_rust": 1.0471525649305866e-16,
+   "obj_err": 2.5333513024069343e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.325970930074664e-08
+  },
+  "remote": {
+   "f_ref": 2.6380665589e-15,
+   "f_rust": 1.0471525649305866e-16,
+   "obj_err": 2.5333513024069343e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.325970930074664e-08
+  },
+  "rust": {
+   "iterations": 14,
+   "objective": 1.0471525649305866e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#2c389ec70e8b",
+  "local": {
+   "f_ref": 7.8430108186e-09,
+   "f_rust": 1.2099102364830363e-24,
+   "obj_err": 7.843010757087178e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.57786347084597e-05
+  },
+  "remote": {
+   "f_ref": 1.5007245325e-08,
+   "f_rust": 1.2099102364830363e-24,
+   "obj_err": 1.500724509978259e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.445146715110616e-06
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 1.2099102364830363e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/distillation.py",
+  "group": "corpus",
+  "label": "examples/distillation.py#2cf979611ee6",
+  "rust": {
+   "blocked": [
+    "expr.derivative"
+   ]
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#2e185c8fe3a1",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.904764882543683e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.904764882543683e-08
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_if3.py",
+  "group": "corpus",
+  "label": "examples/test_if3.py#2e23608d32f6",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#2e3278c50cf4",
+  "local": {
+   "f_ref": 5.6882432897e-08,
+   "f_rust": 2.979473007177606e-19,
+   "obj_err": 5.688242966109106e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.653893919808251e-05
+  },
+  "remote": {
+   "f_ref": 5.6882432911e-08,
+   "f_rust": 2.979473007177606e-19,
+   "obj_err": 5.6882429675091056e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.653893919808251e-05
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 2.979473007177606e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#2e7b46710222",
+  "local": {
+   "f_ref": 1.4626187927e-09,
+   "f_rust": 7.185879607019258e-17,
+   "obj_err": 1.4626187187019505e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1004086335809465e-05
+  },
+  "remote": {
+   "f_ref": 1.4626187927e-09,
+   "f_rust": 7.185879607019258e-17,
+   "obj_err": 1.4626187187019505e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1004086335809465e-05
+  },
+  "rust": {
+   "iterations": 38,
+   "objective": 7.185879607019258e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_matrix.py",
+  "group": "corpus",
+  "label": "examples/test_matrix.py#2f544669a376",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.sum"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#2f5fea969ef5",
+  "local": {
+   "f_ref": 9.273172445e-09,
+   "f_rust": 6.963669640838482e-28,
+   "obj_err": 9.273172359008274e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.5496975769983544e-06
+  },
+  "remote": {
+   "f_ref": 6.2299821175e-08,
+   "f_rust": 6.963669640838482e-28,
+   "obj_err": 6.229981729373253e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.487276349596114e-05
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 6.963669640838482e-28,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#3021c04fa942",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 938.7372219467012,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#311772f3fb2d",
+  "local": {
+   "f_ref": 3.8141650907e-10,
+   "f_rust": 1.1285485210616269e-16,
+   "obj_err": 3.814163960696694e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.442917047415805e-07
+  },
+  "remote": {
+   "f_ref": 3.8141650761e-10,
+   "f_rust": 1.1285485210616269e-16,
+   "obj_err": 3.814163946096694e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.442917047415805e-07
+  },
+  "rust": {
+   "iterations": 24,
+   "objective": 1.1285485210616269e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#316485cd387c",
+  "local": {
+   "f_ref": 3.9866238617,
+   "f_rust": 5.2292211628771715e-17,
+   "obj_err": 0.799463519259885,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000722
+  },
+  "remote": {
+   "f_ref": 3.9866239444,
+   "f_rust": 5.2292211628771715e-17,
+   "obj_err": 0.7994635225856556,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000722
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 5.2292211628771715e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#31a6f1e35869",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#31fbbcee2a33",
+  "local": {
+   "f_ref": 1.6207953852e-16,
+   "f_rust": 1.3066666252627343e-21,
+   "obj_err": 1.6207823185337472e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.2653214475566734e-09
+  },
+  "remote": {
+   "f_ref": 1.6207953852e-16,
+   "f_rust": 1.3066666252627343e-21,
+   "obj_err": 1.6207823185337472e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.2653214475566734e-09
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 1.3066666252627343e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#322f3f887820",
+  "local": {
+   "f_ref": 2.1234184188e-08,
+   "f_rust": 5.1000480777913654e-15,
+   "obj_err": 2.123417863706146e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3044521873142984e-05
+  },
+  "remote": {
+   "f_ref": 7.6327177532e-09,
+   "f_rust": 5.1000480777913654e-15,
+   "obj_err": 7.632712594893581e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.203427241033447e-06
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 5.1000480777913654e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "docs/gekko_examples.ipynb",
+  "group": "corpus",
+  "label": "docs/gekko_examples.ipynb#327cabd38ceb",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.4256748561331025e-12
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.4256748561331025e-12
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/gekko_18examples.ipynb",
+  "group": "corpus",
+  "label": "examples/gekko_18examples.ipynb#327cabd38ceb",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.4256748561331025e-12
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.4256748561331025e-12
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#32967adad6f9",
+  "local": {
+   "f_ref": 1.2093923707e-11,
+   "f_rust": 3.927156070532138e-24,
+   "obj_err": 1.209392370684981e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.6864595359977794e-07
+  },
+  "remote": {
+   "f_ref": 1.2093923697e-11,
+   "f_rust": 3.927156070532138e-24,
+   "obj_err": 1.209392369684981e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.6864595359977794e-07
+  },
+  "rust": {
+   "iterations": 16,
+   "objective": 3.927156070532138e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs006_s1",
+  "local": {
+   "f_ref": 3.8291151203e-22,
+   "f_rust": 1.1093356479670479e-31,
+   "obj_err": 3.8291151191906645e-22,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6653345369377348e-16
+  },
+  "remote": {
+   "f_ref": 3.8291151203e-22,
+   "f_rust": 1.1093356479670479e-31,
+   "obj_err": 3.8291151191906645e-22,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6653345369377348e-16
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 1.1093356479670479e-31,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#34b6de874789",
+  "local": {
+   "f_ref": -4.4999996557,
+   "f_rust": -4.499999800002385,
+   "obj_err": 2.62367989428187e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.376644346023775e-08
+  },
+  "remote": {
+   "f_ref": -4.4999996557,
+   "f_rust": -4.499999800002385,
+   "obj_err": 2.62367989428187e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.376644346023775e-08
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": -4.499999800002385,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "rosenbrock_s3",
+  "local": {
+   "f_ref": 3.7439756431e-21,
+   "f_rust": 3.743975643139474e-21,
+   "obj_err": 3.947404069609307e-32,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.496714195248953e-13
+  },
+  "remote": {
+   "f_ref": 3.7439756431e-21,
+   "f_rust": 3.743975643139474e-21,
+   "obj_err": 3.947404069609307e-32,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.496714195248953e-13
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 3.743975643139474e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#374bdcc6f3c6",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071911138e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071911138e-09
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#37d0908c3540",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.904764882530681e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.904764882530681e-08
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#3903987a9383",
+  "local": {
+   "f_ref": 5.1804857117e-14,
+   "f_rust": 8.788015100815194e-19,
+   "obj_err": 5.1803978315487237e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.024155381572469e-07
+  },
+  "remote": {
+   "f_ref": 5.1804857117e-14,
+   "f_rust": 8.788015100815194e-19,
+   "obj_err": 5.1803978315487237e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.024155381572469e-07
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 8.788015100815194e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/gekko_18examples.ipynb",
+  "group": "corpus",
+  "label": "examples/gekko_18examples.ipynb#3da1ee07478e",
+  "local": {
+   "verdict": "rust solves, reference fails"
+  },
+  "remote": {
+   "verdict": "rust solves, reference fails"
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#3e85ba732de1",
+  "local": {
+   "f_ref": 3.9866238847,
+   "f_rust": 8.748969548867194e-24,
+   "obj_err": 0.7994635201848272,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866238959,
+   "f_rust": 8.748969548867194e-24,
+   "obj_err": 0.7994635206352338,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 8.748969548867194e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "square_singular_start_s3",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.8806586745607393e-13
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.8806586745607393e-13
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#43c003ab8b3f",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914262e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914262e-09
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_directory.py",
+  "group": "corpus",
+  "label": "examples/test_directory.py#44dc83c1556c",
+  "local": {
+   "f_ref": 4.0,
+   "f_rust": 4.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 4.0,
+   "f_rust": 4.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 0,
+   "objective": 4.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#45572b3886c8",
+  "local": {
+   "f_ref": -4.4999997642,
+   "f_rust": -4.499999800008878,
+   "obj_err": 6.510705304745316e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.304125929858005e-07
+  },
+  "remote": {
+   "f_ref": -4.4999997642,
+   "f_rust": -4.499999800008878,
+   "obj_err": 6.510705304745316e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.304125929858005e-07
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": -4.499999800008878,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#46ef4fb78328",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648849491454e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648849491454e-08
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#4721cf470dd0",
+  "local": {
+   "f_ref": 1.4102851071e-09,
+   "f_rust": 7.571651085892222e-23,
+   "obj_err": 1.4102851051110204e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.5108064838080194e-05
+  },
+  "remote": {
+   "f_ref": 1.4102851071e-09,
+   "f_rust": 7.571651085892222e-23,
+   "obj_err": 1.4102851051110204e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.5108064838080194e-05
+  },
+  "rust": {
+   "iterations": 27,
+   "objective": 7.571651085892222e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#47800e683f0e",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#49221d6a44d2",
+  "local": {
+   "f_ref": 3.9866242212,
+   "f_rust": 7.304358944280806e-28,
+   "obj_err": 0.7994635337171334,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866242212,
+   "f_rust": 7.304358944280806e-28,
+   "obj_err": 0.7994635337171334,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 7.304358944280806e-28,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "fv_status1_imode3_s3",
+  "local": {
+   "f_ref": 0.23508477583,
+   "f_rust": 0.23508477582654802,
+   "obj_err": 2.7949406894531453e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.877572409894073e-10
+  },
+  "remote": {
+   "f_ref": 0.23508477583,
+   "f_rust": 0.23508477582654802,
+   "obj_err": 2.7949406894531453e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.877572409894073e-10
+  },
+  "rust": {
+   "iterations": 6,
+   "objective": 0.23508477582654802,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "maximize_fixed_s1",
+  "local": {
+   "f_ref": 9.0,
+   "f_rust": 9.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 9.0,
+   "f_rust": 9.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 9.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#4dc7eb0ba672",
+  "local": {
+   "f_ref": 2.4816970607e-08,
+   "f_rust": 2.3870881543918303e-20,
+   "obj_err": 2.481696999109411e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.427143612894679e-06
+  },
+  "remote": {
+   "f_ref": 1.3084331448e-08,
+   "f_rust": 2.3870881543918303e-20,
+   "obj_err": 1.3084331276776403e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.7812735986541225e-05
+  },
+  "rust": {
+   "iterations": 16,
+   "objective": 2.3870881543918303e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#4f46c9fee463",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071916856e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071916856e-09
+  },
+  "rust": {
+   "iterations": 12,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#5056b1c23a6f",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072592788e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072592788e-09
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#505c14b25acb",
+  "local": {
+   "f_ref": 5.0668725238e-10,
+   "f_rust": 1.3418460835689868e-17,
+   "obj_err": 5.066872387048072e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.02260812342515e-07
+  },
+  "remote": {
+   "f_ref": 5.0668725238e-10,
+   "f_rust": 1.3418460835689868e-17,
+   "obj_err": 5.066872387048072e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.02260812342515e-07
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 1.3418460835689868e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#54bb4c93807a",
+  "local": {
+   "f_ref": 1.9563704207e-08,
+   "f_rust": 1.2894424533903201e-27,
+   "obj_err": 1.9563703824261486e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.6526608662637276e-05
+  },
+  "remote": {
+   "f_ref": 2.6584704709e-08,
+   "f_rust": 1.2894424533903201e-27,
+   "obj_err": 2.6584704002253496e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.428901000935019e-05
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 1.2894424533903201e-27,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_hs071.py",
+  "group": "corpus",
+  "label": "examples/test_hs071.py#56ae7aea5c37",
+  "local": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "remote": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#56e9ac8a642a",
+  "local": {
+   "f_ref": 1.0173742642e-08,
+   "f_rust": 2.645693404512391e-21,
+   "obj_err": 1.0173742538492315e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.1721035229310833e-05
+  },
+  "remote": {
+   "f_ref": 1.0173742642e-08,
+   "f_rust": 2.645693404512391e-21,
+   "obj_err": 1.0173742538492315e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.1721035229310833e-05
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 2.645693404512391e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#57adcb665338",
+  "local": {
+   "f_ref": -0.25000012879,
+   "f_rust": -0.9999997000014229,
+   "obj_err": 0.59999959514998,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 0.42857142047352725
+  },
+  "remote": {
+   "f_ref": -0.25000012879,
+   "f_rust": -0.9999997000014229,
+   "obj_err": 0.59999959514998,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 0.42857142047352725
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": -0.9999997000014229,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#5a30cf8d7fdf",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 0.016008538100320584,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (reference lower)",
+   "x_err": 6.999999973333293
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 0.016008538100320584,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (reference lower)",
+   "x_err": 6.999999973333293
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs035_s3",
+  "local": {
+   "f_ref": 0.11111111591,
+   "f_rust": 0.11111121114789757,
+   "obj_err": 8.571410744124172e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6112421135165857e-07
+  },
+  "remote": {
+   "f_ref": 0.11111111591,
+   "f_rust": 0.11111121114789757,
+   "obj_err": 8.571410744124172e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6112421135165857e-07
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 0.11111121114789757,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#5c40cc09442c",
+  "local": {
+   "f_ref": 1.9707707898e-08,
+   "f_rust": 2.351620480889769e-15,
+   "obj_err": 1.9707705157985825e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.020685207245972e-05
+  },
+  "remote": {
+   "f_ref": 6.1169537363e-08,
+   "f_rust": 2.351620480889769e-15,
+   "obj_err": 6.11695312696676e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00011174828754010417
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 2.351620480889769e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#5ce8bed7eacf",
+  "local": {
+   "f_ref": 5.3725278715e-11,
+   "f_rust": 3.977762340336935e-17,
+   "obj_err": 5.3725238934490193e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.0983866383384957e-06
+  },
+  "remote": {
+   "f_ref": 5.3725278715e-11,
+   "f_rust": 3.977762340336935e-17,
+   "obj_err": 5.3725238934490193e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.0983866383384957e-06
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 3.977762340336935e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#5cec86de0c3f",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191405e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191405e-09
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#5d7e45d76d0e",
+  "local": {
+   "f_ref": 1.5714407881e-09,
+   "f_rust": 1.4082763487330637e-18,
+   "obj_err": 1.5714407842222974e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.2518909412510449e-05
+  },
+  "remote": {
+   "f_ref": 1.0243521533e-07,
+   "f_rust": 1.4082763487330637e-18,
+   "obj_err": 1.0243520483561946e-07,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.212238663229149e-05
+  },
+  "rust": {
+   "iterations": 29,
+   "objective": 1.4082763487330637e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#5e54f41432f5",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 947.0075636788221,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#5f7e06ad8cda",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "rust": {
+   "iterations": 28,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#639e396c5ae2",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191368e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191368e-09
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_sigmoid.py",
+  "group": "corpus",
+  "label": "examples/test_sigmoid.py#63ccff8f08b9",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.1163602487948864e-12
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.1163602487948864e-12
+  },
+  "rust": {
+   "iterations": 4,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#65db57be80c9",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648842935366e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648842935366e-08
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#68921dbb6947",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#68f91ee1d5ca",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825139203e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825139203e-08
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_function.py",
+  "group": "corpus",
+  "label": "examples/test_function.py#6aa8bcf814e1",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.sum"
+   ]
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "transcendental_param_s1",
+  "local": {
+   "f_ref": 1.6962741643e-14,
+   "f_rust": 1.2187196787698583e-14,
+   "obj_err": 4.775544855301336e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.7421119371004155e-07
+  },
+  "remote": {
+   "f_ref": 1.6962741643e-14,
+   "f_rust": 1.2187196787698583e-14,
+   "obj_err": 4.775544855301336e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.7421119371004155e-07
+  },
+  "rust": {
+   "iterations": 6,
+   "objective": 1.2187196787698583e-14,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#6e9eab80577d",
+  "local": {
+   "f_ref": 4.7503726372e-08,
+   "f_rust": 8.200625653204638e-19,
+   "obj_err": 4.7503724114576034e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.082841541858745e-05
+  },
+  "remote": {
+   "f_ref": 6.1151062677e-08,
+   "f_rust": 8.200625653204638e-19,
+   "obj_err": 6.11510589367277e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.886559415861857e-06
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 8.200625653204638e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#6f30c5d789b1",
+  "local": {
+   "f_ref": 1.9824104715e-08,
+   "f_rust": 1.1657080788030835e-19,
+   "obj_err": 1.982410432188831e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.310438979355107e-05
+  },
+  "remote": {
+   "f_ref": 1.9824104715e-08,
+   "f_rust": 1.1657080788030835e-19,
+   "obj_err": 1.982410432188831e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.310438979355107e-05
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 1.1657080788030835e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/linear_program.py",
+  "group": "corpus",
+  "label": "examples/linear_program.py#73ef8594bc45",
+  "local": {
+   "f_ref": -775.00000017,
+   "f_rust": -774.9999998000001,
+   "obj_err": 4.768040623365717e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.999997666426225e-10
+  },
+  "remote": {
+   "f_ref": -775.00000017,
+   "f_rust": -774.9999998000001,
+   "obj_err": 4.768040623365717e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.999997666426225e-10
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": -774.9999998000001,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#7777da825cb0",
+  "local": {
+   "f_ref": 1.0117761e-08,
+   "f_rust": 3.572663676884861e-18,
+   "obj_err": 1.0117760894058249e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0967567351904948e-05
+  },
+  "remote": {
+   "f_ref": 1.0117761e-08,
+   "f_rust": 3.572663676884861e-18,
+   "obj_err": 1.0117760894058249e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0967567351904948e-05
+  },
+  "rust": {
+   "iterations": 25,
+   "objective": 3.572663676884861e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#78d950050673",
+  "local": {
+   "f_ref": 3.986624003,
+   "f_rust": 8.262163265240896e-19,
+   "obj_err": 0.7994635249422474,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000115
+  },
+  "remote": {
+   "f_ref": 3.986624003,
+   "f_rust": 8.262163265240896e-19,
+   "obj_err": 0.7994635249422474,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000115
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 8.262163265240896e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#79a09f9b88f4",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 931.7004254754656,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#7b0c50b53497",
+  "local": {
+   "f_ref": 1.6703484758e-08,
+   "f_rust": 4.024044065518996e-25,
+   "obj_err": 1.67034844789936e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.310037965187301e-05
+  },
+  "remote": {
+   "f_ref": 1.8895030041e-09,
+   "f_rust": 4.024044065518996e-25,
+   "obj_err": 1.889503000529778e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.6182406048448233e-05
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 4.024044065518996e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#7c4c98e46e65",
+  "local": {
+   "f_ref": 1.4757450441e-08,
+   "f_rust": 2.0955518023039893e-25,
+   "obj_err": 1.475745022321766e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.8161920074338635e-05
+  },
+  "remote": {
+   "f_ref": 1.4755078163e-08,
+   "f_rust": 2.0955518023039893e-25,
+   "obj_err": 1.475507794528767e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.8157720226976314e-05
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 2.0955518023039893e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#7cc8a15b4258",
+  "local": {
+   "f_ref": 1.2398168429e-08,
+   "f_rust": 2.069202853611829e-21,
+   "obj_err": 1.239816827528335e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.15512038153509e-05
+  },
+  "remote": {
+   "f_ref": 1.1116566265e-08,
+   "f_rust": 2.069202853611829e-21,
+   "obj_err": 1.1116566141419885e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.5062882463334955e-05
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 2.069202853611829e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#7cd1b162ab16",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191638e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191638e-09
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "docs/gekko_examples.ipynb",
+  "group": "corpus",
+  "label": "docs/gekko_examples.ipynb#7f1114f9cdd7",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#7fc17bbe4349",
+  "local": {
+   "f_ref": 3.1659673107e-09,
+   "f_rust": 4.704649965822535e-16,
+   "obj_err": 3.165966830211656e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.171514067792774e-06
+  },
+  "remote": {
+   "f_ref": 3.1659673106e-09,
+   "f_rust": 4.704649965822535e-16,
+   "obj_err": 3.1659668301116563e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.171514067792774e-06
+  },
+  "rust": {
+   "iterations": 28,
+   "objective": 4.704649965822535e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#801fa88bddbf",
+  "local": {
+   "f_ref": 9.0572136277e-09,
+   "f_rust": 2.6632115408045417e-19,
+   "obj_err": 9.057213545400562e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.733890637130744e-05
+  },
+  "remote": {
+   "f_ref": 2.4681346292e-08,
+   "f_rust": 2.6632115408045417e-19,
+   "obj_err": 2.4681345682564836e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.475690586485304e-05
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 2.6632115408045417e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#819139d84df6",
+  "local": {
+   "f_ref": 1.1801932314e-10,
+   "f_rust": 1.0676120502024292e-23,
+   "obj_err": 1.1801932312606077e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.6126514822152414e-06
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 1.0676120502024292e-23,
+   "obj_err": 1.0676120502024292e-23,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.7553515025147135e-12
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 1.0676120502024292e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#823b5af8d046",
+  "local": {
+   "f_ref": 7.1434960761e-09,
+   "f_rust": 6.503226933653798e-18,
+   "obj_err": 7.143496018567238e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.5656926775489877e-06
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 6.503226933653798e-18,
+   "obj_err": 6.503226933653798e-18,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.191100412218816e-09
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 6.503226933653798e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs006_s3",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 1.1093356479670479e-31,
+   "obj_err": 1.1093356479670479e-31,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6653345369377348e-16
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 1.1093356479670479e-31,
+   "obj_err": 1.1093356479670479e-31,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6653345369377348e-16
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 1.1093356479670479e-31,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "square_newton_s3",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0943764413932987e-11
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0943764413932987e-11
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#8882db65129a",
+  "local": {
+   "f_ref": 4.5685742525e-08,
+   "f_rust": 4.877186093914114e-22,
+   "obj_err": 4.5685740437812536e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.684577225165341e-06
+  },
+  "remote": {
+   "f_ref": 1.2343146126e-09,
+   "f_rust": 4.877186093914114e-22,
+   "obj_err": 1.2343146110759797e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.1793708889838066e-06
+  },
+  "rust": {
+   "iterations": 23,
+   "objective": 4.877186093914114e-22,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#88c42c2607f1",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072213979e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072213979e-09
+  },
+  "rust": {
+   "iterations": 14,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#88d5b62c4685",
+  "local": {
+   "f_ref": 3.9976617108e-11,
+   "f_rust": 3.0249618843341886e-20,
+   "obj_err": 3.997661707615225e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.030040431265285e-06
+  },
+  "remote": {
+   "f_ref": 1.3868838301e-08,
+   "f_rust": 3.0249618843341886e-20,
+   "obj_err": 1.3868838108625076e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.051556274908793e-05
+  },
+  "rust": {
+   "iterations": 28,
+   "objective": 3.0249618843341886e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#88dd6c7c79c1",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 3,
+   "objective": 894.4598375483356,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#8900a9d28a99",
+  "local": {
+   "f_ref": 1.3533113408e-13,
+   "f_rust": 4.29418233053429e-19,
+   "obj_err": 1.3533070466174864e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.914774998824597e-07
+  },
+  "remote": {
+   "f_ref": 1.3533113408e-13,
+   "f_rust": 4.29418233053429e-19,
+   "obj_err": 1.3533070466174864e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.914774998824597e-07
+  },
+  "rust": {
+   "iterations": 27,
+   "objective": 4.29418233053429e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#8b985e303cf8",
+  "local": {
+   "f_ref": 7.4328082604e-09,
+   "f_rust": 9.934100727544914e-26,
+   "obj_err": 7.432808205153361e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.855115444928028e-06
+  },
+  "remote": {
+   "f_ref": 2.6876814805e-09,
+   "f_rust": 9.934100727544914e-26,
+   "obj_err": 2.6876814732763686e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.848757269488583e-06
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 9.934100727544914e-26,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#8bf6bc0ffd54",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#8c798a43ed1f",
+  "local": {
+   "f_ref": 1.7450066258e-12,
+   "f_rust": 1.5512011560665615e-23,
+   "obj_err": 1.7450066257814429e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.642570702431902e-07
+  },
+  "remote": {
+   "f_ref": 1.7450066258e-12,
+   "f_rust": 1.5512011560665615e-23,
+   "obj_err": 1.7450066257814429e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.642570702431902e-07
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 1.5512011560665615e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_cspline.py",
+  "group": "corpus",
+  "label": "examples/test_cspline.py#8d6e56ab2ce1",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.cspline"
+   ]
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "fv_status0_imode3_s3",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#8f48fa19c259",
+  "local": {
+   "f_ref": 1.3361718639e-08,
+   "f_rust": 8.907370368699842e-20,
+   "obj_err": 1.3361718460375404e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.8782587939094466e-05
+  },
+  "remote": {
+   "f_ref": 1.0818187683e-08,
+   "f_rust": 8.907370368699842e-20,
+   "obj_err": 1.0818187565877742e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.5077921308992104e-05
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 8.907370368699842e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "docs/gekko_examples.ipynb",
+  "group": "corpus",
+  "label": "docs/gekko_examples.ipynb#8fd82dd2b048",
+  "local": {
+   "verdict": "rust solves, reference fails"
+  },
+  "remote": {
+   "verdict": "rust solves, reference fails"
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#91446f41f5ec",
+  "local": {
+   "f_ref": 1.5268538684e-12,
+   "f_rust": 1.97915069039789e-20,
+   "obj_err": 1.526853848606162e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.4871018972108206e-07
+  },
+  "remote": {
+   "f_ref": 1.5268538684e-12,
+   "f_rust": 1.97915069039789e-20,
+   "obj_err": 1.526853848606162e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.4871018972108206e-07
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 1.97915069039789e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#927376a43c08",
+  "local": {
+   "f_ref": 3.8573147592e-15,
+   "f_rust": 1.1557988613886539e-17,
+   "obj_err": 3.845756770586099e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.4626428128652382e-08
+  },
+  "remote": {
+   "f_ref": 3.8573147592e-15,
+   "f_rust": 1.1557988613886539e-17,
+   "obj_err": 3.845756770586099e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.4626428128652382e-08
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 1.1557988613886539e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#94789da4f408",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071913812e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071913812e-09
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#951b815fc2ae",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914659e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914659e-09
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#959b44d36bc6",
+  "local": {
+   "f_ref": 3.7079832885e-08,
+   "f_rust": 1.388888231254744e-28,
+   "obj_err": 3.707983151008604e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.656486295294768e-05
+  },
+  "remote": {
+   "f_ref": 1.7406615946e-08,
+   "f_rust": 1.388888231254744e-28,
+   "obj_err": 1.7406615643009727e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.435005489471337e-05
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 1.388888231254744e-28,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "fv_status1_imode3_s1",
+  "local": {
+   "f_ref": 0.23508477583,
+   "f_rust": 0.23508477582654802,
+   "obj_err": 2.7949406894531453e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.877572409894073e-10
+  },
+  "remote": {
+   "f_ref": 0.23508477583,
+   "f_rust": 0.23508477582654802,
+   "obj_err": 2.7949406894531453e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.877572409894073e-10
+  },
+  "rust": {
+   "iterations": 6,
+   "objective": 0.23508477582654802,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#98a8fbfcffe2",
+  "local": {
+   "f_ref": 5.242013334e-08,
+   "f_rust": 3.4223588213991474e-16,
+   "obj_err": 5.24201302498939e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00011995902559515998
+  },
+  "remote": {
+   "f_ref": 5.2420239466e-08,
+   "f_rust": 3.4223588213991474e-16,
+   "obj_err": 5.242023637588278e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00011995921564076281
+  },
+  "rust": {
+   "iterations": 33,
+   "objective": 3.4223588213991474e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#9ca8d907e9ab",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191593e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007191593e-09
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#9cb7bbc8acad",
+  "local": {
+   "f_ref": 3.156424328e-07,
+   "f_rust": 1.1962483981997728e-26,
+   "obj_err": 3.1564233316988604e-07,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.883732386680859e-06
+  },
+  "remote": {
+   "f_ref": 1.8567862963e-08,
+   "f_rust": 1.1962483981997728e-26,
+   "obj_err": 1.856786261823447e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.877409643663528e-05
+  },
+  "rust": {
+   "iterations": 23,
+   "objective": 1.1962483981997728e-26,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#9de89b1c4268",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#9fb6705ac3f8",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072680165e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072680165e-09
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#a09cca522d4e",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825298657e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825298657e-08
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#a18dd087144e",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 3,
+   "objective": 963.7493212830873,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#a24ec64cf39b",
+  "local": {
+   "f_ref": 4.3240614961e-16,
+   "f_rust": 6.762129918670409e-18,
+   "obj_err": 4.256440196913294e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.2371299925657002e-08
+  },
+  "remote": {
+   "f_ref": 4.3240614961e-16,
+   "f_rust": 6.762129918670409e-18,
+   "obj_err": 4.256440196913294e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.2371299925657002e-08
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 6.762129918670409e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#a4e34f811023",
+  "local": {
+   "f_ref": 3.9866238525,
+   "f_rust": 6.252468023334271e-21,
+   "obj_err": 0.7994635188899081,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000002
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 6.252468023334271e-21,
+   "obj_err": 6.252468023334271e-21,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6368018052048683e-12
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 6.252468023334271e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "docs/gekko_examples.ipynb",
+  "group": "corpus",
+  "label": "docs/gekko_examples.ipynb#a613d7203b04",
+  "rust": {
+   "blocked": [
+    "entity.sv"
+   ]
+  }
+ },
+ {
+  "file": "examples/test_thermo.py",
+  "group": "corpus",
+  "label": "examples/test_thermo.py#a6c275fbe0c4",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "model.compounds",
+    "obj.unknown"
+   ]
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#ab561c6da13f",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825272558e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825272558e-08
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#aca2ad9009b1",
+  "local": {
+   "f_ref": 6.9389634357e-13,
+   "f_rust": 9.446811485628579e-26,
+   "obj_err": 6.93896343569424e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.550058749198019e-07
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 9.446811485628579e-26,
+   "obj_err": 9.446811485628579e-26,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.04867242562068e-13
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 9.446811485628579e-26,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#ae7cdeaeb31f",
+  "local": {
+   "f_ref": 1.3910415835e-07,
+   "f_rust": 8.200573957941082e-25,
+   "obj_err": 1.3910413900003581e-07,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00013861123619094995
+  },
+  "remote": {
+   "f_ref": 3.6117215053e-08,
+   "f_rust": 8.200573957941082e-25,
+   "obj_err": 3.611721374854683e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.027067732213715e-06
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 8.200573957941082e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#af7b40eb9848",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 923.9009355182401,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#afb58232bd2d",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638879
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071911959e-09
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b1d841faaf3d",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072565286e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072565286e-09
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b20084e25048",
+  "local": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "remote": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 994.1442567736713,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b389388872bc",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648838258632e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648838258632e-08
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#b4aae39f6b48",
+  "local": {
+   "f_ref": 1.1699514139e-09,
+   "f_rust": 2.23680011148292e-16,
+   "obj_err": 1.1699511888512029e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.668730704076605e-06
+  },
+  "remote": {
+   "f_ref": 1.5252532871e-08,
+   "f_rust": 2.23680011148292e-16,
+   "obj_err": 1.525253241468024e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.268225670642651e-06
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 2.23680011148292e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b5ee21d4669d",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914632e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914632e-09
+  },
+  "rust": {
+   "iterations": 12,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b6ac13f54ce1",
+  "local": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "remote": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 994.1442567736713,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b6ef9003c686",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071912197e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071912197e-09
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#b7affa98e58e",
+  "local": {
+   "f_ref": 4.8682862532e-11,
+   "f_rust": 6.621501223198868e-29,
+   "obj_err": 4.868286252962998e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1652486360226366e-06
+  },
+  "remote": {
+   "f_ref": 4.8682862532e-11,
+   "f_rust": 6.621501223198868e-29,
+   "obj_err": 4.868286252962998e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1652486360226366e-06
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 6.621501223198868e-29,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b7ec7d6a59a9",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071913468e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071913468e-09
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#b878719f3796",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072566027e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072566027e-09
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#b88955b43922",
+  "local": {
+   "f_ref": 2.4298616275e-08,
+   "f_rust": 2.1742978700154138e-29,
+   "obj_err": 2.4298615684577263e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.34386364287727e-05
+  },
+  "remote": {
+   "f_ref": 1.5801582463e-12,
+   "f_rust": 2.1742978700154138e-29,
+   "obj_err": 1.5801582462975032e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.4557520209752077e-07
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 2.1742978700154138e-29,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_mixer.py",
+  "group": "corpus",
+  "label": "examples/test_mixer.py#b95c44383f18",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "model.compounds",
+    "obj.unknown"
+   ]
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#badb181f3e99",
+  "local": {
+   "f_ref": -66.14823499,
+   "f_rust": -66.14823498990664,
+   "obj_err": 1.3904358840225884e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.635541826759179e-11
+  },
+  "remote": {
+   "f_ref": -66.14823499,
+   "f_rust": -66.14823498990664,
+   "obj_err": 1.3904358840225884e-12,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.635541826759179e-11
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": -66.14823498990664,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#bc2d7d86eeed",
+  "local": {
+   "f_ref": 4.4836864867e-09,
+   "f_rust": 2.1529196504889117e-17,
+   "obj_err": 4.483686445067359e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.535030658012415e-05
+  },
+  "remote": {
+   "f_ref": 4.4836864867e-09,
+   "f_rust": 2.1529196504889117e-17,
+   "obj_err": 4.483686445067359e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.535030658012415e-05
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 2.1529196504889117e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#bc358889a038",
+  "local": {
+   "f_ref": 3.9866238613,
+   "f_rust": 1.089705002112804e-23,
+   "obj_err": 0.799463519243799,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866240552,
+   "f_rust": 1.089705002112804e-23,
+   "obj_err": 0.799463527041464,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 1.089705002112804e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#bc716e7ec7ff",
+  "local": {
+   "f_ref": 1.1683653994e-08,
+   "f_rust": 4.576967045582596e-15,
+   "obj_err": 1.168364928052524e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.11542690137718e-06
+  },
+  "remote": {
+   "f_ref": 1.1679497379e-08,
+   "f_rust": 4.576967045582596e-15,
+   "obj_err": 1.167949266562235e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.117926855632716e-06
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 4.576967045582596e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#bcf8d5b34c1d",
+  "local": {
+   "f_ref": 2.0758994914e-09,
+   "f_rust": 3.004675850995062e-17,
+   "obj_err": 2.075899457043883e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.293766467032702e-06
+  },
+  "remote": {
+   "f_ref": 2.0758994914e-09,
+   "f_rust": 3.004675850995062e-17,
+   "obj_err": 2.075899457043883e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.293766467032702e-06
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 3.004675850995062e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/gekko_18examples.ipynb",
+  "group": "corpus",
+  "label": "examples/gekko_18examples.ipynb#bf9c5a4ddb88",
+  "rust": {
+   "blocked": [
+    "entity.sv"
+   ]
+  }
+ },
+ {
+  "file": "examples/test_arrays.py",
+  "group": "corpus",
+  "label": "examples/test_arrays.py#bfab23db229d",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.axb"
+   ]
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#c1c6836fcf83",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648848142924e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648848142924e-08
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "rosenbrock_s1",
+  "local": {
+   "f_ref": 7.8811288365e-15,
+   "f_rust": 3.743975643139474e-21,
+   "obj_err": 7.881125092524295e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.046054319834393e-08
+  },
+  "remote": {
+   "f_ref": 7.8811288365e-15,
+   "f_rust": 3.743975643139474e-21,
+   "obj_err": 7.881125092524295e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.046054319834393e-08
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 3.743975643139474e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#c3732d95ba72",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 962.5160121054141,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#c4278f22d077",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 0.016008538100320584,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (reference lower)",
+   "x_err": 6.999999973333293
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 0.016008538100320584,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (reference lower)",
+   "x_err": 6.999999973333293
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_arc_hypbolics.py",
+  "group": "corpus",
+  "label": "examples/test_arc_hypbolics.py#c492668c560f",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0710852043554543e-11
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0710852043554543e-11
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#c4ee38871677",
+  "local": {
+   "f_ref": 7.9988088544e-09,
+   "f_rust": 2.266178967510723e-16,
+   "obj_err": 7.998808563801163e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.040541820414228e-05
+  },
+  "remote": {
+   "f_ref": 7.9988088544e-09,
+   "f_rust": 2.266178967510723e-16,
+   "obj_err": 7.998808563801163e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.040541820414228e-05
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 2.266178967510723e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#c6164d7c142f",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072636622e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072636622e-09
+  },
+  "rust": {
+   "iterations": 14,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#c754ca5911ee",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914976e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914976e-09
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#c814a3e3c054",
+  "local": {
+   "f_ref": 4.503086236e-09,
+   "f_rust": 9.776835270703646e-19,
+   "obj_err": 4.503086214744531e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.4353280793214202e-05
+  },
+  "remote": {
+   "f_ref": 8.7251149892e-09,
+   "f_rust": 9.776835270703646e-19,
+   "obj_err": 8.725114912094685e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.312050097245664e-05
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 9.776835270703646e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_summations.py",
+  "group": "corpus",
+  "label": "examples/test_summations.py#c8e16ee37b8b",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_summations.py",
+  "group": "corpus",
+  "label": "examples/test_summations.py#ca6ef2fd2a8c",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.sum"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#cb31756ed59c",
+  "local": {
+   "f_ref": 3.9866238759,
+   "f_rust": 1.5194229187863146e-24,
+   "obj_err": 0.7994635198309363,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866238851,
+   "f_rust": 1.5194229187863146e-24,
+   "obj_err": 0.7994635202009132,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 24,
+   "objective": 1.5194229187863146e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#cb536f17d39b",
+  "local": {
+   "f_ref": 3.9836005364,
+   "f_rust": 1.8677571862082682e-19,
+   "obj_err": 0.7993418628367094,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 1.0000000000007374
+  },
+  "remote": {
+   "f_ref": 3.9836005364,
+   "f_rust": 1.8677571862082682e-19,
+   "obj_err": 0.7993418628367094,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 1.0000000000007374
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 1.8677571862082682e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "square_newton_s1",
+  "local": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0943764413932987e-11
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0943764413932987e-11
+  },
+  "rust": {
+   "iterations": 5,
+   "objective": 0.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#cccbeab63425",
+  "local": {
+   "f_ref": 2.8737665613e-10,
+   "f_rust": 4.484986771015723e-20,
+   "obj_err": 2.873766560025648e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.029845456808074e-06
+  },
+  "remote": {
+   "f_ref": 2.8737665629e-10,
+   "f_rust": 4.484986771015723e-20,
+   "obj_err": 2.873766561625648e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.029845456808074e-06
+  },
+  "rust": {
+   "iterations": 35,
+   "objective": 4.484986771015723e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "transcendental_param_s3",
+  "local": {
+   "f_ref": 7.7856167128e-20,
+   "f_rust": 1.2187196787698583e-14,
+   "obj_err": 1.2187118931531454e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.407680192616238e-08
+  },
+  "remote": {
+   "f_ref": 7.7856167128e-20,
+   "f_rust": 1.2187196787698583e-14,
+   "obj_err": 1.2187118931531454e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.407680192616238e-08
+  },
+  "rust": {
+   "iterations": 6,
+   "objective": 1.2187196787698583e-14,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#ceb79806fb71",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072281636e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230072281636e-09
+  },
+  "rust": {
+   "iterations": 12,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "infeasible_s1",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 3,
+   "objective": 0.0,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#cfe12a58d285",
+  "local": {
+   "f_ref": 1.0625863189e-13,
+   "f_rust": 1.6570908523854851e-15,
+   "obj_err": 1.046015410376034e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6188173596096858e-07
+  },
+  "remote": {
+   "f_ref": 1.0625863189e-13,
+   "f_rust": 1.6570908523854851e-15,
+   "obj_err": 1.046015410376034e-13,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6188173596096858e-07
+  },
+  "rust": {
+   "iterations": 16,
+   "objective": 1.6570908523854851e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#d164fae7660e",
+  "local": {
+   "f_ref": 1.7053685859e-09,
+   "f_rust": 5.2981870546906205e-28,
+   "obj_err": 1.7053685829917183e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1287412933959382e-06
+  },
+  "remote": {
+   "f_ref": 1.1159156695e-07,
+   "f_rust": 5.2981870546906205e-28,
+   "obj_err": 1.1159155449732358e-07,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.0348885895153783e-05
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 5.2981870546906205e-28,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#d247e91816bd",
+  "local": {
+   "f_ref": 17.014017127,
+   "f_rust": 17.01401748912007,
+   "obj_err": 2.0102127695423907e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.747081751659059e-08
+  },
+  "remote": {
+   "f_ref": 17.01401725,
+   "f_rust": 17.01401748912007,
+   "obj_err": 1.3274111474251126e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.041902880857435e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 17.01401748912007,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "maximize_fixed_s3",
+  "local": {
+   "f_ref": 9.0,
+   "f_rust": 9.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "remote": {
+   "f_ref": 9.0,
+   "f_rust": 9.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 0.0
+  },
+  "rust": {
+   "iterations": 1,
+   "objective": 9.0,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#d3a46cf499b9",
+  "local": {
+   "f_ref": 1.0863467859e-10,
+   "f_rust": 1.2852418186597992e-16,
+   "obj_err": 1.0863455005401666e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1692435423566703e-06
+  },
+  "remote": {
+   "f_ref": 1.0863467859e-10,
+   "f_rust": 1.2852418186597992e-16,
+   "obj_err": 1.0863455005401666e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1692435423566703e-06
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 1.2852418186597992e-16,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#d6792f0225ee",
+  "local": {
+   "f_ref": 1.7918943338e-08,
+   "f_rust": 1.3338872354756648e-20,
+   "obj_err": 1.7918943016898137e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.411270914049097e-06
+  },
+  "remote": {
+   "f_ref": 1.4458450392e-07,
+   "f_rust": 1.3338872354756648e-20,
+   "obj_err": 1.445844830153109e-07,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00021289682519280687
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 1.3338872354756648e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_sum.py",
+  "group": "corpus",
+  "label": "examples/test_sum.py#d755cfa0e1b2",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "entity.integer",
+    "obj.sum"
+   ]
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#d8298c626ee0",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825289816e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825289816e-08
+  },
+  "rust": {
+   "iterations": 10,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#d89cb66313ea",
+  "local": {
+   "f_ref": 3.9866238987,
+   "f_rust": 1.5854131125724576e-17,
+   "obj_err": 0.7994635207478357,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000278
+  },
+  "remote": {
+   "f_ref": 3.9866240167,
+   "f_rust": 1.5854131125724576e-17,
+   "obj_err": 0.7994635254931911,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0000000000000278
+  },
+  "rust": {
+   "iterations": 27,
+   "objective": 1.5854131125724576e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#d89d69c785b6",
+  "local": {
+   "f_ref": 6.2494802193e-09,
+   "f_rust": 1.0322962126467653e-20,
+   "obj_err": 6.249480180233673e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.463693013830082e-06
+  },
+  "remote": {
+   "f_ref": 2.671774276e-09,
+   "f_rust": 1.0322962126467653e-20,
+   "obj_err": 2.6717742688512992e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.3440859665673333e-05
+  },
+  "rust": {
+   "iterations": 23,
+   "objective": 1.0322962126467653e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#da9aca85de17",
+  "local": {
+   "f_ref": 3.9866242013,
+   "f_rust": 1.20083365221137e-25,
+   "obj_err": 0.7994635329168575,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866238706,
+   "f_rust": 1.20083365221137e-25,
+   "obj_err": 0.7994635196177974,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 1.20083365221137e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#db71c9d2f0b8",
+  "local": {
+   "f_ref": 9.7078186389e-09,
+   "f_rust": 4.5118329448572655e-18,
+   "obj_err": 9.707818540146425e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.222477464370977e-05
+  },
+  "remote": {
+   "f_ref": 9.7078186389e-09,
+   "f_rust": 4.5118329448572655e-18,
+   "obj_err": 9.707818540146425e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.222477464370977e-05
+  },
+  "rust": {
+   "iterations": 27,
+   "objective": 4.5118329448572655e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#dc1dea6e96ef",
+  "local": {
+   "f_ref": 1.0657950061e-10,
+   "f_rust": 3.0654587740130223e-19,
+   "obj_err": 1.0657950029209495e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0215254842678676e-05
+  },
+  "remote": {
+   "f_ref": 1.0657950061e-10,
+   "f_rust": 3.0654587740130223e-19,
+   "obj_err": 1.0657950029209495e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.0215254842678676e-05
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 3.0654587740130223e-19,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#dc797b4ca1e3",
+  "local": {
+   "f_ref": 5.5178810392e-11,
+   "f_rust": 2.0053287944977307e-26,
+   "obj_err": 5.5178810388955286e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.245032614226734e-06
+  },
+  "remote": {
+   "f_ref": 5.5178810392e-11,
+   "f_rust": 2.0053287944977307e-26,
+   "obj_err": 5.5178810388955286e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.245032614226734e-06
+  },
+  "rust": {
+   "iterations": 16,
+   "objective": 2.0053287944977307e-26,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#ddc77a71ab4e",
+  "local": {
+   "f_ref": 1.213817104e-11,
+   "f_rust": 1.6109866326960897e-15,
+   "obj_err": 1.213656005321999e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.67901229955845e-06
+  },
+  "remote": {
+   "f_ref": 1.213817104e-11,
+   "f_rust": 1.6109866326960897e-15,
+   "obj_err": 1.213656005321999e-11,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.67901229955845e-06
+  },
+  "rust": {
+   "iterations": 16,
+   "objective": 1.6109866326960897e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#e1275fb00b37",
+  "local": {
+   "f_ref": 5.0780245466e-08,
+   "f_rust": 6.223039839274102e-24,
+   "obj_err": 5.078024288736679e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.070723391398155e-05
+  },
+  "remote": {
+   "f_ref": 3.7475677424e-08,
+   "f_rust": 6.223039839274102e-24,
+   "obj_err": 3.747567601957365e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.2297596864750975e-05
+  },
+  "rust": {
+   "iterations": 17,
+   "objective": 6.223039839274102e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#e24f25a5cad1",
+  "local": {
+   "f_ref": 3.6406126493e-16,
+   "f_rust": 1.3835231691678206e-18,
+   "obj_err": 3.6267774176083203e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.7124315878184152e-08
+  },
+  "remote": {
+   "f_ref": 3.6406126493e-16,
+   "f_rust": 1.3835231691678206e-18,
+   "obj_err": 3.6267774176083203e-16,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.7124315878184152e-08
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 1.3835231691678206e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock.py#e27503877c39",
+  "local": {
+   "f_ref": 1.0095039839e-15,
+   "f_rust": 1.0095039839287204e-15,
+   "obj_err": 2.872045340683395e-26,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1537993051906038e-12
+  },
+  "remote": {
+   "f_ref": 0.0,
+   "f_rust": 1.0095039839287204e-15,
+   "obj_err": 1.0095039839287204e-15,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.3271153781756482e-08
+  },
+  "rust": {
+   "iterations": 13,
+   "objective": 1.0095039839287204e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "infeasible_s3",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 3,
+   "objective": 0.0,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#e398465fe92e",
+  "local": {
+   "f_ref": 7.2133049328e-09,
+   "f_rust": 5.804177338909725e-23,
+   "obj_err": 7.213304880768175e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.401401282259527e-05
+  },
+  "remote": {
+   "f_ref": 2.6733807206e-08,
+   "f_rust": 5.804177338909725e-23,
+   "obj_err": 2.6733806491303512e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.9631316284078332e-05
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 5.804177338909725e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_bspline.py",
+  "group": "corpus",
+  "label": "examples/test_bspline.py#e46e54cc3a6e",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.bspline"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#e6c19ecf99e4",
+  "local": {
+   "f_ref": 3.9866243696,
+   "f_rust": 1.2988632867002636e-23,
+   "obj_err": 0.7994635396850206,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "remote": {
+   "f_ref": 3.9866240858,
+   "f_rust": 1.2988632867002636e-23,
+   "obj_err": 0.7994635282720393,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "reference point fails KKT",
+   "x_err": 1.0
+  },
+  "rust": {
+   "iterations": 20,
+   "objective": 1.2988632867002636e-23,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#e98552b7eb05",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 6,
+   "objective": 969.998836679344,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#ea8d07956076",
+  "local": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "remote": {
+   "rust_status": "line_search_failed",
+   "verdict": "rust fails, reference solves"
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 963.2005727423902,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs035_s1",
+  "local": {
+   "f_ref": 0.11111111111,
+   "f_rust": 0.11111121114789757,
+   "obj_err": 9.003410781924913e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6982651766668436e-07
+  },
+  "remote": {
+   "f_ref": 0.11111111111,
+   "f_rust": 0.11111121114789757,
+   "obj_err": 9.003410781924913e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6982651766668436e-07
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 0.11111121114789757,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#ecab2f2b09c2",
+  "local": {
+   "f_ref": 1.5062794528e-14,
+   "f_rust": 2.4212226239212965e-24,
+   "obj_err": 1.506279452557855e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.344855082870662e-08
+  },
+  "remote": {
+   "f_ref": 1.5062794528e-14,
+   "f_rust": 2.4212226239212965e-24,
+   "obj_err": 1.506279452557855e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.344855082870662e-08
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 2.4212226239212965e-24,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#ecc4ac6323ac",
+  "local": {
+   "f_ref": 9.8691337318e-09,
+   "f_rust": 8.499705399382225e-18,
+   "obj_err": 9.869133625900494e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.1077987092311941e-06
+  },
+  "remote": {
+   "f_ref": 2.3539942863e-08,
+   "f_rust": 8.499705399382225e-18,
+   "obj_err": 2.3539942300371398e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.231915204734918e-05
+  },
+  "rust": {
+   "iterations": 19,
+   "objective": 8.499705399382225e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#eec273883cb5",
+  "local": {
+   "f_ref": 1.4563164667e-08,
+   "f_rust": 2.6623812706021902e-17,
+   "obj_err": 1.4563164428290426e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.0875178286696126e-05
+  },
+  "remote": {
+   "f_ref": 1.8834460719e-08,
+   "f_rust": 2.6623812706021902e-17,
+   "obj_err": 1.8834460337639283e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.624790267374839e-05
+  },
+  "rust": {
+   "iterations": 16,
+   "objective": 2.6623812706021902e-17,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#ef1191c1478a",
+  "local": {
+   "f_ref": 2.7063973719e-08,
+   "f_rust": 4.18889479407336e-25,
+   "obj_err": 2.7063972986541346e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.8531273960276288e-05
+  },
+  "remote": {
+   "f_ref": 4.7803126651e-09,
+   "f_rust": 4.18889479407336e-25,
+   "obj_err": 4.7803126422486104e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.894105722563086e-06
+  },
+  "rust": {
+   "iterations": 21,
+   "objective": 4.18889479407336e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#ef7b7f3c0b99",
+  "local": {
+   "f_ref": 2.5336378754e-08,
+   "f_rust": 4.824771903944861e-27,
+   "obj_err": 2.533637811206793e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00011983567392775443
+  },
+  "remote": {
+   "f_ref": 2.5336378754e-08,
+   "f_rust": 4.824771903944861e-27,
+   "obj_err": 2.533637811206793e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.00011983567392775443
+  },
+  "rust": {
+   "iterations": 25,
+   "objective": 4.824771903944861e-27,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#efb79d433ccb",
+  "local": {
+   "f_ref": 5.699822618e-10,
+   "f_rust": 2.1266053118380145e-25,
+   "obj_err": 5.699822614751199e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 2.5774618719836722e-06
+  },
+  "remote": {
+   "f_ref": 7.4359147134e-08,
+   "f_rust": 2.1266053118380145e-25,
+   "obj_err": 7.435914160471766e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.156422796598228e-05
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 2.1266053118380145e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Optimization_Introduction.ipynb",
+  "group": "corpus",
+  "label": "examples/Optimization_Introduction.ipynb#f056b6b0f33c",
+  "local": {
+   "f_ref": 6.999999982,
+   "f_rust": 7.000000300010123,
+   "obj_err": 3.975126547990449e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.060562425496664e-08
+  },
+  "remote": {
+   "f_ref": 6.999999982,
+   "f_rust": 7.000000300010123,
+   "obj_err": 3.975126547990449e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 5.060562425496664e-08
+  },
+  "rust": {
+   "iterations": 7,
+   "objective": 7.000000300010123,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#f1acbab9e27a",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007247235e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.72223007247235e-09
+  },
+  "rust": {
+   "iterations": 15,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#f21b8e1d903c",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825489716e-08
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 951.0000002000004,
+   "obj_err": 2.100844391074546e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.9047648825489716e-08
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 951.0000002000004,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/test_pwl.py",
+  "group": "corpus",
+  "label": "examples/test_pwl.py#f3133ed828c0",
+  "rust": {
+   "blocked": [
+    "conn.alias",
+    "obj.pwl"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#f38bff7ffb87",
+  "local": {
+   "f_ref": 7.394803703e-09,
+   "f_rust": 2.2889472282248712e-21,
+   "obj_err": 7.39480364831459e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.6973681694438337e-05
+  },
+  "remote": {
+   "f_ref": 6.8148721405e-08,
+   "f_rust": 2.2889472282248712e-21,
+   "obj_err": 6.81487167607498e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.5204836377349528e-05
+  },
+  "rust": {
+   "iterations": 24,
+   "objective": 2.2889472282248712e-21,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#f5236ec2186c",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914553e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071914553e-09
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#f56bd7d1c939",
+  "local": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "remote": {
+   "f_ref": 951.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 0.015756302310924203,
+   "ref_kkt": true,
+   "rust_kkt": true,
+   "verdict": "different local optimum (rust lower)",
+   "x_err": 7.999999982638878
+  },
+  "rust": {
+   "iterations": 22,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#f5928b9e3ef3",
+  "local": {
+   "f_ref": 1.4626879477e-14,
+   "f_rust": 1.3061495023415417e-15,
+   "obj_err": 1.3320729974658263e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.5607899286420366e-07
+  },
+  "remote": {
+   "f_ref": 1.4626879477e-14,
+   "f_rust": 1.3061495023415417e-15,
+   "obj_err": 1.3320729974658263e-14,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 1.5607899286420366e-07
+  },
+  "rust": {
+   "iterations": 27,
+   "objective": 1.3061495023415417e-15,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#f6563a0b105a",
+  "local": {
+   "f_ref": 5.5489977226e-09,
+   "f_rust": 2.6122448483863053e-25,
+   "obj_err": 5.548997691808625e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.1688361951058384e-05
+  },
+  "remote": {
+   "f_ref": 5.5489977144e-09,
+   "f_rust": 2.6122448483863053e-25,
+   "obj_err": 5.548997683608624e-09,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.1688361951058384e-05
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 2.6122448483863053e-25,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "tools/reference/test_models.py",
+  "group": "tests",
+  "label": "hs021_s1",
+  "local": {
+   "f_ref": -99.96,
+   "f_rust": -99.95999990004283,
+   "obj_err": 9.900669824392906e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.32975843116183e-07
+  },
+  "remote": {
+   "f_ref": -99.96,
+   "f_rust": -99.95999990004283,
+   "obj_err": 9.900669824392906e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 8.32975843116183e-07
+  },
+  "rust": {
+   "iterations": 8,
+   "objective": -99.95999990004283,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#f9aa665bab16",
+  "local": {
+   "verdict": "both fail"
+  },
+  "remote": {
+   "verdict": "both fail"
+  },
+  "rust": {
+   "iterations": 9,
+   "objective": 961.9124923689545,
+   "status": "line_search_failed"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#fa87b00d979c",
+  "local": {
+   "f_ref": 1.8208596939e-08,
+   "f_rust": 9.022338554500615e-20,
+   "obj_err": 1.8208596607356784e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 4.0457142976439e-06
+  },
+  "remote": {
+   "f_ref": 1.3793720817e-08,
+   "f_rust": 9.022338554500615e-20,
+   "obj_err": 1.3793720626643045e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.454468621994888e-05
+  },
+  "rust": {
+   "iterations": 18,
+   "objective": 9.022338554500615e-20,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#faf2d8b66266",
+  "local": {
+   "f_ref": 2.6653124233e-08,
+   "f_rust": 5.79903971216634e-22,
+   "obj_err": 2.665312352261041e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 7.683292834947183e-05
+  },
+  "remote": {
+   "f_ref": 4.3398276491e-08,
+   "f_rust": 5.79903971216634e-22,
+   "obj_err": 4.339827460758909e-08,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 6.513757813199834e-05
+  },
+  "rust": {
+   "iterations": 23,
+   "objective": 5.79903971216634e-22,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/gekko_18examples.ipynb",
+  "group": "corpus",
+  "label": "examples/gekko_18examples.ipynb#fcc89001dead",
+  "rust": {
+   "blocked": [
+    "entity.integer"
+   ]
+  }
+ },
+ {
+  "file": "examples/rosenbrock_ndim.py",
+  "group": "corpus",
+  "label": "examples/rosenbrock_ndim.py#fd880d6916d1",
+  "local": {
+   "f_ref": 4.823840657e-08,
+   "f_rust": 5.5204321947137485e-18,
+   "obj_err": 4.8238404237535806e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.000135822701971535
+  },
+  "remote": {
+   "f_ref": 4.823840657e-08,
+   "f_rust": 5.5204321947137485e-18,
+   "obj_err": 4.8238404237535806e-08,
+   "ref_kkt": false,
+   "rust_kkt": true,
+   "verdict": "same objective, other point",
+   "x_err": 0.000135822701971535
+  },
+  "rust": {
+   "iterations": 24,
+   "objective": 5.5204321947137485e-18,
+   "status": "converged"
+  }
+ },
+ {
+  "file": "examples/Global_Optimization.ipynb",
+  "group": "corpus",
+  "label": "examples/Global_Optimization.ipynb#fe5d980eb96e",
+  "local": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071913653e-09
+  },
+  "remote": {
+   "f_ref": 936.0,
+   "f_rust": 936.0000002000002,
+   "obj_err": 2.1344734114900892e-10,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 9.722230071913653e-09
+  },
+  "rust": {
+   "iterations": 11,
+   "objective": 936.0000002000002,
+   "status": "converged"
+  }
+ }
+]

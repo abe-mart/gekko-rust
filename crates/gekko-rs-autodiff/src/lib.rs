@@ -1,0 +1,854 @@
+//! # gekko-rs-autodiff
+//!
+//! Automatic differentiation over the evaluation tape of a [`CompiledModel`] (spec §6,
+//! numerical spec `docs/numerical/automatic-differentiation.md`).
+//!
+//! | Quantity | Method | Cost |
+//! |---|---|---|
+//! | Objective gradient | one reverse sweep | O(tape) |
+//! | Jacobian values (CSR) | one reverse sweep per row, restricted to that row's sub-graph | O(Σ row sub-graph sizes) |
+//! | Jacobian-vector product | one forward tangent sweep | O(tape) |
+//! | Vector-Jacobian product | one reverse sweep | O(tape) |
+//! | Lagrangian Hessian-vector product | forward-over-reverse (tangent sweep + second-order adjoint sweep) | O(tape) |
+//! | Lagrangian Hessian values (lower CSR) | one HVP per color of a distance-2 column coloring, direct recovery | O(colors · tape) |
+//!
+//! Sparsity patterns are structural, computed once in [`DiffModel::new`], and never rebuilt
+//! during evaluation. Value arrays follow the patterns' stable nnz order.
+//!
+//! References: A. Griewank and A. Walther, *Evaluating Derivatives*, 2nd ed., SIAM 2008
+//! (forward/reverse modes ch. 3–4, second-order adjoints ch. 5); A. H. Gebremedhin, F. Manne,
+//! A. Pothen, "What color is your Jacobian?", SIAM Review 47(4), 2005 (distance-2 coloring for
+//! direct Hessian recovery).
+//!
+//! Domain policy: any non-finite local derivative on a path that depends on the variables is a
+//! [`gekko_rs_core::ErrorKind::DomainEvaluationError`]; nothing is clamped or zeroed. The only
+//! convention is `abs'(0) = 0` (assumption A-9).
+//!
+//! This crate must never depend on GEKKO, APMonitor, or Python.
+
+#![allow(clippy::result_large_err)] // ModelError is the cold error path, as in gekko-rs-gekko.
+
+pub mod local;
+pub mod pattern;
+
+use std::collections::BTreeSet;
+
+use gekko_rs_core::compile::{CompiledModel, TapeOp, Workspace};
+use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
+use gekko_rs_core::model::Sense;
+use gekko_rs_core::BinaryOp;
+
+pub use pattern::CsrPattern;
+
+/// Scratch memory for derivative evaluations; create with [`DiffModel::workspace`].
+#[derive(Clone, Debug, Default)]
+pub struct AdWorkspace {
+    eval: Workspace,
+    tan: Vec<f64>,
+    adj: Vec<f64>,
+    adj_t: Vec<f64>,
+    dir: Vec<f64>,
+    hv: Vec<f64>,
+}
+
+/// A compiled model plus everything needed to differentiate it.
+#[derive(Clone, Debug)]
+pub struct DiffModel {
+    model: CompiledModel,
+    /// `dep[s]`: slot `s` depends on at least one variable.
+    dep: Vec<bool>,
+    /// `(slot, variable index)` for every variable leaf on the tape.
+    var_slots: Vec<(u32, u32)>,
+    jac: CsrPattern,
+    /// Per constraint row: its sub-graph slots in decreasing order (flattened).
+    row_nodes: Vec<u32>,
+    row_nodes_ptr: Vec<usize>,
+    /// Per constraint row: `(variable slot, nnz index)` pairs (flattened).
+    row_vars: Vec<(u32, u32)>,
+    row_vars_ptr: Vec<usize>,
+    hess: CsrPattern,
+    /// Columns grouped by color (distance-2 coloring of the symmetric Hessian pattern).
+    color_cols: Vec<Vec<u32>>,
+    /// Lower-triangle nnz indices recovered from each color's HVP.
+    color_nnz: Vec<Vec<u32>>,
+}
+
+fn children(op: &TapeOp) -> (Option<u32>, Option<u32>) {
+    match *op {
+        TapeOp::Const(_) | TapeOp::Var(_) | TapeOp::Param(_) => (None, None),
+        TapeOp::Neg(a) | TapeOp::Call(_, a) => (Some(a), None),
+        TapeOp::Bin(_, a, b) => (Some(a), Some(b)),
+    }
+}
+
+/// Operands of `op` whose variable sets the Hessian pattern needs.
+fn hessian_operands(tape: &[TapeOp], op: &TapeOp, dep: &[bool]) -> Vec<u32> {
+    match *op {
+        TapeOp::Call(f, a) if !local::is_piecewise_linear(f) => vec![a],
+        TapeOp::Bin(BinaryOp::Mul | BinaryOp::Div, a, b) => vec![a, b],
+        TapeOp::Bin(BinaryOp::Pow, a, b) => {
+            if dep[b as usize] {
+                vec![a, b]
+            } else if matches!(tape[b as usize], TapeOp::Const(c) if c == 0.0 || c == 1.0) {
+                vec![]
+            } else {
+                vec![a]
+            }
+        }
+        _ => vec![],
+    }
+}
+
+fn merge(a: &[u32], b: &[u32]) -> Vec<u32> {
+    let (mut i, mut j) = (0, 0);
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    while i < a.len() || j < b.len() {
+        let x = if j >= b.len() || (i < a.len() && a[i] < b[j]) {
+            i += 1;
+            a[i - 1]
+        } else if i >= a.len() || b[j] < a[i] {
+            j += 1;
+            b[j - 1]
+        } else {
+            i += 1;
+            j += 1;
+            a[i - 1]
+        };
+        out.push(x);
+    }
+    out
+}
+
+impl DiffModel {
+    /// Analyze `model`: dependency flags, Jacobian and Hessian sparsity, row sub-graphs and the
+    /// Hessian coloring. All later evaluations reuse these structures.
+    pub fn new(model: CompiledModel) -> Self {
+        let tape = model.tape();
+        let n = tape.len();
+        let nvar = model.model().variables.len();
+
+        // Dependency flags and variable leaves (one forward pass).
+        let mut dep = vec![false; n];
+        let mut var_slots = Vec::new();
+        for (s, op) in tape.iter().enumerate() {
+            dep[s] = match *op {
+                TapeOp::Var(k) => {
+                    var_slots.push((s as u32, k));
+                    true
+                }
+                TapeOp::Const(_) | TapeOp::Param(_) => false,
+                TapeOp::Neg(a) | TapeOp::Call(_, a) => dep[a as usize],
+                TapeOp::Bin(_, a, b) => dep[a as usize] || dep[b as usize],
+            };
+        }
+
+        // Nodes reachable from constraints or objectives (the Lagrangian), and the nodes whose
+        // variable sets are needed: constraint roots (Jacobian rows) and the operands of
+        // nonlinear nodes (Hessian pairs, see the numerical spec §2).
+        let cons = model.constraint_slots().to_vec();
+        let mut live = vec![false; n];
+        let mut needed = vec![false; n];
+        for &s in &cons {
+            live[s as usize] = true;
+            needed[s as usize] = true;
+        }
+        for &(s, _) in model.objective_slots() {
+            live[s as usize] = true;
+        }
+        for s in (0..n).rev() {
+            if !live[s] || !dep[s] {
+                continue;
+            }
+            let op = &tape[s];
+            let (a, b) = children(op);
+            for c in a.into_iter().chain(b) {
+                live[c as usize] = true;
+            }
+            for c in hessian_operands(tape, op, &dep) {
+                needed[c as usize] = true;
+            }
+        }
+
+        // Variable sets of needed nodes only, in increasing slot order. Each set is collected by
+        // a DFS that stops at needed descendants and reuses their sets, so a long sum costs
+        // O(length) once instead of O(length²) for per-slot sets.
+        let mut sets: Vec<Option<Vec<u32>>> = vec![None; n];
+        let mut stamp = vec![usize::MAX; n];
+        let mut vstamp = vec![usize::MAX; nvar];
+        let mut stack = Vec::new();
+        for s in 0..n {
+            if !needed[s] || !dep[s] {
+                if needed[s] {
+                    sets[s] = Some(Vec::new());
+                }
+                continue;
+            }
+            let mut out = Vec::new();
+            stack.push(s as u32);
+            while let Some(t) = stack.pop() {
+                let t = t as usize;
+                if stamp[t] == s || !dep[t] {
+                    continue;
+                }
+                stamp[t] = s;
+                if t != s {
+                    if let Some(set) = &sets[t] {
+                        for &k in set {
+                            if vstamp[k as usize] != s {
+                                vstamp[k as usize] = s;
+                                out.push(k);
+                            }
+                        }
+                        continue;
+                    }
+                }
+                let op = &tape[t];
+                if let TapeOp::Var(k) = *op {
+                    if vstamp[k as usize] != s {
+                        vstamp[k as usize] = s;
+                        out.push(k);
+                    }
+                }
+                let (a, b) = children(op);
+                stack.extend(a.into_iter().chain(b));
+            }
+            out.sort_unstable();
+            sets[s] = Some(out);
+        }
+        let set = |k: u32| sets[k as usize].as_deref().unwrap_or(&[]);
+
+        // Jacobian rows and per-row sub-graphs (iterative DFS with a visit stamp).
+        stamp.iter_mut().for_each(|x| *x = usize::MAX);
+        let mut row_nodes = Vec::new();
+        let mut row_nodes_ptr = vec![0];
+        let mut rows: Vec<Vec<u32>> = Vec::with_capacity(cons.len());
+        let mut row_vars = Vec::new();
+        let mut row_vars_ptr = vec![0];
+        let mut col_pos = vec![u32::MAX; nvar];
+        let mut nnz_base = 0usize;
+        for (r, &root) in cons.iter().enumerate() {
+            let cols = set(root).to_vec();
+            let base = row_vars.len();
+            let start = row_nodes.len();
+            for (k, &c) in cols.iter().enumerate() {
+                col_pos[c as usize] = (nnz_base + k) as u32;
+            }
+            nnz_base += cols.len();
+            stack.push(root);
+            while let Some(s) = stack.pop() {
+                if stamp[s as usize] == r || !dep[s as usize] {
+                    continue;
+                }
+                stamp[s as usize] = r;
+                row_nodes.push(s);
+                let op = &tape[s as usize];
+                if let TapeOp::Var(k) = *op {
+                    row_vars.push((s, col_pos[k as usize]));
+                }
+                let (a, b) = children(op);
+                stack.extend(a.into_iter().chain(b));
+            }
+            row_nodes[start..].sort_unstable_by(|x, y| y.cmp(x));
+            row_vars[base..].sort_unstable();
+            row_nodes_ptr.push(row_nodes.len());
+            row_vars_ptr.push(row_vars.len());
+            rows.push(cols);
+        }
+        let jac = CsrPattern::from_rows(nvar, &rows);
+
+        // Hessian pattern of the Lagrangian: pairs created at live nonlinear nodes.
+        let mut pairs: BTreeSet<(u32, u32)> = BTreeSet::new();
+        let mut add_pairs = |x: &[u32], y: &[u32]| {
+            for &i in x {
+                for &j in y {
+                    pairs.insert((i.max(j), i.min(j)));
+                }
+            }
+        };
+        for s in 0..n {
+            if !live[s] || !dep[s] {
+                continue;
+            }
+            match tape[s] {
+                TapeOp::Call(f, a) if !local::is_piecewise_linear(f) => add_pairs(set(a), set(a)),
+                TapeOp::Bin(BinaryOp::Mul, a, b) => add_pairs(set(a), set(b)),
+                TapeOp::Bin(BinaryOp::Div, a, b) => {
+                    add_pairs(set(a), set(b));
+                    add_pairs(set(b), set(b));
+                }
+                TapeOp::Bin(BinaryOp::Pow, a, b) => {
+                    if dep[b as usize] {
+                        let u = merge(set(a), set(b));
+                        add_pairs(&u, &u);
+                    } else if !matches!(tape[b as usize], TapeOp::Const(c) if c == 0.0 || c == 1.0)
+                    {
+                        add_pairs(set(a), set(a));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut hrows: Vec<Vec<u32>> = vec![Vec::new(); nvar];
+        for &(i, j) in &pairs {
+            hrows[i as usize].push(j); // BTreeSet order => columns ascending within a row
+        }
+        let hess = CsrPattern::from_rows(nvar, &hrows);
+
+        // Distance-2 greedy coloring of the symmetric pattern: two columns that share a row
+        // get different colors, so each HVP with a color's seed recovers its entries directly.
+        let mut sym: Vec<Vec<u32>> = vec![Vec::new(); nvar];
+        for &(i, j) in &pairs {
+            sym[i as usize].push(j);
+            if i != j {
+                sym[j as usize].push(i);
+            }
+        }
+        let mut color = vec![u32::MAX; nvar];
+        let mut forbidden: Vec<usize> = Vec::new();
+        let mut color_cols: Vec<Vec<u32>> = Vec::new();
+        for j in 0..nvar {
+            if sym[j].is_empty() {
+                continue;
+            }
+            // Column j's rows are sym[j]; any column sharing one of those rows conflicts.
+            for &row in &sym[j] {
+                for &k in &sym[row as usize] {
+                    let c = color[k as usize];
+                    if c != u32::MAX {
+                        if forbidden.len() <= c as usize {
+                            forbidden.resize(c as usize + 1, usize::MAX);
+                        }
+                        forbidden[c as usize] = j;
+                    }
+                }
+            }
+            let c = (0..)
+                .find(|&c| forbidden.get(c).copied() != Some(j))
+                .unwrap();
+            if color_cols.len() <= c {
+                color_cols.push(Vec::new());
+            }
+            color[j] = c as u32;
+            color_cols[c].push(j as u32);
+        }
+        let mut color_nnz: Vec<Vec<u32>> = vec![Vec::new(); color_cols.len()];
+        for i in 0..nvar {
+            for k in hess.row_ptr[i]..hess.row_ptr[i + 1] {
+                let j = hess.col_idx[k];
+                color_nnz[color[j as usize] as usize].push(k as u32);
+            }
+        }
+
+        Self {
+            model,
+            dep,
+            var_slots,
+            jac,
+            row_nodes,
+            row_nodes_ptr,
+            row_vars,
+            row_vars_ptr,
+            hess,
+            color_cols,
+            color_nnz,
+        }
+    }
+
+    /// The compiled model (for plain evaluation).
+    pub fn compiled(&self) -> &CompiledModel {
+        &self.model
+    }
+
+    /// Constraint Jacobian pattern (rows = constraints, columns = variables).
+    pub fn jacobian_pattern(&self) -> &CsrPattern {
+        &self.jac
+    }
+
+    /// Lower triangle (col ≤ row) of the Lagrangian Hessian pattern.
+    pub fn hessian_pattern(&self) -> &CsrPattern {
+        &self.hess
+    }
+
+    /// Number of Hessian-vector products used by [`DiffModel::hessian_values`].
+    pub fn hessian_colors(&self) -> usize {
+        self.color_cols.len()
+    }
+
+    /// A workspace sized for this model.
+    pub fn workspace(&self) -> AdWorkspace {
+        let n = self.model.tape_len();
+        let nv = self.model.model().variables.len();
+        AdWorkspace {
+            eval: self.model.workspace(),
+            tan: vec![0.0; n],
+            adj: vec![0.0; n],
+            adj_t: vec![0.0; n],
+            dir: vec![0.0; nv],
+            hv: vec![0.0; nv],
+        }
+    }
+
+    fn nvar(&self) -> usize {
+        self.model.model().variables.len()
+    }
+
+    fn ncon(&self) -> usize {
+        self.model.constraint_slots().len()
+    }
+
+    fn check_len(&self, what: &str, got: usize, want: usize) -> Result<(), ModelError> {
+        if got != want {
+            return Err(Diagnostic::new(
+                ErrorKind::DimensionMismatch,
+                format!("{what}: expected length {want}, got {got}"),
+            )
+            .into());
+        }
+        Ok(())
+    }
+
+    fn bad(&self, s: usize, what: &str, v: f64) -> ModelError {
+        self.model.domain_error(
+            s,
+            format!(
+                "non-finite derivative {v} of {what} at {}",
+                self.describe(s)
+            ),
+        )
+    }
+
+    fn describe(&self, s: usize) -> String {
+        match self.model.tape()[s] {
+            TapeOp::Call(f, _) => format!("{}(...)", f.name()),
+            TapeOp::Bin(op, _, _) => format!("operator '{}'", op.symbol()),
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// Local partials `(∂v/∂a, ∂v/∂b)` of slot `s`; a partial is reported as `None` when the
+    /// operand does not depend on the variables (so it is never computed or checked).
+    fn partials(&self, s: usize, v: &[f64]) -> Result<(f64, f64), ModelError> {
+        let dep = |k: u32| self.dep[k as usize];
+        let (pa, pb) = match self.model.tape()[s] {
+            TapeOp::Const(_) | TapeOp::Var(_) | TapeOp::Param(_) => (0.0, 0.0),
+            TapeOp::Neg(_) => (-1.0, 0.0),
+            TapeOp::Call(f, a) => (local::d1(f, v[a as usize], v[s]), 0.0),
+            TapeOp::Bin(op, a, b) => {
+                let (x, y) = (v[a as usize], v[b as usize]);
+                match op {
+                    BinaryOp::Add => (1.0, 1.0),
+                    BinaryOp::Sub => (1.0, -1.0),
+                    BinaryOp::Mul => (y, x),
+                    BinaryOp::Div => (1.0 / y, -v[s] / y),
+                    BinaryOp::Pow => {
+                        let pa = if dep(a) { pow_da(x, y) } else { 0.0 };
+                        let pb = if dep(b) {
+                            if x <= 0.0 {
+                                return Err(self.model.domain_error(
+                                    s,
+                                    format!(
+                                        "derivative of a^b with respect to b needs a > 0 (a = {x})"
+                                    ),
+                                ));
+                            }
+                            v[s] * x.ln()
+                        } else {
+                            0.0
+                        };
+                        (pa, pb)
+                    }
+                }
+            }
+        };
+        if !pa.is_finite() {
+            return Err(self.bad(s, "first operand", pa));
+        }
+        if !pb.is_finite() {
+            return Err(self.bad(s, "second operand", pb));
+        }
+        Ok((pa, pb))
+    }
+
+    /// One first-order reverse step at slot `s` with adjoint `w`.
+    fn reverse_step(&self, s: usize, w: f64, v: &[f64], adj: &mut [f64]) -> Result<(), ModelError> {
+        let (a, b) = children(&self.model.tape()[s]);
+        if a.is_none() {
+            return Ok(());
+        }
+        let (pa, pb) = self.partials(s, v)?;
+        if let Some(a) = a.filter(|&a| self.dep[a as usize]) {
+            adj[a as usize] += w * pa;
+        }
+        if let Some(b) = b.filter(|&b| self.dep[b as usize]) {
+            adj[b as usize] += w * pb;
+        }
+        Ok(())
+    }
+
+    /// Total objective value and its gradient (`out.len() == nvar`).
+    pub fn objective_gradient(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        ws: &mut AdWorkspace,
+        out: &mut [f64],
+    ) -> Result<f64, ModelError> {
+        self.check_len("gradient output", out.len(), self.nvar())?;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        let v = ws.eval.values();
+        ws.adj.clear();
+        ws.adj.resize(v.len(), 0.0);
+        let mut f = 0.0;
+        for &(s, sense) in self.model.objective_slots() {
+            let w = sign(sense);
+            f += w * v[s as usize];
+            ws.adj[s as usize] += w;
+        }
+        for s in (0..v.len()).rev() {
+            let w = ws.adj[s];
+            if w != 0.0 && self.dep[s] {
+                self.reverse_step(s, w, v, &mut ws.adj)?;
+            }
+        }
+        self.gather(&ws.adj, out);
+        Ok(f)
+    }
+
+    fn gather(&self, adj: &[f64], out: &mut [f64]) {
+        out.iter_mut().for_each(|o| *o = 0.0);
+        for &(s, k) in &self.var_slots {
+            out[k as usize] += adj[s as usize];
+        }
+    }
+
+    /// Constraint residuals into `c` and Jacobian values in [`DiffModel::jacobian_pattern`]
+    /// order into `jac`.
+    pub fn jacobian_values(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        ws: &mut AdWorkspace,
+        c: &mut [f64],
+        jac: &mut [f64],
+    ) -> Result<(), ModelError> {
+        self.check_len("residual output", c.len(), self.ncon())?;
+        self.check_len("Jacobian output", jac.len(), self.jac.nnz())?;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        let v = ws.eval.values();
+        ws.adj.clear();
+        ws.adj.resize(v.len(), 0.0);
+        for (r, &root) in self.model.constraint_slots().iter().enumerate() {
+            c[r] = v[root as usize];
+            let nodes = &self.row_nodes[self.row_nodes_ptr[r]..self.row_nodes_ptr[r + 1]];
+            if nodes.is_empty() {
+                continue;
+            }
+            ws.adj[root as usize] = 1.0;
+            let mut res = Ok(());
+            for &s in nodes {
+                let w = ws.adj[s as usize];
+                if w != 0.0 {
+                    res = self.reverse_step(s as usize, w, v, &mut ws.adj);
+                    if res.is_err() {
+                        break;
+                    }
+                }
+            }
+            for &(s, k) in &self.row_vars[self.row_vars_ptr[r]..self.row_vars_ptr[r + 1]] {
+                jac[k as usize] = ws.adj[s as usize];
+            }
+            for &s in nodes {
+                ws.adj[s as usize] = 0.0;
+            }
+            res?;
+        }
+        Ok(())
+    }
+
+    fn tangent_sweep(&self, v: &[f64], dir: &[f64], tan: &mut Vec<f64>) -> Result<(), ModelError> {
+        tan.resize(v.len(), 0.0);
+        for (s, op) in self.model.tape().iter().enumerate() {
+            tan[s] = match *op {
+                TapeOp::Const(_) | TapeOp::Param(_) => 0.0,
+                TapeOp::Var(k) => dir[k as usize],
+                _ if !self.dep[s] => 0.0,
+                TapeOp::Neg(a) => -tan[a as usize],
+                TapeOp::Call(_, a) => {
+                    let ta = tan[a as usize];
+                    if ta == 0.0 {
+                        0.0
+                    } else {
+                        self.partials(s, v)?.0 * ta
+                    }
+                }
+                TapeOp::Bin(_, a, b) => {
+                    let (ta, tb) = (tan[a as usize], tan[b as usize]);
+                    if ta == 0.0 && tb == 0.0 {
+                        0.0
+                    } else {
+                        let (pa, pb) = self.partials(s, v)?;
+                        pa * ta + pb * tb
+                    }
+                }
+            };
+        }
+        Ok(())
+    }
+
+    /// Jacobian-vector product `J(x) d` (`out.len() == ncon`).
+    pub fn jvp(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        d: &[f64],
+        ws: &mut AdWorkspace,
+        out: &mut [f64],
+    ) -> Result<(), ModelError> {
+        self.check_len("direction", d.len(), self.nvar())?;
+        self.check_len("JVP output", out.len(), self.ncon())?;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        self.tangent_sweep(ws.eval.values(), d, &mut ws.tan)?;
+        for (o, &s) in out.iter_mut().zip(self.model.constraint_slots()) {
+            *o = ws.tan[s as usize];
+        }
+        Ok(())
+    }
+
+    /// Vector-Jacobian product `J(x)ᵀ w` (`out.len() == nvar`).
+    pub fn vjp(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        w: &[f64],
+        ws: &mut AdWorkspace,
+        out: &mut [f64],
+    ) -> Result<(), ModelError> {
+        self.check_len("weights", w.len(), self.ncon())?;
+        self.check_len("VJP output", out.len(), self.nvar())?;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        let v = ws.eval.values();
+        ws.adj.clear();
+        ws.adj.resize(v.len(), 0.0);
+        for (&s, &wi) in self.model.constraint_slots().iter().zip(w) {
+            ws.adj[s as usize] += wi;
+        }
+        for s in (0..v.len()).rev() {
+            let a = ws.adj[s];
+            if a != 0.0 && self.dep[s] {
+                self.reverse_step(s, a, v, &mut ws.adj)?;
+            }
+        }
+        self.gather(&ws.adj, out);
+        Ok(())
+    }
+
+    /// Hessian-vector product of the Lagrangian `L = σ f(x) + Σ λᵢ cᵢ(x)` with direction `d`
+    /// (`out.len() == nvar`). `f` is the total objective (minimize terms minus maximize terms).
+    #[allow(clippy::too_many_arguments)]
+    pub fn hvp(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        sigma: f64,
+        lambda: &[f64],
+        d: &[f64],
+        ws: &mut AdWorkspace,
+        out: &mut [f64],
+    ) -> Result<(), ModelError> {
+        self.check_len("multipliers", lambda.len(), self.ncon())?;
+        self.check_len("direction", d.len(), self.nvar())?;
+        self.check_len("HVP output", out.len(), self.nvar())?;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        self.hvp_after_sweep(sigma, lambda, d, ws, out)
+    }
+
+    fn hvp_after_sweep(
+        &self,
+        sigma: f64,
+        lambda: &[f64],
+        d: &[f64],
+        ws: &mut AdWorkspace,
+        out: &mut [f64],
+    ) -> Result<(), ModelError> {
+        let v = ws.eval.values();
+        self.tangent_sweep(v, d, &mut ws.tan)?;
+        let n = v.len();
+        ws.adj.clear();
+        ws.adj.resize(n, 0.0);
+        ws.adj_t.clear();
+        ws.adj_t.resize(n, 0.0);
+        for &(s, sense) in self.model.objective_slots() {
+            ws.adj[s as usize] += sigma * sign(sense);
+        }
+        for (&s, &l) in self.model.constraint_slots().iter().zip(lambda) {
+            ws.adj[s as usize] += l;
+        }
+        let (tan, adj, adj_t) = (&ws.tan, &mut ws.adj, &mut ws.adj_t);
+        for s in (0..n).rev() {
+            let (w, wt) = (adj[s], adj_t[s]);
+            if (w == 0.0 && wt == 0.0) || !self.dep[s] {
+                continue;
+            }
+            self.second_order_step(s, w, wt, v, tan, adj, adj_t)?;
+        }
+        self.gather(&ws.adj_t, out);
+        Ok(())
+    }
+
+    /// Second-order adjoint step (Griewank & Walther, ch. 5): for each operand `u` with local
+    /// partial `p` and its directional derivative `ṗ`,
+    /// `ū += w p` and `ū̇ += ẇ p + w ṗ`.
+    #[allow(clippy::too_many_arguments)]
+    fn second_order_step(
+        &self,
+        s: usize,
+        w: f64,
+        wt: f64,
+        v: &[f64],
+        tan: &[f64],
+        adj: &mut [f64],
+        adj_t: &mut [f64],
+    ) -> Result<(), ModelError> {
+        let op = self.model.tape()[s];
+        let (a, b) = children(&op);
+        if a.is_none() {
+            return Ok(());
+        }
+        let (pa, pb) = self.partials(s, v)?;
+        // Directional derivatives of the partials.
+        let (dpa, dpb) = match op {
+            TapeOp::Neg(_) | TapeOp::Bin(BinaryOp::Add | BinaryOp::Sub, _, _) => (0.0, 0.0),
+            TapeOp::Call(f, a) => {
+                let ta = tan[a as usize];
+                if ta == 0.0 || w == 0.0 {
+                    (0.0, 0.0)
+                } else {
+                    (local::d2(f, v[a as usize], v[s]) * ta, 0.0)
+                }
+            }
+            TapeOp::Bin(op, a, b) => {
+                let (x, y) = (v[a as usize], v[b as usize]);
+                let (ta, tb) = (tan[a as usize], tan[b as usize]);
+                match op {
+                    BinaryOp::Mul => (tb, ta),
+                    BinaryOp::Div => {
+                        let dpa = -tb / (y * y);
+                        let dpb = -ta / (y * y) + 2.0 * x * tb / (y * y * y);
+                        (dpa, dpb)
+                    }
+                    BinaryOp::Pow => {
+                        let mut dpa = 0.0;
+                        if ta != 0.0 && w != 0.0 {
+                            dpa += pow_daa(x, y) * ta;
+                        }
+                        if tb != 0.0 && w != 0.0 {
+                            // d/db [b a^(b-1)] = a^(b-1) (1 + b ln a); a > 0 here (checked in partials).
+                            dpa += x.powf(y - 1.0) * (1.0 + y * x.ln()) * tb;
+                        }
+                        let dpb = if self.dep[b as usize] && w != 0.0 {
+                            // d[v ln a] = ln a dv + (v/a) da
+                            x.ln() * (pa * ta + pb * tb) + v[s] / x * ta
+                        } else {
+                            0.0
+                        };
+                        (dpa, dpb)
+                    }
+                    BinaryOp::Add | BinaryOp::Sub => unreachable!(),
+                }
+            }
+            TapeOp::Const(_) | TapeOp::Var(_) | TapeOp::Param(_) => unreachable!(),
+        };
+        if !dpa.is_finite() {
+            return Err(self.bad(s, "first operand (second order)", dpa));
+        }
+        if !dpb.is_finite() {
+            return Err(self.bad(s, "second operand (second order)", dpb));
+        }
+        if let Some(a) = a.filter(|&a| self.dep[a as usize]) {
+            adj[a as usize] += w * pa;
+            adj_t[a as usize] += wt * pa + w * dpa;
+        }
+        if let Some(b) = b.filter(|&b| self.dep[b as usize]) {
+            adj[b as usize] += w * pb;
+            adj_t[b as usize] += wt * pb + w * dpb;
+        }
+        Ok(())
+    }
+
+    /// Lower-triangle Lagrangian Hessian values in [`DiffModel::hessian_pattern`] order.
+    pub fn hessian_values(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        sigma: f64,
+        lambda: &[f64],
+        ws: &mut AdWorkspace,
+        out: &mut [f64],
+    ) -> Result<(), ModelError> {
+        self.check_len("multipliers", lambda.len(), self.ncon())?;
+        self.check_len("Hessian output", out.len(), self.hess.nnz())?;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        let nv = self.nvar();
+        let mut dir = std::mem::take(&mut ws.dir);
+        let mut hv = std::mem::take(&mut ws.hv);
+        dir.clear();
+        dir.resize(nv, 0.0);
+        hv.resize(nv, 0.0);
+        let mut res = Ok(());
+        for (cols, nnz) in self.color_cols.iter().zip(&self.color_nnz) {
+            for &j in cols {
+                dir[j as usize] = 1.0;
+            }
+            res = self.hvp_after_sweep(sigma, lambda, &dir, ws, &mut hv);
+            if res.is_err() {
+                break;
+            }
+            for &k in nnz {
+                let row = self.row_of(k as usize);
+                out[k as usize] = hv[row];
+            }
+            for &j in cols {
+                dir[j as usize] = 0.0;
+            }
+        }
+        ws.dir = dir;
+        ws.hv = hv;
+        res
+    }
+
+    fn row_of(&self, k: usize) -> usize {
+        // row_ptr is non-decreasing; the row of entry k is the last i with row_ptr[i] <= k.
+        self.hess.row_ptr.partition_point(|&p| p <= k) - 1
+    }
+}
+
+fn sign(sense: Sense) -> f64 {
+    match sense {
+        Sense::Minimize => 1.0,
+        Sense::Maximize => -1.0,
+    }
+}
+
+/// `∂(a^b)/∂a = b a^(b-1)`, exact for the common integer exponents.
+fn pow_da(a: f64, b: f64) -> f64 {
+    if b == 0.0 {
+        0.0
+    } else if b == 1.0 {
+        1.0
+    } else if b == 2.0 {
+        2.0 * a
+    } else {
+        b * a.powf(b - 1.0)
+    }
+}
+
+/// `∂²(a^b)/∂a² = b (b-1) a^(b-2)`.
+fn pow_daa(a: f64, b: f64) -> f64 {
+    if b == 0.0 || b == 1.0 {
+        0.0
+    } else if b == 2.0 {
+        2.0
+    } else {
+        b * (b - 1.0) * a.powf(b - 2.0)
+    }
+}

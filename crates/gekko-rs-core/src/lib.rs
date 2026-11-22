@@ -1,0 +1,29 @@
+//! # gekko-rs-core
+//!
+//! The GEKKO-independent heart of GEKKO-RS (spec §2.1 layers 3–4, ADR-0010):
+//!
+//! * [`ids`] — dense, typed identifiers for model entities and expression nodes.
+//! * [`expr`] — a hash-consed, arena-allocated expression graph.
+//! * [`model`] — the mathematical model IR (`ir/0`, see `docs/architecture/model-schema.md`).
+//! * [`builder`] — the only way to construct a [`model::Model`]; applies safe simplifications.
+//! * [`compile`] — turns a model into a reusable evaluation tape ([`compile::CompiledModel`]).
+//! * [`diag`] — structured diagnostics and errors shared by all layers.
+//!
+//! This crate must never depend on GEKKO, APMonitor, or Python (spec Rule 9).
+
+pub mod builder;
+pub mod compile;
+pub mod diag;
+pub mod expr;
+pub mod ids;
+pub mod model;
+
+pub use builder::ModelBuilder;
+pub use compile::{CompiledModel, TapeOp, Workspace};
+pub use diag::{Diagnostic, ErrorKind, ModelError};
+pub use expr::{BinaryOp, ExprArena, Func, Node, UnaryOp};
+pub use ids::*;
+pub use model::Model;
+
+/// IR schema version (see ADR-0006).
+pub const IR_SCHEMA_VERSION: &str = "ir/0";

@@ -1,0 +1,55 @@
+# Output of tools/audit/gekko_1_3_3_probe.py
+# gekko 1.3.3, numpy 2.5.5, Python 3.13.18, linux x86-64, 2026-11-22
+# Temp paths are machine-specific.
+===  acceptance test
+ constants: []
+ params: []
+ vars: [('v1', None, '2.0', None, None), ('v2', None, '3.0', None, None)]
+ inters: []
+ eqs: ['(((v1)^(2))+v2)=7']
+ objs: []
+ conns: []
+ objects: []
+ time: None
+ path files: []
+===  static mix
+ constants: [('k', 3.5)]
+ params: [('p1', None, '-2.0', None, None)]
+ vars: [('x', None, '1', 0, 10), ('v2', None, '2', None, None)]
+ inters: [('i0', '(((x)*(v2))-p1)')]
+ eqs: ['(x+v2)=5', '(x--2)>=((v2)*(1e-06))', 'i0<=4', '(exp(x)-log(v2))<sqrt(k)', '(-x)=((tanh(v2))*(2.5))']
+ objs: ['minimize ((((x-3))^(2))+(((v2-2))^(2)))', 'maximize (-i0)', 'minimize ((((sigmd(x)+log(v2+sqrt((v2)^2-1)))+abs(x))+(2^x))-((x)/(3)))']
+ conns: []
+ objects: []
+ time: None
+ path files: []
+===  dynamic mpc
+ constants: []
+ params: [('p1', 'FV', '0.5', None, None), ('p2', 'MV', '0', -1, 1)]
+ vars: [('v1', 'SV', '1.0', None, None), ('v2', 'CV', '0.0', None, None), ('v3', None, '0', None, None), ('v4', None, '0', None, None), ('v5', None, '0', None, None), ('v6', None, '0', None, None)]
+ inters: []
+ eqs: ['$v1=((((-p1))*(v1))+p2)', 'v2=((2)*(v1))', 'v3=((v1)*(2))']
+ objs: []
+ conns: ['p(end).n(end).v1=0.2', 'p(end).n(end).v1=fixed', 'p(1).n(1).v2=calculated', 'v1 = sum_1.x[1]', 'p2 = sum_1.x[2]', 'v3 = sum_1.x[3]', 'v4 = sum_1.y', 'p2 = abs2_2.x', 'v5 = abs2_2.y', 'v1 = pwl3.x', 'v6 = pwl3.y']
+ objects: ['sum_1 = sum(3)', 'abs2_2 = abs', 'pwl3 = pwl']
+ time: [0.  0.2 0.4 0.6 0.8 1. ]
+ path files: ['pwl3.txt']
+ FV opts: {'STATUS': 1, 'DMAX': None, 'LSTVAL': None, 'NEWVAL': None}
+ CV opts: {'STATUS': 1, 'SP': 1.0, 'TR_INIT': 0, 'FDELAY': 0}
+RUST + default SOLVER -> ValueError Solver extension requires a string for m.options.SOLVER for the solver you want to use
+RUST + string SOLVER -> ValueError Solver extension library not recognized. Use 0 or 'AMPL' for AMPLPY, or 1 or 'PYOMO' for PYOMO.
+default path -> subprocess attempted: (['/tmp/claude-0/-home-user/c64bcd2e-c18d-5e6c-b1e9-fd15f36cf286/scratchpad/venv/lib/python3.13/site-packages/gekko/bin/apm', 'gk_model3'],) | files: ['gk_model3.apm', 'gk_model3.csv', 'gk_model3.info', 'measurements.dbs']
+hashable? no: unhashable type: 'GKVariable'
+intermediate name in 2nd model: i1 | model names: gk_model3 gk_model4
+chained compare: TypeError object of type 'int' has no len()
+numpy arr * var: <class 'numpy.ndarray'>
+var value types: <class 'gekko.gk_operators.GK_Value'> <class 'gekko.gk_operators.GK_Value'> False
+=== objects probe
+A
+[[1. 0.]
+ [0. 1.]]
+b
+[1. 2.]
+objects: ['cspline1 = cspline', 'axb2 = axb', 'qobj3 = qobj', 'statespace4 = lti', 'sysa5 = arx', 'bspline6 = bspline', 'periodic_obj_7 = periodic', 'vsum_obj_8 = vsum', 'max2_9 = max', 'sign2_10 = sign']
+conns: ['v1 = cspline1.x_data', 'v2 = cspline1.y_data', 'v3 = axb2.x[1]', 'v4 = axb2.x[2]', 'v5 = qobj3.x[1]', 'v6 = qobj3.x[2]', 'v7 = statespace4.x[1]', 'v8 = statespace4.x[2]', 'p1 = statespace4.u[1]', 'v9 = statespace4.y[1]', 'p2 = sysa5.u', 'v10 = sysa5.y', 'v1 = bspline6.x', 'v2 = bspline6.y', 'v11 = bspline6.z', 'v1 = periodic_obj_7.x', 'v1 = vsum_obj_8.x', 'v12 = vsum_obj_8.y', 'v1 = max2_9.x[1]', 'v2 = max2_9.x[2]', 'v13 = max2_9.y', 'v1 = sign2_10.x', 'v14 = sign2_10.y']
+files: ['axb2.a.txt', 'axb2.b.txt', 'axb2.txt', 'bspline6_info.csv', 'bspline6_x.csv', 'bspline6_y.csv', 'bspline6_z.csv', 'cspline1.csv', 'qobj3.a.txt', 'qobj3.b.txt', 'qobj3.txt', 'statespace4.a.txt', 'statespace4.b.txt', 'statespace4.c.txt', 'statespace4.txt', 'sysa5.alpha.txt', 'sysa5.beta.txt', 'sysa5.gamma.txt', 'sysa5.txt']

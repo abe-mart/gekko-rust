@@ -1,0 +1,324 @@
+//! [`ModelBuilder`]: the only way to construct a [`Model`] (used by the GEKKO frontend and by
+//! pure-Rust users alike, ADR-0014).
+//!
+//! Expression constructors apply **domain-preserving** simplifications at construction time:
+//!
+//! * constant folding, only when the folded result is finite and the operation is inside its
+//!   domain (so `log(0)` stays in the graph and fails at evaluation with a diagnostic);
+//! * identities that hold for every finite and non-finite input: `a+0`, `0+a`, `a-0`, `a*1`,
+//!   `1*a`, `a/1`, `a^1`, `-(-a)`.
+//!
+//! Deliberately **not** applied: `a*0 → 0` (wrong for `a = ±inf/NaN` and hides domain errors),
+//! `a/a → 1`, `a-a → 0`, `a^0 → 1`.
+
+use crate::compile::{eval_binary, eval_func};
+use crate::diag::{Diagnostic, ErrorKind, ModelError};
+use crate::expr::{BinaryOp, Func, Node, UnaryOp};
+use crate::ids::{
+    ConstantId, EquationId, ExprId, IntermediateId, ObjectiveId, ParameterId, VariableId,
+};
+use crate::model::{
+    Constant, Constraint, Intermediate, Model, Objective, Origin, Parameter, ParameterRole, Sense,
+    Values, Variable, VariableKind,
+};
+
+/// Incremental model construction.
+#[derive(Debug, Default)]
+pub struct ModelBuilder {
+    m: Model,
+}
+
+impl ModelBuilder {
+    /// New, empty builder.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // ---- entities -------------------------------------------------------------------------
+
+    /// Add a variable with initial value and bounds (`None` = unbounded).
+    pub fn variable(
+        &mut self,
+        name: impl Into<String>,
+        initial: f64,
+        lower: Option<f64>,
+        upper: Option<f64>,
+    ) -> VariableId {
+        self.m.variables.push(Variable {
+            name: name.into(),
+            kind: VariableKind::Algebraic,
+            lower: lower.unwrap_or(f64::NEG_INFINITY),
+            upper: upper.unwrap_or(f64::INFINITY),
+            initial: Values::Scalar(initial),
+        })
+    }
+
+    /// Add a fixed parameter.
+    pub fn parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: f64,
+        lower: Option<f64>,
+        upper: Option<f64>,
+    ) -> ParameterId {
+        self.m.parameters.push(Parameter {
+            name: name.into(),
+            role: ParameterRole::Fixed,
+            lower: lower.unwrap_or(f64::NEG_INFINITY),
+            upper: upper.unwrap_or(f64::INFINITY),
+            values: Values::Scalar(value),
+        })
+    }
+
+    /// Record a named constant and return its value node.
+    pub fn constant(&mut self, name: impl Into<String>, value: f64) -> (ConstantId, ExprId) {
+        let id = self.m.constants.push(Constant {
+            name: name.into(),
+            value,
+        });
+        (id, self.num(value))
+    }
+
+    /// Record a named intermediate defined by `expr`.
+    pub fn intermediate(&mut self, name: impl Into<String>, expr: ExprId) -> IntermediateId {
+        self.m.intermediates.push(Intermediate {
+            name: name.into(),
+            expr,
+        })
+    }
+
+    // ---- expressions ----------------------------------------------------------------------
+
+    /// Numeric constant node.
+    pub fn num(&mut self, v: f64) -> ExprId {
+        self.m.exprs.intern(Node::Const(v))
+    }
+
+    /// Variable reference node.
+    pub fn var(&mut self, v: VariableId) -> ExprId {
+        self.m.exprs.intern(Node::Var(v))
+    }
+
+    /// Parameter reference node.
+    pub fn param(&mut self, p: ParameterId) -> ExprId {
+        self.m.exprs.intern(Node::Param(p))
+    }
+
+    /// Time-derivative node; marks the variable as differential.
+    pub fn deriv(&mut self, v: VariableId) -> ExprId {
+        self.m.variables[v].kind = VariableKind::Differential;
+        self.m.exprs.intern(Node::Deriv(v))
+    }
+
+    fn as_const(&self, e: ExprId) -> Option<f64> {
+        match self.m.exprs.node(e) {
+            Node::Const(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// `-a`
+    pub fn neg(&mut self, a: ExprId) -> ExprId {
+        if let Some(c) = self.as_const(a) {
+            return self.num(-c);
+        }
+        if let Node::Unary(UnaryOp::Neg, inner) = self.m.exprs.node(a) {
+            return inner;
+        }
+        self.m.exprs.intern(Node::Unary(UnaryOp::Neg, a))
+    }
+
+    /// Binary operation with safe simplification.
+    pub fn binary(&mut self, op: BinaryOp, a: ExprId, b: ExprId) -> ExprId {
+        let (ca, cb) = (self.as_const(a), self.as_const(b));
+        if let (Some(x), Some(y)) = (ca, cb) {
+            if let Ok(v) = eval_binary(op, x, y) {
+                if v.is_finite() {
+                    return self.num(v);
+                }
+            }
+        }
+        let is = |c: Option<f64>, v: f64| c == Some(v);
+        match op {
+            BinaryOp::Add if is(cb, 0.0) => return a,
+            BinaryOp::Add if is(ca, 0.0) => return b,
+            BinaryOp::Sub if is(cb, 0.0) => return a,
+            BinaryOp::Sub if is(ca, 0.0) => return self.neg(b),
+            BinaryOp::Mul if is(cb, 1.0) => return a,
+            BinaryOp::Mul if is(ca, 1.0) => return b,
+            BinaryOp::Div if is(cb, 1.0) => return a,
+            BinaryOp::Pow if is(cb, 1.0) => return a,
+            _ => {}
+        }
+        self.m.exprs.intern(Node::Binary(op, a, b))
+    }
+
+    /// Function call with safe constant folding.
+    pub fn call(&mut self, f: Func, a: ExprId) -> ExprId {
+        if let Some(x) = self.as_const(a) {
+            if let Ok(v) = eval_func(f, x) {
+                if v.is_finite() {
+                    return self.num(v);
+                }
+            }
+        }
+        self.m.exprs.intern(Node::Call(f, a))
+    }
+
+    /// `a + b`
+    pub fn add(&mut self, a: ExprId, b: ExprId) -> ExprId {
+        self.binary(BinaryOp::Add, a, b)
+    }
+    /// `a - b`
+    pub fn sub(&mut self, a: ExprId, b: ExprId) -> ExprId {
+        self.binary(BinaryOp::Sub, a, b)
+    }
+    /// `a * b`
+    pub fn mul(&mut self, a: ExprId, b: ExprId) -> ExprId {
+        self.binary(BinaryOp::Mul, a, b)
+    }
+    /// `a / b`
+    pub fn div(&mut self, a: ExprId, b: ExprId) -> ExprId {
+        self.binary(BinaryOp::Div, a, b)
+    }
+    /// `a ^ b`
+    pub fn pow(&mut self, a: ExprId, b: ExprId) -> ExprId {
+        self.binary(BinaryOp::Pow, a, b)
+    }
+
+    // ---- constraints and objectives -------------------------------------------------------
+
+    /// General constraint `lower <= expr <= upper`.
+    pub fn constrain(
+        &mut self,
+        expr: ExprId,
+        lower: f64,
+        upper: f64,
+        origin: Origin,
+    ) -> Result<EquationId, ModelError> {
+        if lower.is_nan() || upper.is_nan() || lower > upper {
+            return Err(Diagnostic::new(
+                ErrorKind::InvalidModel,
+                format!("invalid constraint bounds [{lower}, {upper}]"),
+            )
+            .entity(origin.label.clone())
+            .into());
+        }
+        Ok(self.m.constraints.push(Constraint {
+            expr,
+            lower,
+            upper,
+            origin,
+        }))
+    }
+
+    /// `lhs = rhs`, stored as `lhs - rhs ∈ [0, 0]`.
+    pub fn equal(&mut self, lhs: ExprId, rhs: ExprId, origin: Origin) -> EquationId {
+        let e = self.sub(lhs, rhs);
+        self.m.constraints.push(Constraint {
+            expr: e,
+            lower: 0.0,
+            upper: 0.0,
+            origin,
+        })
+    }
+
+    /// `lhs <= rhs`, stored as `lhs - rhs ∈ [-inf, 0]`.
+    pub fn less_equal(&mut self, lhs: ExprId, rhs: ExprId, origin: Origin) -> EquationId {
+        let e = self.sub(lhs, rhs);
+        self.m.constraints.push(Constraint {
+            expr: e,
+            lower: f64::NEG_INFINITY,
+            upper: 0.0,
+            origin,
+        })
+    }
+
+    /// `lhs >= rhs`, stored as `lhs - rhs ∈ [0, +inf]`.
+    pub fn greater_equal(&mut self, lhs: ExprId, rhs: ExprId, origin: Origin) -> EquationId {
+        let e = self.sub(lhs, rhs);
+        self.m.constraints.push(Constraint {
+            expr: e,
+            lower: 0.0,
+            upper: f64::INFINITY,
+            origin,
+        })
+    }
+
+    /// Add an objective term.
+    pub fn objective(&mut self, expr: ExprId, sense: Sense, origin: Origin) -> ObjectiveId {
+        self.m.objectives.push(Objective {
+            expr,
+            sense,
+            origin,
+        })
+    }
+
+    /// Read access to the model under construction.
+    pub fn model(&self) -> &Model {
+        &self.m
+    }
+
+    /// Finish.
+    pub fn finish(self) -> Model {
+        self.m
+    }
+}
+
+/// Convenience constructor for an [`Origin`].
+pub fn origin(label: impl Into<String>, source: Option<&str>) -> Origin {
+    Origin {
+        label: label.into(),
+        source: source.map(str::to_owned),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_only_safe_constants() {
+        let mut b = ModelBuilder::new();
+        let two = b.num(2.0);
+        let three = b.num(3.0);
+        let s = b.add(two, three);
+        assert_eq!(b.model().exprs.node(s), Node::Const(5.0));
+        // log(0) and 1/0 are not folded: they must fail at evaluation with a diagnostic.
+        let zero = b.num(0.0);
+        let l = b.call(Func::Log, zero);
+        assert!(matches!(b.model().exprs.node(l), Node::Call(Func::Log, _)));
+        let one = b.num(1.0);
+        let d = b.div(one, zero);
+        assert!(matches!(
+            b.model().exprs.node(d),
+            Node::Binary(BinaryOp::Div, _, _)
+        ));
+    }
+
+    #[test]
+    fn identities_and_non_identities() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let xe = b.var(x);
+        let zero = b.num(0.0);
+        let one = b.num(1.0);
+        assert_eq!(b.add(xe, zero), xe);
+        assert_eq!(b.mul(one, xe), xe);
+        let nx = b.neg(xe);
+        assert_eq!(b.neg(nx), xe);
+        // x*0 must stay (x may be inf/NaN at evaluation time).
+        let m0 = b.mul(xe, zero);
+        assert_ne!(b.model().exprs.node(m0), Node::Const(0.0));
+        // 0 - x becomes -x
+        let s = b.sub(zero, xe);
+        assert_eq!(s, nx);
+    }
+
+    #[test]
+    fn rejects_inverted_bounds() {
+        let mut b = ModelBuilder::new();
+        let one = b.num(1.0);
+        assert!(b.constrain(one, 1.0, 0.0, origin("c", None)).is_err());
+    }
+}

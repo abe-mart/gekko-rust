@@ -1,0 +1,20 @@
+[package]
+name = "gekko-rs-solvers"
+description = "Nonlinear solvers (Newton, interior point); later transcription, integrators, MPC/MHE, runtime sessions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gekko-rs-core = { workspace = true }
+gekko-rs-autodiff = { workspace = true }
+gekko-rs-linalg = { workspace = true }
+
+[lints]
+workspace = true
+
+[[example]]
+name = "solve_nlp"
+path = "../../examples/rust/solve_nlp.rs"

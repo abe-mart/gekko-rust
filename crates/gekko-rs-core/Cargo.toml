@@ -1,0 +1,27 @@
+[package]
+name = "gekko-rs-core"
+description = "GEKKO-independent mathematical model IR, compiler passes, and expression evaluation."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dependencies]
+libm = "0.2.11"
+serde = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true
+
+# Pure-Rust standalone examples live in the repository's examples/rust/ (ADR-0014).
+[[example]]
+name = "acceptance"
+path = "../../examples/rust/acceptance.rs"

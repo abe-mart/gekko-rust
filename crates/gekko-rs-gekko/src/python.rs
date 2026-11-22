@@ -1,0 +1,810 @@
+//! PyO3 bindings, exposed as `gekko_rust._native` (feature `python`).
+//!
+//! The Python adapter (`python/gekko_rust/model_adapter.py`) hands over plain Python data
+//! (dicts, lists, str, float); this module converts it natively into a [`RawModel`] (no JSON in
+//! the hot path, ADR-0006). Every entry point catches Rust panics and converts them into
+//! `gekko_rust.InternalError` (spec §18): no panic crosses the FFI boundary.
+
+use crate::lower::{check, lower, LowerPurpose};
+use crate::parser::parse_expression;
+use crate::raw::*;
+use gekko_rs_autodiff::DiffModel;
+use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
+use gekko_rs_core::CompiledModel;
+use gekko_rs_solvers::{SolveOptions, SolveStatus};
+use pyo3::create_exception;
+use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
+use std::collections::BTreeMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+create_exception!(
+    _native,
+    GekkoRustError,
+    PyException,
+    "Base class of all gekko_rust errors."
+);
+create_exception!(
+    _native,
+    ModelError,
+    GekkoRustError,
+    "The model cannot be compiled (invalid or unsupported)."
+);
+create_exception!(
+    _native,
+    ParseError,
+    ModelError,
+    "A GEKKO expression string could not be parsed."
+);
+create_exception!(
+    _native,
+    UnsupportedFeatureError,
+    ModelError,
+    "The model uses a feature outside the supported scope."
+);
+create_exception!(
+    _native,
+    DomainEvaluationError,
+    GekkoRustError,
+    "A function was evaluated outside its domain."
+);
+create_exception!(
+    _native,
+    InternalError,
+    GekkoRustError,
+    "A defect in gekko_rust itself. Please report it."
+);
+
+fn diag_to_py<'py>(py: Python<'py>, d: &Diagnostic) -> PyResult<Bound<'py, PyDict>> {
+    let o = PyDict::new(py);
+    o.set_item("kind", d.kind.as_str())?;
+    o.set_item("message", &d.message)?;
+    o.set_item("entity", &d.entity)?;
+    o.set_item("source", &d.source)?;
+    o.set_item("span", d.span)?;
+    o.set_item("remediation", &d.remediation)?;
+    o.set_item("feature", &d.feature)?;
+    o.set_item("text", d.to_string())?;
+    Ok(o)
+}
+
+fn model_error_to_py(py: Python<'_>, e: &CoreError) -> PyErr {
+    let msg = e.to_string();
+    let err = match e.kind() {
+        ErrorKind::ParseError => ParseError::new_err(msg),
+        ErrorKind::UnsupportedFeature => UnsupportedFeatureError::new_err(msg),
+        ErrorKind::DomainEvaluationError => DomainEvaluationError::new_err(msg),
+        ErrorKind::InternalError => InternalError::new_err(msg),
+        ErrorKind::DimensionMismatch => PyValueError::new_err(msg),
+        _ => ModelError::new_err(msg),
+    };
+    if let Ok(list) = e
+        .diagnostics
+        .iter()
+        .map(|d| diag_to_py(py, d))
+        .collect::<PyResult<Vec<_>>>()
+    {
+        let _ = err.value(py).setattr("diagnostics", list);
+    }
+    err
+}
+
+/// Run `f`, converting panics into `InternalError`.
+fn guarded<T>(f: impl FnOnce() -> PyResult<T>) -> PyResult<T> {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(payload) => {
+            let what = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".into());
+            Err(InternalError::new_err(format!(
+                "internal error (Rust panic): {what}"
+            )))
+        }
+    }
+}
+
+// ---- dict → RawModel -----------------------------------------------------------------------
+
+fn item<'py>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<Bound<'py, PyAny>> {
+    d.get_item(k)?
+        .ok_or_else(|| PyTypeError::new_err(format!("raw model is missing key '{k}'")))
+}
+
+fn str_list(v: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
+    v.extract()
+}
+
+fn opt_f64(v: &Bound<'_, PyAny>) -> PyResult<Option<f64>> {
+    if v.is_none() {
+        Ok(None)
+    } else {
+        Ok(Some(v.extract()?))
+    }
+}
+
+fn option_value(v: &Bound<'_, PyAny>) -> PyResult<OptionValue> {
+    if v.is_instance_of::<PyBool>() {
+        Ok(OptionValue::Bool(v.extract()?))
+    } else if v.is_instance_of::<PyInt>() {
+        match v.extract::<i64>() {
+            Ok(i) => Ok(OptionValue::Int(i)),
+            Err(_) => Ok(OptionValue::Float(v.extract()?)),
+        }
+    } else if v.is_instance_of::<PyFloat>() {
+        Ok(OptionValue::Float(v.extract()?))
+    } else if v.is_instance_of::<PyString>() {
+        Ok(OptionValue::Str(v.extract()?))
+    } else if v.is_instance_of::<PyList>() || v.is_instance_of::<PyTuple>() {
+        Ok(OptionValue::Array(v.extract()?))
+    } else {
+        Ok(OptionValue::Str(v.str()?.to_string()))
+    }
+}
+
+fn options(v: &Bound<'_, PyAny>) -> PyResult<BTreeMap<String, OptionValue>> {
+    let d = v.downcast::<PyDict>()?;
+    let mut m = BTreeMap::new();
+    for (k, val) in d.iter() {
+        m.insert(k.extract::<String>()?, option_value(&val)?);
+    }
+    Ok(m)
+}
+
+fn entity(v: &Bound<'_, PyAny>) -> PyResult<RawEntity> {
+    let d = v.downcast::<PyDict>()?;
+    let class: String = item(d, "class")?.extract()?;
+    let class = match class.as_str() {
+        "Param" => EntityClass::Param,
+        "FV" => EntityClass::FV,
+        "MV" => EntityClass::MV,
+        "Var" => EntityClass::Var,
+        "SV" => EntityClass::SV,
+        "CV" => EntityClass::CV,
+        other => {
+            return Err(PyValueError::new_err(format!(
+                "unknown entity class '{other}'"
+            )))
+        }
+    };
+    let val = item(d, "value")?;
+    let value = if val.is_instance_of::<PyString>() {
+        RawValue::Symbolic(val.extract()?)
+    } else if val.is_instance_of::<PyList>() || val.is_instance_of::<PyTuple>() {
+        RawValue::Array(val.extract()?)
+    } else {
+        RawValue::Scalar(val.extract()?)
+    };
+    let ch = item(d, "change")?;
+    let change = if ch.is_instance_of::<PyBool>() {
+        if ch.extract::<bool>()? {
+            RawChange::All
+        } else {
+            RawChange::Unchanged
+        }
+    } else {
+        RawChange::Indices(ch.extract()?)
+    };
+    Ok(RawEntity {
+        name: item(d, "name")?.extract()?,
+        class,
+        integer: item(d, "integer")?.extract()?,
+        value,
+        change,
+        lower: opt_f64(&item(d, "lower")?)?,
+        upper: opt_f64(&item(d, "upper")?)?,
+        options: options(&item(d, "options")?)?,
+    })
+}
+
+fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
+    let src = item(d, "source")?;
+    let src = src.downcast::<PyDict>()?;
+    let mut constants = Vec::new();
+    for c in item(d, "constants")?.try_iter()? {
+        let c = c?;
+        let c = c.downcast::<PyDict>()?;
+        constants.push(RawConst {
+            name: item(c, "name")?.extract()?,
+            value: item(c, "value")?.extract()?,
+        });
+    }
+    let mut intermediates = Vec::new();
+    for c in item(d, "intermediates")?.try_iter()? {
+        let c = c?;
+        let c = c.downcast::<PyDict>()?;
+        intermediates.push(RawIntermediate {
+            name: item(c, "name")?.extract()?,
+            expr: item(c, "expr")?.extract()?,
+        });
+    }
+    let entities = |k: &str| -> PyResult<Vec<RawEntity>> {
+        item(d, k)?.try_iter()?.map(|e| entity(&e?)).collect()
+    };
+    let time = item(d, "time")?;
+    Ok(RawModel {
+        schema_version: item(d, "schema_version")?.extract()?,
+        source: RawSource {
+            gekko_version: item(src, "gekko_version")?.extract()?,
+            adapter_version: item(src, "adapter_version")?.extract()?,
+            model_name: item(src, "model_name")?.extract()?,
+        },
+        remote: item(d, "remote")?.extract()?,
+        constants,
+        parameters: entities("parameters")?,
+        variables: entities("variables")?,
+        intermediates,
+        equations: str_list(&item(d, "equations")?)?,
+        objectives: str_list(&item(d, "objectives")?)?,
+        connections: str_list(&item(d, "connections")?)?,
+        objects: str_list(&item(d, "objects")?)?,
+        time: if time.is_none() {
+            None
+        } else {
+            Some(time.extract()?)
+        },
+        raw_apm: str_list(&item(d, "raw_apm")?)?,
+        compounds: str_list(&item(d, "compounds")?)?,
+        global_options: options(&item(d, "global_options")?)?,
+        solver_options: str_list(&item(d, "solver_options")?)?,
+    })
+}
+
+fn purpose(p: &str) -> PyResult<LowerPurpose> {
+    match p {
+        "evaluate" => Ok(LowerPurpose::Evaluate),
+        "solve" => Ok(LowerPurpose::Solve),
+        _ => Err(PyValueError::new_err(
+            "purpose must be 'evaluate' or 'solve'",
+        )),
+    }
+}
+
+// ---- compiled model ------------------------------------------------------------------------
+
+/// A GEKKO model compiled to a Rust evaluation tape.
+#[pyclass(module = "gekko_rust._native", name = "CompiledModel", frozen)]
+pub struct PyCompiledModel {
+    diff: DiffModel,
+    x0: Vec<f64>,
+    p0: Vec<f64>,
+}
+
+impl PyCompiledModel {
+    fn point(&self, x: Option<Vec<f64>>, p: Option<Vec<f64>>) -> (Vec<f64>, Vec<f64>) {
+        (
+            x.unwrap_or_else(|| self.x0.clone()),
+            p.unwrap_or_else(|| self.p0.clone()),
+        )
+    }
+}
+
+#[pymethods]
+impl PyCompiledModel {
+    /// Constraint residuals `lhs - rhs`, in GEKKO equation order. Defaults to the model's
+    /// current variable and parameter values.
+    #[pyo3(signature = (x=None, p=None))]
+    fn evaluate_constraints(
+        &self,
+        py: Python<'_>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            self.diff
+                .compiled()
+                .evaluate_constraints(&x, &p)
+                .map_err(|e| model_error_to_py(py, &e))
+        })
+    }
+
+    /// Total objective (minimize terms minus maximize terms; 0.0 without objectives).
+    #[pyo3(signature = (x=None, p=None))]
+    fn evaluate_objective(
+        &self,
+        py: Python<'_>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<f64> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            self.diff
+                .compiled()
+                .evaluate_objective(&x, &p)
+                .map_err(|e| model_error_to_py(py, &e))
+        })
+    }
+
+    /// Intermediate values in declaration order.
+    #[pyo3(signature = (x=None, p=None))]
+    fn evaluate_intermediates(
+        &self,
+        py: Python<'_>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            self.diff
+                .compiled()
+                .evaluate_intermediates(&x, &p)
+                .map_err(|e| model_error_to_py(py, &e))
+        })
+    }
+
+    /// Variable names in Rust order (= GEKKO declaration order).
+    #[getter]
+    fn variable_names(&self) -> Vec<String> {
+        self.diff
+            .compiled()
+            .model()
+            .variables
+            .values()
+            .map(|v| v.name.clone())
+            .collect()
+    }
+    /// Parameter names.
+    #[getter]
+    fn parameter_names(&self) -> Vec<String> {
+        self.diff
+            .compiled()
+            .model()
+            .parameters
+            .values()
+            .map(|v| v.name.clone())
+            .collect()
+    }
+    /// Intermediate names.
+    #[getter]
+    fn intermediate_names(&self) -> Vec<String> {
+        self.diff
+            .compiled()
+            .model()
+            .intermediates
+            .values()
+            .map(|v| v.name.clone())
+            .collect()
+    }
+    /// `(lower, upper)` of each variable (`-inf`/`inf` where unbounded).
+    #[getter]
+    fn variable_bounds(&self) -> Vec<(f64, f64)> {
+        self.diff
+            .compiled()
+            .model()
+            .variables
+            .values()
+            .map(|v| (v.lower, v.upper))
+            .collect()
+    }
+    /// Variable values the model was compiled with.
+    #[getter]
+    fn initial_point(&self) -> Vec<f64> {
+        self.x0.clone()
+    }
+    /// Parameter values the model was compiled with.
+    #[getter]
+    fn parameter_values(&self) -> Vec<f64> {
+        self.p0.clone()
+    }
+    /// `(lower, upper)` of each constraint (`lhs - rhs` must lie in it).
+    #[getter]
+    fn constraint_bounds(&self) -> Vec<(f64, f64)> {
+        self.diff
+            .compiled()
+            .model()
+            .constraints
+            .values()
+            .map(|c| (c.lower, c.upper))
+            .collect()
+    }
+    /// Labels such as `"equation 1"`.
+    #[getter]
+    fn constraint_labels(&self) -> Vec<String> {
+        self.diff
+            .compiled()
+            .model()
+            .constraints
+            .values()
+            .map(|c| c.origin.label.clone())
+            .collect()
+    }
+    /// Number of constraints.
+    #[getter]
+    fn num_constraints(&self) -> usize {
+        self.diff.compiled().model().constraints.len()
+    }
+    /// Number of distinct reachable expression nodes after simplification and sharing.
+    #[getter]
+    fn tape_len(&self) -> usize {
+        self.diff.compiled().tape_len()
+    }
+    /// Fully parenthesized text of each compiled constraint residual (diagnostics).
+    fn constraint_texts(&self) -> Vec<String> {
+        let m = self.diff.compiled().model();
+        let vn = |v: gekko_rs_core::VariableId| m.variables[v].name.clone();
+        let pn = |p: gekko_rs_core::ParameterId| m.parameters[p].name.clone();
+        m.constraints
+            .values()
+            .map(|c| m.exprs.to_text(c.expr, &vn, &pn))
+            .collect()
+    }
+    /// Gradient of the total objective (minimize terms minus maximize terms) with respect to
+    /// the variables. Defaults to the model's current point.
+    #[pyo3(signature = (x=None, p=None))]
+    fn evaluate_gradient(
+        &self,
+        py: Python<'_>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            let mut ws = self.diff.workspace();
+            let mut out = vec![0.0; self.x0.len()];
+            self.diff
+                .objective_gradient(&x, &p, &mut ws, &mut out)
+                .map_err(|e| model_error_to_py(py, &e))?;
+            Ok(out)
+        })
+    }
+
+    /// Sparsity of the constraint Jacobian as `(rows, cols)` in stable nonzero order.
+    fn jacobian_structure(&self) -> (Vec<u32>, Vec<u32>) {
+        self.diff.jacobian_pattern().coordinates()
+    }
+
+    /// Constraint Jacobian values in the order of `jacobian_structure()`.
+    #[pyo3(signature = (x=None, p=None))]
+    fn evaluate_jacobian(
+        &self,
+        py: Python<'_>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            let mut ws = self.diff.workspace();
+            let mut c = vec![0.0; self.diff.compiled().model().constraints.len()];
+            let mut jac = vec![0.0; self.diff.jacobian_pattern().nnz()];
+            self.diff
+                .jacobian_values(&x, &p, &mut ws, &mut c, &mut jac)
+                .map_err(|e| model_error_to_py(py, &e))?;
+            Ok(jac)
+        })
+    }
+
+    /// Jacobian-vector product `J d` (one entry per constraint).
+    #[pyo3(signature = (d, x=None, p=None))]
+    fn jvp(
+        &self,
+        py: Python<'_>,
+        d: Vec<f64>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            let mut ws = self.diff.workspace();
+            let mut out = vec![0.0; self.diff.compiled().model().constraints.len()];
+            self.diff
+                .jvp(&x, &p, &d, &mut ws, &mut out)
+                .map_err(|e| model_error_to_py(py, &e))?;
+            Ok(out)
+        })
+    }
+
+    /// Vector-Jacobian product `J^T w` (one entry per variable).
+    #[pyo3(signature = (w, x=None, p=None))]
+    fn vjp(
+        &self,
+        py: Python<'_>,
+        w: Vec<f64>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            let mut ws = self.diff.workspace();
+            let mut out = vec![0.0; self.x0.len()];
+            self.diff
+                .vjp(&x, &p, &w, &mut ws, &mut out)
+                .map_err(|e| model_error_to_py(py, &e))?;
+            Ok(out)
+        })
+    }
+
+    /// Sparsity of the Lagrangian Hessian (lower triangle, `col <= row`) as `(rows, cols)`.
+    fn hessian_structure(&self) -> (Vec<u32>, Vec<u32>) {
+        self.diff.hessian_pattern().coordinates()
+    }
+
+    /// Lower-triangle values of the Hessian of `obj_factor * f + sum(lambda_i * c_i)` in the
+    /// order of `hessian_structure()`. Multipliers default to zeros.
+    #[pyo3(signature = (lagrange_multipliers=None, obj_factor=1.0, x=None, p=None))]
+    fn evaluate_hessian(
+        &self,
+        py: Python<'_>,
+        lagrange_multipliers: Option<Vec<f64>>,
+        obj_factor: f64,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            let ncon = self.diff.compiled().model().constraints.len();
+            let lambda = lagrange_multipliers.unwrap_or_else(|| vec![0.0; ncon]);
+            let mut ws = self.diff.workspace();
+            let mut out = vec![0.0; self.diff.hessian_pattern().nnz()];
+            self.diff
+                .hessian_values(&x, &p, obj_factor, &lambda, &mut ws, &mut out)
+                .map_err(|e| model_error_to_py(py, &e))?;
+            Ok(out)
+        })
+    }
+
+    /// Hessian-vector product of the Lagrangian with direction `d` (one entry per variable).
+    #[pyo3(signature = (d, lagrange_multipliers=None, obj_factor=1.0, x=None, p=None))]
+    fn hvp(
+        &self,
+        py: Python<'_>,
+        d: Vec<f64>,
+        lagrange_multipliers: Option<Vec<f64>>,
+        obj_factor: f64,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+    ) -> PyResult<Vec<f64>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            let ncon = self.diff.compiled().model().constraints.len();
+            let lambda = lagrange_multipliers.unwrap_or_else(|| vec![0.0; ncon]);
+            let mut ws = self.diff.workspace();
+            let mut out = vec![0.0; self.x0.len()];
+            self.diff
+                .hvp(&x, &p, obj_factor, &lambda, &d, &mut ws, &mut out)
+                .map_err(|e| model_error_to_py(py, &e))?;
+            Ok(out)
+        })
+    }
+
+    /// Number of structural nonzeros of the constraint Jacobian.
+    #[getter]
+    fn jacobian_nnz(&self) -> usize {
+        self.diff.jacobian_pattern().nnz()
+    }
+    /// Number of structural nonzeros of the lower-triangle Hessian.
+    #[getter]
+    fn hessian_nnz(&self) -> usize {
+        self.diff.hessian_pattern().nnz()
+    }
+    /// Number of colors used by the Hessian coloring.
+    #[getter]
+    fn hessian_colors(&self) -> usize {
+        self.diff.hessian_colors()
+    }
+    /// Solve the model with the interim interior-point method (IMODE 1 and 3; ADR-0007).
+    ///
+    /// Returns a dict with `status` (`"converged"`, `"max_iterations"`, `"time_limit"`,
+    /// `"line_search_failed"`, `"regularization_failed"`, `"diverged"`,
+    /// `"linear_solver_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
+    /// `lambda`, `z_lower`, `z_upper`, `intermediates`, `iterations`, the final primal/dual
+    /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
+    /// stored initial point is used unless `x` is given. Never raises on a solver failure: the
+    /// caller decides (the GEKKO adapter raises when `debug >= 1`).
+    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true))]
+    #[allow(clippy::too_many_arguments)]
+    fn solve<'py>(
+        &self,
+        py: Python<'py>,
+        x: Option<Vec<f64>>,
+        p: Option<Vec<f64>>,
+        tol: f64,
+        max_iter: usize,
+        max_time: f64,
+        log: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        guarded(|| {
+            let (x, p) = self.point(x, p);
+            if x.len() != self.x0.len() || p.len() != self.p0.len() {
+                return Err(PyValueError::new_err(format!(
+                    "expected {} variables and {} parameters, got {} and {}",
+                    self.x0.len(),
+                    self.p0.len(),
+                    x.len(),
+                    p.len()
+                )));
+            }
+            if tol.is_nan() || tol <= 0.0 || max_time.is_nan() || max_time <= 0.0 {
+                return Err(PyValueError::new_err("tol and max_time must be positive"));
+            }
+            let opts = SolveOptions {
+                tol,
+                max_iter,
+                max_time,
+                log,
+            };
+            let r = py
+                .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
+                .map_err(|e| model_error_to_py(py, &e))?;
+            let (status, detail) = match &r.status {
+                SolveStatus::Converged => ("converged", None),
+                SolveStatus::MaxIterations => ("max_iterations", None),
+                SolveStatus::TimeLimit => ("time_limit", None),
+                SolveStatus::LineSearchFailed => ("line_search_failed", None),
+                SolveStatus::RegularizationFailed => ("regularization_failed", None),
+                SolveStatus::Diverged => ("diverged", None),
+                SolveStatus::LinearSolverFailed(m) => ("linear_solver_failed", Some(m.clone())),
+            };
+            let inter = self
+                .diff
+                .compiled()
+                .evaluate_intermediates(&r.x, &p)
+                .unwrap_or_default();
+            let d = PyDict::new(py);
+            d.set_item("status", status)?;
+            d.set_item("success", r.status.is_success())?;
+            d.set_item("message", detail.unwrap_or_else(|| r.message.clone()))?;
+            d.set_item("x", r.x.clone())?;
+            d.set_item("objective", r.objective)?;
+            d.set_item("constraints", r.constraints.clone())?;
+            d.set_item("lambda", r.lambda.clone())?;
+            d.set_item("z_lower", r.z_lower.clone())?;
+            d.set_item("z_upper", r.z_upper.clone())?;
+            d.set_item("intermediates", inter)?;
+            d.set_item("iterations", r.iterations)?;
+            d.set_item("primal_infeasibility", r.primal_infeasibility)?;
+            d.set_item("dual_infeasibility", r.dual_infeasibility)?;
+            d.set_item("complementarity", r.complementarity)?;
+            d.set_item("scaled_error", r.scaled_error)?;
+            d.set_item("solve_time", r.solve_time)?;
+            let rows = PyList::empty(py);
+            for it in &r.log {
+                rows.append((
+                    it.iter,
+                    it.objective,
+                    it.inf_pr,
+                    it.inf_du,
+                    it.mu,
+                    it.delta_w,
+                    it.alpha_pr,
+                    it.alpha_du,
+                    it.ls_trials,
+                ))?;
+            }
+            d.set_item("log", rows)?;
+            Ok(d)
+        })
+    }
+
+    fn __repr__(&self) -> String {
+        let m = self.diff.compiled().model();
+        format!(
+            "<gekko_rust.CompiledModel: {} variables, {} parameters, {} constraints, {} objective terms, tape {}>",
+            m.variables.len(),
+            m.parameters.len(),
+            m.constraints.len(),
+            m.objectives.len(),
+            self.diff.compiled().tape_len()
+        )
+    }
+}
+
+/// Compile a raw model dict (from `model_adapter.extract`).
+#[pyfunction]
+#[pyo3(signature = (raw, purpose="evaluate"))]
+fn compile_raw(
+    py: Python<'_>,
+    raw: &Bound<'_, PyDict>,
+    purpose: &str,
+) -> PyResult<PyCompiledModel> {
+    guarded(|| {
+        let raw = raw_from_py(raw)?;
+        let model = lower(&raw, self::purpose(purpose)?).map_err(|e| model_error_to_py(py, &e))?;
+        let x0 = model
+            .initial_point()
+            .ok_or_else(|| InternalError::new_err("non-scalar initial point"))?;
+        let p0 = model
+            .parameter_point()
+            .ok_or_else(|| InternalError::new_err("non-scalar parameters"))?;
+        let inner = CompiledModel::new(model).map_err(|e| model_error_to_py(py, &e))?;
+        Ok(PyCompiledModel {
+            diff: DiffModel::new(inner),
+            x0,
+            p0,
+        })
+    })
+}
+
+/// All diagnostics for a raw model dict (empty list = nothing unsupported or invalid found).
+#[pyfunction]
+#[pyo3(signature = (raw, purpose="evaluate"))]
+fn check_raw<'py>(
+    py: Python<'py>,
+    raw: &Bound<'py, PyDict>,
+    purpose: &str,
+) -> PyResult<Vec<Bound<'py, PyDict>>> {
+    guarded(|| {
+        let raw = raw_from_py(raw)?;
+        check(&raw, self::purpose(purpose)?)
+            .iter()
+            .map(|d| diag_to_py(py, d))
+            .collect()
+    })
+}
+
+/// Serialize a raw model dict to `raw-gekko/0` JSON (fixtures and bug reports; not a hot path).
+#[pyfunction]
+fn raw_to_json(raw: &Bound<'_, PyDict>) -> PyResult<String> {
+    guarded(|| {
+        let raw = raw_from_py(raw)?;
+        serde_json::to_string_pretty(&raw).map_err(|e| InternalError::new_err(e.to_string()))
+    })
+}
+
+/// Parse a GEKKO string and return its fully parenthesized canonical text (testing aid).
+/// `kind` is "expression", "equation" (one top-level relation) or "objective" (minimize/maximize).
+#[pyfunction]
+#[pyo3(signature = (text, kind="expression"))]
+fn canonical_expression(py: Python<'_>, text: &str, kind: &str) -> PyResult<String> {
+    use crate::lexer::Rel;
+    use crate::parser::{parse_equation, parse_objective, ObjSense};
+    guarded(|| match kind {
+        "expression" => {
+            let (ast, root) =
+                parse_expression(text).map_err(|d| model_error_to_py(py, &d.into()))?;
+            Ok(ast.print(root))
+        }
+        "equation" => {
+            let e = parse_equation(text).map_err(|d| model_error_to_py(py, &d.into()))?;
+            let rel = match e.rel {
+                Rel::Eq => "=",
+                Rel::Lt => "<",
+                Rel::Le => "<=",
+                Rel::Gt => ">",
+                Rel::Ge => ">=",
+            };
+            Ok(format!("{}{rel}{}", e.ast.print(e.lhs), e.ast.print(e.rhs)))
+        }
+        "objective" => {
+            let (sense, ast, root, _) =
+                parse_objective(text).map_err(|d| model_error_to_py(py, &d.into()))?;
+            let word = match sense {
+                ObjSense::Minimize => "minimize",
+                ObjSense::Maximize => "maximize",
+            };
+            Ok(format!("{word} {}", ast.print(root)))
+        }
+        other => Err(PyValueError::new_err(format!(
+            "kind must be 'expression', 'equation' or 'objective', not {other:?}"
+        ))),
+    })
+}
+
+#[pymodule]
+fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    m.add("RAW_SCHEMA_VERSION", RAW_SCHEMA_VERSION)?;
+    m.add("IR_SCHEMA_VERSION", gekko_rs_core::IR_SCHEMA_VERSION)?;
+    m.add("GekkoRustError", py.get_type::<GekkoRustError>())?;
+    m.add("ModelError", py.get_type::<ModelError>())?;
+    m.add("ParseError", py.get_type::<ParseError>())?;
+    m.add(
+        "UnsupportedFeatureError",
+        py.get_type::<UnsupportedFeatureError>(),
+    )?;
+    m.add(
+        "DomainEvaluationError",
+        py.get_type::<DomainEvaluationError>(),
+    )?;
+    m.add("InternalError", py.get_type::<InternalError>())?;
+    m.add_class::<PyCompiledModel>()?;
+    m.add_function(wrap_pyfunction!(compile_raw, m)?)?;
+    m.add_function(wrap_pyfunction!(check_raw, m)?)?;
+    m.add_function(wrap_pyfunction!(raw_to_json, m)?)?;
+    m.add_function(wrap_pyfunction!(canonical_expression, m)?)?;
+    Ok(())
+}

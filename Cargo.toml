@@ -1,0 +1,43 @@
+[workspace]
+resolver = "2"
+exclude = ["fuzz"]
+members = ["crates/gekko-rs-core", "crates/gekko-rs-autodiff", "crates/gekko-rs-linalg", "crates/gekko-rs-solvers", "crates/gekko-rs-gekko"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+rust-version = "1.80"
+repository = "https://github.com/abe-mart/gekko-rs"
+publish = false
+
+[workspace.dependencies]
+gekko-rs-core = { path = "crates/gekko-rs-core" }
+gekko-rs-autodiff = { path = "crates/gekko-rs-autodiff" }
+gekko-rs-linalg = { path = "crates/gekko-rs-linalg" }
+gekko-rs-solvers = { path = "crates/gekko-rs-solvers" }
+serde = { version = "1.0.215", features = ["derive"] }
+serde_json = "1.0.133"
+pyo3 = { version = "0.23.3", features = ["abi3-py39"] }
+proptest = "1.5.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+
+[profile.release]
+lto = "thin"
+
+# Keep build output small during development (owner request, 2026-11-22).
+# Line tables still give file:line in panics and backtraces; full debug info is rarely needed.
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.test]
+debug = "line-tables-only"

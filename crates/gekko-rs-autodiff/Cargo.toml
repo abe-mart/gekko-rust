@@ -1,0 +1,18 @@
+[package]
+name = "gekko-rs-autodiff"
+description = "Automatic differentiation over the gekko-rs-core IR (forward/reverse mode, sparsity, Hessians)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+gekko-rs-core = { workspace = true }
+
+[lints]
+workspace = true
+
+[[example]]
+name = "derivatives_bench"
+path = "../../examples/rust/derivatives_bench.rs"

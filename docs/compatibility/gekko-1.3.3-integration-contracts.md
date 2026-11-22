@@ -1,0 +1,551 @@
+# GEKKO 1.3.3 — Observed Integration Contracts
+
+**Status:** Phase 0 audit, first pass
+**Audited artifact:** `gekko-1.3.3-py3-none-any.whl` from PyPI
+**SHA-256:** `70552837864e2bf864322fe4ac5522f1e8ae20965c772dffc0ee545c386e183e`
+**Audit date:** 2026-11-22
+**Audit environment:** Python 3.13.18, NumPy 2.5.5, Linux x86-64
+**Evidence:** source reading of the files listed below, plus the runtime probe in
+[`tools/audit/gekko_1_3_3_probe.py`](../../tools/audit/gekko_1_3_3_probe.py) with captured output in
+[`audit/gekko-1.3.3-probe-output.txt`](audit/gekko-1.3.3-probe-output.txt).
+
+> These are **observed** behaviors of one pinned release. None of them is a documented, stable
+> GEKKO API. Every item below that the Rust backend relies on must have a pinned regression test
+> (see §12) so an upstream change is detected instead of silently misinterpreted.
+
+---
+
+## 0. Files audited
+
+| File | Lines | Role |
+|---|---:|---|
+| `gekko/__init__.py` | 9 | Exports `GEKKO`; also imports `gk_mcp` eagerly |
+| `gekko/gekko.py` | 2560 | `GEKKO` class: entity constructors, objects, `solve()` |
+| `gekko/gk_operators.py` | 219 | `GK_Operators` (string-building operator overloads), `GK_Value`, `GK_Intermediate` |
+| `gekko/gk_variable.py` | 220 | `GKVariable`, `GK_SV`, `GK_CV`, `.dt()` |
+| `gekko/gk_parameter.py` | 208 | `GKParameter`, `GK_FV`, `GK_MV` |
+| `gekko/properties.py` | 85 | Per-type option lists (input / output / inout) |
+| `gekko/gk_global_options.py` | 178 | `GKGlobalOptions`: defaults and option write-protection |
+| `gekko/gk_solver_extension.py` | 309 | `SOLVER_EXTENSION` dispatch, `GKConverter` base class |
+| `gekko/gk_solver_extension_pyomo.py` | 415 | Pyomo converter (string re-parser) |
+| `gekko/gk_solver_extension_amplpy.py` | 416 | AMPL converter |
+| `gekko/gk_write_files.py` | 423 | `.apm`, `.csv`, `.info`, `measurements.dbs` writers |
+| `gekko/gk_post_solve.py` | 109 | `results.json` / `options.json` load-back |
+| `gekko/apm.py` | 182 | Remote server HTTP client (`urllib`) |
+| `gekko/gk_mcp.py` | 1427 | MCP tooling (skimmed: imported at package import; not on the solve path) |
+
+The wheel bundles the APMonitor executables `gekko/bin/apm`, `apm.exe`, `apm_mac`, `apm_arm`,
+`apm_aarch64`. The Python package is MIT-licensed (© Advanced Process Solutions, LLC); the
+bundled binaries are not source and are out of bounds for this project (spec §19).
+
+---
+
+## 1. The model lives in plain Python lists on the `GEKKO` instance
+
+`GEKKO.__init__` creates these containers. They are the entire model; there is no other
+representation until `solve()` writes files.
+
+| Attribute | Element type | Filled by |
+|---|---|---|
+| `_constants` | `GK_Operators` | `Const()` |
+| `_parameters` | `GKParameter`, `GK_FV`, `GK_MV` | `Param()`, `FV()`, `MV()`, and some objects |
+| `_variables` | `GKVariable`, `GK_SV`, `GK_CV` | `Var()`, `SV()`, `CV()`, and many objects |
+| `_intermediates` | `GK_Intermediate` | `Intermediate()` |
+| `_inter_equations` | `str` (parallel to `_intermediates`) | `Intermediate()` |
+| `_equations` | `EquationObj` (`.value: str`) | `Equation()`, `Equations()`, objects |
+| `_objectives` | `str` prefixed `"minimize "` / `"maximize "` | `Obj()`, `Minimize()`, `Maximize()` |
+| `_connections` | `str` | `Connection()`, `fix*()`, `free*()`, objects |
+| `_objects` | `str` like `"sum_1 = sum(3)"` | object builders (`sum`, `pwl`, `abs2`, …) |
+| `_compounds` | `str` | `chemical` module |
+| `_raw` | `str` (raw APM text) | `Raw()` |
+| `time` | `None` or array-like | user assignment `m.time = …` |
+| `options` | `GKGlobalOptions` | always |
+| `solver_options` | `list[str]` or `dict` | user |
+| `_path` | temp directory | `tempfile.mkdtemp()` in `__init__` |
+| `_extra_files` | `list[str]` file names in `_path` | object builders that write data files |
+
+**Contract for the adapter:** extraction reads these lists in order. List order is the
+declaration order and is the only ordering GEKKO guarantees.
+
+---
+
+## 2. Expressions are strings, not trees
+
+`GK_Operators` overloads Python operators so that every operation returns a **new
+`GK_Operators` whose `NAME` is the concatenated expression text**. No expression tree survives;
+only the final string does.
+
+| Python | Emitted text |
+|---|---|
+| `a + b` | `(a+b)` |
+| `a - b` | `(a-b)` |
+| `a * b` | `((a)*(b))` |
+| `a / b` | `((a)/(b))` |
+| `a ** b` | `((a)^(b))` |
+| `-a` | `(-a)` |
+| `b + a` (reflected, `b` numeric) | `(b+a)` |
+| `b - a` (reflected) | `(b-a)` |
+| `b * a` (reflected) | `((b)*(a))` |
+| `b / a` (reflected) | `(b/a)` — **note: no inner parentheses** |
+| `b ** a` (reflected) | `(b^a)` — **note: no inner parentheses** |
+| `abs(a)` | `abs(a)` |
+| `a == b` | `a=b` |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | `a<b`, `a<=b`, `a>b`, `a>=b` |
+
+Observed examples (probe):
+
+```text
+m.Equation(x**2 + y == 7)        -> '(((v1)^(2))+v2)=7'
+m.Equation(x - -2 >= y*1e-6)     -> '(x--2)>=((v2)*(1e-06))'
+m.Equation(-x == m.tanh(y)*np.float64(2.5)) -> '(-x)=((tanh(v2))*(2.5))'
+m.Minimize((x-3)**2 + (y-2)**2)  -> 'minimize ((((x-3))^(2))+(((v2-2))^(2)))'
+```
+
+### 2.1 Functions emitted by `GEKKO` methods
+
+| Method | Emitted text |
+|---|---|
+| `m.abs` | `abs(z)` |
+| `m.acos`, `m.asin`, `m.atan` | `acos(z)`, `asin(z)`, `atan(z)` |
+| `m.acosh` | `log(z+sqrt((z)^2-1))` (expanded in Python) |
+| `m.asinh` | `log(z+sqrt((z)^2+1))` (expanded in Python) |
+| `m.atanh` | `0.5*log((1+z)/(1-z))` (expanded in Python) |
+| `m.cos`, `m.sin`, `m.tan` | `cos(z)`, `sin(z)`, `tan(z)` |
+| `m.cosh`, `m.sinh`, `m.tanh` | `cosh(z)`, `sinh(z)`, `tanh(z)` |
+| `m.erf`, `m.erfc` | `erf(z)`, `erfc(z)` |
+| `m.exp`, `m.log`, `m.log10`, `m.sqrt` | `exp(z)`, `log(z)`, `log10(z)`, `sqrt(z)` |
+| `m.sigmoid` | `sigmd(z)` |
+
+The expanded `acosh/asinh/atanh` forms are **not** wrapped in an outer parenthesis pair and
+the `atanh` form contains a bare `0.5*` prefix, so operator precedence must be honored by the
+parser; the text is not always fully parenthesized.
+
+### 2.2 Lexical contract the Rust parser must accept
+
+Derived from the above and from the Pyomo/AMPL converters' handling:
+
+- **Identifiers:** entity names (`[a-z0-9_]+` after GEKKO sanitizing, see §3), possibly with an
+  `int_` prefix, plus `$name` for time derivatives (§5).
+- **Numbers:** Python `str()` of `int`, `float`, `numpy` scalars: `2`, `2.5`, `1e-06`, `1e+20`,
+  `-3.0` (inside text, see sign rules), and potentially `nan`, `inf`, `True`/`False`. NumPy 2's
+  `str(np.float64(2.5))` is `2.5` (its `repr` would differ; GEKKO uses `str`).
+- **Sign runs:** unary signs appear directly after binary operators, e.g. `(x--2)`, `(x+-2)`,
+  `((a)*(-b))`. GEKKO's own `.apm` writer and the Pyomo/AMPL converters fix these with the
+  textual rewrite `++→+`, `--→+`, `+-→-`, `-+→-`. **The Rust parser must instead implement
+  unary `+`/`-` correctly** and must not depend on textual sign rewriting.
+- **Binary operators:** `+ - * / ^`. `^` is exponentiation (right-associative per standard math;
+  GEKKO always parenthesizes forward powers but not reflected ones — needs a test).
+- **Relational operators (top level of an equation only):** `=`, `<`, `<=`, `>`, `>=`. Note `=`
+  (single) is equality. Strict and non-strict inequalities are textually distinct; APMonitor and
+  the AMPL converter treat strict as non-strict. **Assumption A-1:** the Rust backend treats
+  `<`/`>` as `<=`/`>=` and documents it.
+- **Function calls:** the closed set in §2.1 plus any APM functions a user writes via raw text.
+  Anything outside the supported set is a structured `UnsupportedFeature`/`ParseError`.
+- **Objective prefix:** `minimize ` or `maximize ` followed by one expression.
+
+### 2.3 Consequences
+
+1. There is no Python-side AST to walk; **the adapter must parse strings** (ADR-0003).
+2. String size grows with expression depth. GEKKO itself caps `m.sum()` of NumPy arrays at
+   1000 elements / 15000 characters before switching to a `sum` object (§8.2).
+3. NumPy arrays of GEKKO variables multiply element-wise into object arrays
+   (`np.array([1.,2.])*x` → `ndarray`), so `Equations()` over arrays yields one string per
+   element; the adapter sees only strings.
+4. Chained comparisons such as `1 < x < 3` raise `TypeError` inside GEKKO (`__len__` on an
+   unset value), so they never reach the backend.
+
+---
+
+## 3. Naming
+
+| Entity | Default name | User name (`name=`) |
+|---|---|---|
+| `Const` | `i<N>` from a **process-global** counter `GK_Operators.count` | `re.sub(r'\W+','_',name).lower()` |
+| `Param`, `FV`, `MV` | `p<len(_parameters)+1>` (shared counter across Param/FV/MV) | sanitized, lowercase |
+| `Var`, `SV`, `CV` | `v<len(_variables)+1>` (shared across Var/SV/CV) | sanitized, lowercase |
+| `Intermediate` | `i<N>` from the **process-global** counter | sanitized, lowercase |
+| integer `FV/MV/SV/CV` | `int_` prepended (twice-guarded: in `GEKKO.*` and in the class) | |
+| objects | `<type><k>` / `<type>_<k>` with `k = len(_objects)+1`, e.g. `sum_1`, `abs2_2`, `pwl3`, `periodic_obj_4` | n/a |
+
+Observed: an `Intermediate` created in a second model in the same process was named `i1`,
+because the counter is shared across all `GEKKO` instances.
+
+**Contracts and consequences**
+
+- Names are unique within a model only by construction; user-provided names can collide with
+  defaults (e.g. a user `Var(name='v2')`). GEKKO does not check (see `gk_debug.name_check`, only
+  at `debug>=3`). **The adapter must detect duplicate names and raise before solving.**
+- Names are not stable across processes (intermediates/constants) and must not be used as the
+  Rust entity identity. The Rust IR assigns its own dense integer IDs at extraction time, and
+  keeps the GEKKO name as a display/lookup key (spec §4.3).
+- Integer-ness is visible both as `.integer` and as the `int_` name prefix. The existing
+  converters use the prefix. The adapter should read `.integer` and cross-check the prefix.
+- Attribute access is case-insensitive via `__getattr__` (`x.name`, `x.NAME`, `x.value`,
+  `x.VALUE` all work). Internally the names are stored upper-case in `__dict__`.
+
+---
+
+## 4. Entities, values and per-entity options
+
+### 4.1 Class hierarchy and `type`
+
+```text
+GK_Operators
+├── GKParameter          type=None   (Param)
+│   └── GK_FV            type='FV'
+│       └── GK_MV        type='MV'
+├── GKVariable           type=None   (Var)
+│   └── GK_SV            type='SV'
+│       └── GK_CV        type='CV'
+└── GK_Intermediate
+```
+
+`Const` is a bare `GK_Operators` with a scalar value (arrays rejected).
+
+### 4.2 Values: `GK_Value`
+
+- `entity.VALUE` is a `GK_Value` (list subclass wrapper). `entity.value` resolves to the same
+  object through the case-insensitive getter. The payload is `GK_Value.value`: a scalar, list,
+  or `ndarray` (pandas `Series` is unwrapped to `.values` on assignment).
+- `GK_Value.change` tracks user edits: `False` (unchanged since last write), `True` (whole value
+  replaced), or a `list` of changed indices (element assignment).
+- `_write_csv()` (normal path) **mutates** values: it broadcasts scalars to `len(m.time)` arrays
+  and resets `change` to `False`. After a solve, `load_results()` replaces `VALUE` with result
+  lists and resets `change`.
+- A value can itself be a `GK_Operators` (symbolic initialization); the CSV writer skips it.
+
+**Contract:** The Rust adapter must read values without mutating them before solve, must
+replicate the broadcast rules (scalar → horizon; length must equal `len(time)` for IMODE>3;
+IMODE 1/3 only scalars; IMODE 2 permits data-length arrays), and must reproduce the change-flag
+semantics after solving (§9). The change flag decides, on repeated solves, whether a user
+value overrides the backend's carried-over state — this is central to MPC/MHE cycling (§10).
+
+### 4.3 Option lists (from `properties.py`)
+
+Write-protection: setting an **output** option raises `AttributeError` unless the value is a
+tuple `(True, value)`; setting an unknown option raises. Inputs and inouts are free to set.
+
+| Type | Inputs | Inout | Outputs |
+|---|---|---|---|
+| `Param` | LOWER, UPPER | VALUE | — |
+| `FV` | + CRITICAL, DMAX, DMAXHI, DMAXLO, FSTATUS, MEAS, PSTATUS, STATUS, VDVL, VLACTION, VLHI, VLLO | VALUE | LSTVAL, NEWVAL |
+| `MV` | FV inputs + COST, DCOST, MV_STEP_HOR, REQONCTRL, TIER | VALUE | FV outputs + AWS, DPRED, NXTVAL, PRED |
+| `Var` | LOWER, UPPER | VALUE | — |
+| `SV` | + FSTATUS, MEAS | VALUE | MODEL, PRED |
+| `CV` | SV inputs + COST, CRITICAL, FDELAY, MEAS_GAP, PSTATUS, SP, SPHI, SPLO, STATUS, TAU, TIER, TR_INIT, TR_OPEN, VDVL, VLACTION, VLHI, VLLO, WMEAS, WMODEL, WSP, WSPHI, WSPLO | VALUE, BIAS | SV outputs + LSTVAL |
+
+Constructor defaults are `None` for nearly everything, i.e. "use APMonitor default". Exceptions
+observed: `CV.FDELAY = 0`, `CV.TR_INIT = 0`. **The actual numerical defaults applied when an
+option is `None` live inside APMonitor and are not visible in this source.** They must be taken
+from public APMonitor/GEKKO documentation and recorded per option in the compatibility manifest
+with a test (Assumption A-2).
+
+Bounds: `lb`/`ub` set `LOWER`/`UPPER`. `pwl(..., bound_x=True)` and `cspline(..., bound_x=True)`
+set bounds on the user's variable as a side effect.
+
+### 4.4 `MEAS` and `.meas()`
+
+`FV.meas()` / `CV.meas()` set `MEAS` and **write files** (`measurements.dbs`, a tag file) into
+`_path`. Setting `MEAS` directly does not write files. The normal CSV writer turns a non-`None`
+`MEAS` into a `measurement` marker (last horizon point minus `FDELAY` for CVs in IMODE 5/8,
+otherwise index 1) and then resets `MEAS` to `None`.
+**Contract:** the adapter reads `MEAS` attributes, never the files, and must reset `MEAS` after a
+successful extraction to match GEKKO's consume-once semantics.
+
+---
+
+## 5. Differential notation
+
+- `x.dt()` returns `GK_Derivative('$' + x.name)`; calling it returns itself.
+- In equation text a derivative is the token `$name`, e.g. `'$v1=((((-p1))*(v1))+p2)'`.
+- Only first derivatives of a named Var/SV/CV/MV are expressible this way. A derivative of an
+  expression must be introduced through an auxiliary variable by the user.
+- `m.integral(x)` is sugar: creates `y = Var(0)` and `Equation(y.dt() == x)`.
+
+**Contract:** a variable is a differential state iff `$name` appears in some equation. Derivative
+tokens are only meaningful when `m.time` is set and IMODE ≥ 4; otherwise reject.
+
+---
+
+## 6. Equations, intermediates and objectives
+
+- `Equation(expr)` stores `EquationObj(str(expr))`; lists/tuples recurse. `Equations(list)` is the
+  same. Equation text has exactly one top-level relational operator.
+- `Intermediate(expr)` stores the expression string in `_inter_equations[k]` and the
+  `GK_Intermediate` in `_intermediates[k]`. Intermediates are **explicit definitions**
+  (`name = expr`), evaluated in declaration order, and may reference earlier intermediates.
+  The Pyomo/AMPL converters model them as extra variables plus equality constraints; APMonitor
+  treats them as explicit substitutions. **Decision for Rust:** treat them as shared
+  sub-expression definitions (inlined into the DAG), not as extra decision variables
+  (ADR-0003). Their values are written back after a solve.
+- Objectives: `Obj`/`Minimize` → `"minimize " + expr`, `Maximize` → `"maximize " + expr`.
+  Multiple objectives are **summed** (`OBJFCNVAL` is documented as the sum, see
+  `GKConverter.get_objective_values`); `maximize f` contributes `-f` to a minimization.
+  In dynamic modes the objective expression is evaluated at each horizon point and summed —
+  **Assumption A-3**, to be confirmed against the reference backend with a test.
+- `m.Raw(text)` appends raw APM text. **Rust backend: always `UnsupportedFeature`.**
+
+---
+
+## 7. Connections
+
+`Connection(var1, var2=None, pos1=None, pos2=None, node1='end', node2='end')` appends strings:
+
+| Call | Strings appended |
+|---|---|
+| `Connection(a, b)` | `a=b` (alias / merge: `b` becomes an alias of `a`) |
+| `Connection(a)` | `a=fixed` |
+| `Connection(a, 3.0)` | `a=3.0`, `a=fixed`, and records `(0, 3.0)` in `a._override_csv` |
+| `fix(a, val, pos)` | `Connection(a, val, pos1=pos)` |
+| `fix_initial(a, v)` | `p(1).n(1).a=v` (+ `=fixed` if numeric) |
+| `fix_final(a, v)` | `p(end).n(end).a=v`, `p(end).n(end).a=fixed` |
+| `free(a, pos)` | `a=calculated` or `p(pos).n(end).a=calculated` |
+| `free_initial(a)` / `fixed_initial=False` | `p(1).n(1).a=calculated` |
+| object wiring | `a = obj.attr` or `a = obj.attr[i]` (**spaces around `=`**) |
+
+Spacing is inconsistent (`=` vs ` = `). Position syntax is `p(<int|end>).n(<int|end>).<name>`.
+
+**Contracts**
+
+- Default dynamic semantics: differential states have a **fixed initial condition** at
+  `p(1).n(1)` unless freed. This default lives in APMonitor, not in Python (Assumption A-4).
+- Value connections pin values in the CSV via `_override_csv` so the CSV does not override them.
+- `Connection` validates little (TODOs in source). The adapter must validate: referenced names
+  exist, positions are within the horizon, FV-to-point rules.
+- Object wiring connections are not general equalities; they bind object ports (§8).
+
+---
+
+## 8. Built-in objects
+
+### 8.1 Representation
+
+Each object is the string `"<objname> = <objtype>"` (optionally with an argument, e.g.
+`sum_1 = sum(3)`) in `_objects`, plus port bindings in `_connections`, plus — for data-driven
+objects — **data files written to `_path` at definition time** and listed in `_extra_files`.
+
+| Builder | Object string | Data files in `_path` | Notes |
+|---|---|---|---|
+| `abs2(x)` | `abs2_k = abs` | — | MPCC-based smooth abs |
+| `abs3(x)` | (none: equations + `int` var) | — | binary var; **sets `options.SOLVER = 1`** |
+| `arx(p, y, u)` | `sysak = arx` | `sysak.txt`, `.alpha.txt`, `.beta.txt`, `.gamma.txt` | time series; ports `u`, `y` (or `u[i]`, `y[i]`) |
+| `axb(A, b, …)` | `axbk = axb` | `axbk.txt`, `.a.txt`, `.b.txt` | ports `x[i]`; prints debug output to stdout |
+| `bspline(...)` | `bsplinek = bspline` | `bsplinek_info.csv`, `_x.csv`, `_y.csv`, `_z.csv` | 2-D spline; ports `x`, `y`, `z` |
+| `cspline(x, y, xd, yd)` | `csplinek = cspline` | `csplinek.csv` | 1-D spline; ports `x_data`, `y_data` |
+| `delay(u, y, steps)` | via `arx` | arx files | |
+| `if2` | equations using `sign2` object | — | MPCC |
+| `if3` | equations + `int` var | — | binary; sets `SOLVER = 1` |
+| `integral(x)` | equation only | — | `y.dt() == x` |
+| `max2/min2/sign2` | `max2_k = max`, `min2_k = min`, `sign2_k = sign` | — | MPCC; ports `x[1]`, `x[2]`, `y` (sign: `x`, `y`) |
+| `max3/min3/sign3` | equations + `int` var | — | binary |
+| `periodic(v)` | `periodic_obj_k = periodic` | — | `v[end] = v[0]` |
+| `pwl(x, y, xd, yd)` | `pwlk = pwl` | `pwlk.txt` | piecewise linear |
+| `qobj(b, A, …)` | `qobjk = qobj` | `qobjk.txt`, `.a.txt`, `.b.txt` | quadratic objective; ports `x[i]` |
+| `sos1(values)` | equations + `int` vars | — | discrete |
+| `state_space(A,B,C,…)` | `statespacek = lti` | `statespacek.txt`, `.a.txt`, `.b.txt`, `.c.txt` (+ `.d`, `.e`) | creates SV (`x[i]`), MV (`u[i]`), CV (`y[i]`) |
+| `sum(list)` | `sum_k = sum(n)` | — | NumPy ≤1000 elements is inlined as `+` text instead |
+| `vsum(x)` | `vsum_obj_k = vsum` | — | sum over horizon |
+| `sysid(...)` | builds and **solves** a GEKKO model internally | — | out of scope |
+
+Object strings and file names above were confirmed by the probe (`k` = `len(_objects)+1`). File
+*formats* have not yet been specified; that is part of OQ-1.
+
+### 8.2 Contracts and decisions
+
+- An object's semantics are defined by APMonitor, not by the Python source. The Python side only
+  records the type and ports. **Each supported object needs its own written mathematical spec**
+  taken from public GEKKO/APMonitor documentation, plus tests.
+- Data for `pwl`, `cspline`, `arx`, `axb`, `qobj`, `state_space`, `bspline` exists **only** in files
+  in `_path`. The Rust adapter therefore either (a) reads those data files (not APMonitor model
+  files, but GEKKO-written data) or (b) wraps the builders to capture arrays in memory. Open
+  question OQ-1, tracked in ADR-0009. Until resolved, these objects are `unsupported`.
+- Objects that introduce integer variables or switch `SOLVER` to APOPT (`abs3`, `if3`, `max3`,
+  `min3`, `sign3`, `sos1`) are out of initial scope and must be rejected, never relaxed.
+- MPCC objects (`abs2`, `max2`, `min2`, `sign2`, `if2`) are continuous but need complementarity
+  handling in the NLP; they are deferred until Phase 4 robustness work.
+- `sum` and `vsum` are first-release candidates (pure linear, no data files).
+
+---
+
+## 9. Results and status write-back (normal path)
+
+`solve()` normal path: `_build_model` → `_write_csv` → `_generate_dbs_file` →
+`_write_solver_options` → `_write_info` → run `apm` (local `subprocess.Popen`) or HTTP to server
+→ `_sanitize_results_json` → `load_results()` → `load_JSON()`.
+
+- `load_results()` reads `results.json` (`{name: [values...]}`) and assigns `vp.VALUE = list`,
+  then `vp.value.change = False`, for every parameter, intermediate (`i.value.value = …`) and
+  variable. Missing names print a message, they do not raise.
+- `load_JSON()` reads `options.json`: copies every global **output and inout** option from
+  `data['APM']` into `m.options.__dict__` (bypassing write-protection), and per FV/MV/SV/CV the
+  type's output/inout options (`PRED` may be an array of up to 11 values `PRED[0..10]`;
+  `DPRED[1..10]`).
+- Global outputs: `APPINFO`, `APPINFOCHG`, `APPSTATUS`, `CTRLMODE`, `ITERATIONS`, `OBJFCNVAL`,
+  `SOLVESTATUS`, `SOLVETIME`. Global inouts: `BAD_CYCLES`, `COLDSTART`, `CTRL_HOR`, `CTRL_TIME`,
+  `CYCLECOUNT`, `PRED_HOR`, `PRED_TIME`.
+- Defaults before any solve: `APPSTATUS=1`, `SOLVESTATUS=1`, `OBJFCNVAL=0.0`, `ITERATIONS=1`,
+  `SOLVETIME=1.0`, `CYCLECOUNT=0`. **These defaults read as success.** A Rust failure must
+  explicitly set failing values (and raise), never leave the defaults in place (spec Rule 1, §4.4).
+- Failure on the normal path: if APM output contains `@error` and `debug>=1`, `solve()` raises
+  `Exception(apm_error)`. The meaning of `SOLVESTATUS=0/1` and `APPSTATUS` values is APMonitor's;
+  the documented convention is `1 = success`, `0 = failure` (Assumption A-5, to verify).
+- `CYCLECOUNT` increments per solve in APMonitor and gates whether `.info` is rewritten.
+
+**Contract for the Rust result adapter** (mirrors `load_results` + `load_JSON` + `GKConverter.store`):
+
+1. Write `VALUE` as a Python list (length 1 for steady state, `len(time)` for dynamic), set
+   `change = False`.
+2. Write intermediates' `value.value` and reset `change`.
+3. Write global outputs through `m.options.__dict__` or `(True, value)` tuples.
+4. Write per-entity outputs (`PRED`, `NEWVAL`, `LSTVAL`, `NXTVAL`, `MODEL`, …) only where the
+   Rust backend actually computes them; otherwise leave `None` and mark "not computed" in the
+   manifest. Never fabricate.
+5. Increment `CYCLECOUNT` on success.
+6. Attach a Rust-specific diagnostics object (e.g. `m._rust_result`) — new attribute, no clash.
+
+---
+
+## 10. Repeated solves and state
+
+The normal path relies on APMonitor's on-disk state in `_path` (`.t0` warm-start files,
+`.dxdt`, previous results) together with `TIME_SHIFT` and the `change` flags, so that only
+user-changed values are re-sent. `clear_data()` deletes the CSV and `.t0`/`.dxdt` files.
+
+**Contract:** the Rust backend must hold equivalent per-model session state in memory (compiled
+model, last solution, multipliers, shifted horizon), keyed to the `GEKKO` instance (it is not
+hashable, see §12 — key by `id()` with a weak reference or by attaching an attribute). Values
+whose `change` flag is `False` come from the session state; changed values override it. Exact
+`TIME_SHIFT` semantics must be specified from documentation and verified against the reference.
+
+---
+
+## 11. Solver-extension dispatch (the integration point)
+
+### 11.1 Option validation
+
+`SOLVER_EXTENSION` is a plain input option (default `0`). `GKGlobalOptions.__setattr__` checks
+**only the option name, never its value.** Assigning `"RUST"` is accepted silently.
+
+### 11.2 Dispatch in `GEKKO.solve()`
+
+```python
+# gekko.py, solve(), after integer warning and solver_options dict→list conversion
+solver_extension_option = self.options.SOLVER_EXTENSION
+if solver_extension_option and not (isinstance(solver_extension_option, str)
+                                    and solver_extension_option.upper() == "GEKKO"):
+    self.solver_extension(disp=disp)
+    return
+```
+
+Then in `gk_solver_extension.solver_extension()`:
+
+```python
+if isinstance(solver, int):
+    raise ValueError("Solver extension requires a string for m.options.SOLVER ...")
+...
+if solver_library in [1, "AMPL", "AMPLPY"]:   self.solver_extension_amplpy(disp)
+elif solver_library in [2, "PYOMO"]:          self.solver_extension_pyomo(disp)
+else: raise ValueError("Solver extension library not recognized. ...")
+```
+
+### 11.3 Observed behavior with `SOLVER_EXTENSION = "RUST"` (probe, unpatched 1.3.3)
+
+| Setup | Result |
+|---|---|
+| `SOLVER` left at default `3` | `ValueError: Solver extension requires a string for m.options.SOLVER` |
+| `SOLVER = "rust"` | `ValueError: Solver extension library not recognized.` |
+| `SOLVER_EXTENSION = 0`, `SOLVER = 3` | normal path: writes `.apm`, `.csv`, `.info`, `measurements.dbs`, then `subprocess.Popen([.../bin/apm, model])` — caught by the probe's guard |
+
+So **unpatched GEKKO never silently falls back to APMonitor** when an unknown extension is set,
+which is good. But registering the string alone is insufficient, exactly as the spec warned.
+
+### 11.4 Required patch (minimal)
+
+1. In `solver_extension()`, dispatch `"RUST"` **before** the "SOLVER must be a string" check,
+   because the Rust backend does not use `SOLVER` to pick an external solver. A numeric
+   `SOLVER` must be either ignored-with-documentation or validated by the Rust backend.
+2. Add `solver_extension_rust(self, disp)` that imports `gekko_rust` lazily and raises
+   `ImportError` with an install hint if absent (mirrors the Pyomo/AMPL pattern). No fallback.
+3. Fix the existing error message (it says `0 or 'AMPL'`, but `0` means GEKKO).
+4. Leave `solve()`'s guard unchanged; it already routes any truthy non-`"GEKKO"` value.
+5. Do not use `solve_with_converter`: it calls `c.store()` which writes `VALUE = [scalar]` and
+   would be wrong for dynamic models; the Rust adapter owns result write-back.
+
+The patch can also be applied without forking via monkey-patching `GEKKO.solver_extension` from
+`gekko_rust` (useful for tests), but the supported route is a small upstreamable patch
+(ADR-0005).
+
+### 11.5 Side effects that happen before dispatch (must be accounted for)
+
+- `GEKKO.__init__` **always** creates a temp directory (`tempfile.mkdtemp`). Harmless, no APM.
+- `GEKKO(remote=True)` sends `clear all` to the APMonitor server **in the constructor**, before
+  any solve. The Rust path must require `remote=False`, or reject `remote=True` models with a
+  clear error. It cannot un-send the constructor request — users must construct with
+  `remote=False`. (The built-in converters only print a warning and flip `_remote`.)
+- Integer variables trigger a printed warning about relaxation **before** dispatch. The Rust
+  backend must then reject the integer model (no relaxation).
+- `solver_options` dict is converted to a list of `"key value"` strings before dispatch.
+- Object builders (`pwl`, `cspline`, `arx`, …) and `.meas()` write files into `_path` at model
+  definition time, independent of the solver.
+- Importing `gekko` imports `gk_mcp` (stdlib `subprocess` is imported, not called).
+
+### 11.6 Proof obligations for "no APMonitor" (spec §4.2, Phase 1 item 10)
+
+A test fixture must, for every Rust-path test:
+
+1. Replace `subprocess.Popen`, `subprocess.run`, `os.system`, `os.startfile` with functions
+   that raise, and patch `gekko.apm.cmd`, `gekko.apm.get_file` and `urllib.request.urlopen`
+   to raise.
+2. Snapshot `m._path` before and after: assert no `*.apm`, `*.csv`, `*.info`,
+   `measurements.dbs`, `*.opt`, `results.json`, `options.json` was created by the Rust path.
+3. Assert `_build_model`, `_write_csv`, `_generate_dbs_file`, `_write_solver_options`,
+   `_write_info`, `load_results`, `load_JSON` were never called (spy wrappers).
+4. Run with a socket guard (`socket.socket.connect` raising).
+
+---
+
+## 12. Pinned contract tests to write in Phase 0/1
+
+Each row becomes a test in `tests/compatibility/test_gekko_1_3_3_contracts.py`, failing loudly
+if a future GEKKO release changes the behavior.
+
+| ID | Contract |
+|---|---|
+| C-01 | Operator text table of §2 (each operator, forward and reflected) |
+| C-02 | Function text table of §2.1, including expanded `acosh/asinh/atanh` |
+| C-03 | Default naming of §3, including the process-global intermediate counter |
+| C-04 | `name=` sanitizing and lower-casing |
+| C-05 | `$name` derivative token |
+| C-06 | Objective prefixes `minimize `/`maximize ` |
+| C-07 | Connection string forms of §7, including spacing variants |
+| C-08 | Object string forms for `sum`, `vsum`, `periodic`, `abs2`, `pwl`, `cspline` |
+| C-09 | Option lists of §4.3 equal `properties.py` |
+| C-10 | Global option defaults (§9) |
+| C-11 | `SOLVER_EXTENSION` dispatch behavior of §11.3 on unpatched GEKKO |
+| C-12 | `GK_Value.change` transitions on scalar set, array set, element set |
+| C-13 | GEKKO entities are unhashable (adapter must not use them as dict keys) |
+| C-14 | Output-option write protection and the `(True, value)` override |
+
+---
+
+## 13. Assumptions and open questions
+
+| ID | Item | How it will be resolved |
+|---|---|---|
+| A-1 | Strict `<`/`>` are treated as `<=`/`>=` | Document; differential test vs reference |
+| A-2 | APMonitor numeric defaults for `None` options | Public docs → manifest; tests per option |
+| A-3 | Dynamic objectives are summed over horizon points | Differential test on IMODE 6 example |
+| A-4 | Differential states have fixed initial conditions by default | Differential test IMODE 4 |
+| A-5 | `APPSTATUS`/`SOLVESTATUS` = 1 success, 0 failure | Docs + reference runs on infeasible models |
+| A-6 | `^` with reflected powers (`2^x^y`) parses with standard right associativity | Parser test against reference evaluation |
+| A-7 | `NODES` counts collocation points per element including the start point | Docs + reference IMODE 4 comparison |
+| A-8 | `sigmd(x)` (from `m.sigmoid`) is the logistic function 1/(1+e^-x) | Evaluation test `test_13_sigmoid_equations_array`; differential test vs reference when fixtures exist |
+| A-9 | Derivative of `abs` at 0 is the subgradient 0 (and `abs''` = 0); GEKKO/APMonitor behavior at the kink is undocumented | `derivative_domain_errors_are_reported_not_clamped`; differential test vs reference when fixtures exist |
+| A-10 | IMODE 1 (steady-state simulation) is solved as the NLP "find x with c(x) in its bounds", i.e. by the same interior-point method as IMODE 3 with no objective; for a square system without bounds this is a damped Newton method | `test_imode1_square_system_is_newton`, `square_system_with_singular_jacobian_at_start`; differential test vs reference (P2-R) |
+| A-11 | `FV.STATUS=1` makes the FV a single decision value in IMODE 3 and has no effect in IMODE 1 (simulation has no degrees of freedom) | `test_fv_status_1_is_a_decision_in_imode3`, `test_fv_status_0_and_imode1_status_stay_fixed`; differential test vs reference (P2-R) |
+| A-12 | `RTOL`/`OTOL` map to one tolerance `tol = min(RTOL, OTOL)` on the scaled KKT error of docs/numerical/interior-point.md §6; `MAX_ITER`, `MAX_TIME` are the iteration and wall-clock limits; `SOLVER` is ignored on the Rust path. APMonitor's exact use of RTOL/OTOL is undocumented | `test_options_map_to_solver_settings`; compare iteration counts and accuracy vs reference (P2-R) |
+| A-13 | Rust agrees with an APMonitor reference when the objective is within 1e-5·(1+\|f_ref\|) and every decision variable within 1e-4·(1+\|x_ref\|); references converge at RTOL = OTOL = 1e-6, and APOPT and IPOPT differ from each other by up to ~1e-5 on HS021. Where the optimum is not unique, both points must also pass the independent KKT check | `tests/python/test_reference_agreement.py`; `tools/reference/compare_rust.py` |
+| OQ-1 | How to obtain object data (`pwl`, `cspline`, …) without reading `_path` files | ADR-0009 |
+| OQ-2 | Whether to accept `remote=True` models (constructor already contacted server) | Resolved (Phase 3): rejected before solving with `model.remote_true` and the hint `GEKKO(remote=False)`; `test_unsupported_features_raise_before_solving` |
+| OQ-3 | How `MEAS` / `FSTATUS` / `TIME_SHIFT` interact on cycling for MHE | Phase 7 spec work |
+| OQ-4 | Data-file formats for `axb`, `qobj`, `state_space`, `arx`, `bspline` (names are confirmed) | Specify when each object is scheduled |

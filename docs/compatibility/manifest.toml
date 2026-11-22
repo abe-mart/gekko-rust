@@ -1,0 +1,1673 @@
+# GEKKO-RS compatibility manifest (machine-readable, spec §2.4)
+#
+# status ∈ { "supported", "supported-limited", "experimental", "unsupported", "not-applicable" }
+#   supported          = implemented AND its acceptance tests pass (spec Rule 3)
+#   supported-limited  = as above, with `limitations` filled in
+#   experimental       = implemented, tests incomplete; must be opt-in
+#   unsupported        = rejected before solving with UnsupportedFeatureError
+#   not-applicable     = meaningless for this backend (e.g. web UI options)
+#
+# Phase 1-3 entries are "supported-limited": compiled, evaluated, differentiated and (steady state,
+# IMODE 1/3) solved in Rust by the interim dense interior-point method (ADR-0007). Everything else is "unsupported" or "not-applicable" until code and tests land. `target_phase` is the plan, not a claim. `deferred = true` marks out of scope for 1.0.
+# A loader test (roadmap task P0-9) validates this file and checks that every supported*/experimental
+# entry lists at least one existing test.
+#
+# Optional per-entry fields to add as work lands: limitations = "...", default_source = "..."
+# (where the APMonitor default for a None option was taken from), spec = "§…".
+
+schema = 1
+gekko_version = "1.3.3"
+updated = "2026-11-22"
+
+
+# ======================================================================
+# Entities (spec §13.1)
+# ======================================================================
+
+[[feature]]
+id = "entity.const"
+category = "entity"
+gekko_api = "m.Const"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_02_linear_system_with_const",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "entity.param"
+category = "entity"
+gekko_api = "m.Param"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_09_param_and_fv",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "entity.var"
+category = "entity"
+gekko_api = "m.Var"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_01_acceptance",
+  "tests/python/test_acceptance.py::test_acceptance_model_residual_zero",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "entity.fv"
+category = "entity"
+gekko_api = "m.FV"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_09_param_and_fv",
+]
+limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); STATUS=0 (fixed value) only, other STATUS rejected (fv.status)"
+notes = "Phase 1: STATUS=0 only (fixed value); decision FV in Phase 3/7"
+
+[[feature]]
+id = "entity.mv"
+category = "entity"
+gekko_api = "m.MV"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "entity.sv"
+category = "entity"
+gekko_api = "m.SV"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "entity.cv"
+category = "entity"
+gekko_api = "m.CV"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "entity.intermediate"
+category = "entity"
+gekko_api = "m.Intermediate"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_06_intermediates_chained",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+notes = "Lowered to shared sub-expressions (ADR-0003)"
+
+[[feature]]
+id = "entity.integer"
+category = "entity"
+gekko_api = "integer=True / int_ prefix"
+status = "unsupported"
+deferred = true
+tests = []
+notes = "Rejected, never relaxed (spec §13.4)"
+
+[[feature]]
+id = "entity.bounds"
+category = "entity"
+gekko_api = "lb/ub, LOWER/UPPER"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+  "crates/gekko-rs-solvers/tests/known_optima.rs::hs071_mixed_constraints_and_bounds",
+]
+limitations = "Scalar bounds; array or symbolic bounds rejected as invalid"
+notes = "Enforced strictly by the interior-point method (iterates stay inside)"
+
+[[feature]]
+id = "entity.array"
+category = "entity"
+gekko_api = "m.Array"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_13_sigmoid_equations_array",
+]
+limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); steady-state scalars only"
+notes = "Produces ordinary entities; nothing special needed"
+
+# ======================================================================
+# Equations and objectives
+# ======================================================================
+
+[[feature]]
+id = "eq.equation"
+category = "equation"
+gekko_api = "m.Equation"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_01_acceptance",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "eq.equations"
+category = "equation"
+gekko_api = "m.Equations"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_13_sigmoid_equations_array",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "eq.strict_inequality"
+category = "equation"
+gekko_api = "< and >"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_07_inequalities",
+]
+limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); strict treated as non-strict (assumption A-1)"
+notes = "Treated as <=, >= (Assumption A-1)"
+
+[[feature]]
+id = "obj.minimize"
+category = "equation"
+gekko_api = "m.Minimize / m.Obj"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_08_objectives",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "obj.maximize"
+category = "equation"
+gekko_api = "m.Maximize"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_08_objectives",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "obj.multiple"
+category = "equation"
+gekko_api = "several objectives"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_08_objectives",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+notes = "Summed; maximize negated"
+
+[[feature]]
+id = "model.raw"
+category = "equation"
+gekko_api = "m.Raw"
+status = "unsupported"
+deferred = true
+tests = []
+notes = "Raw APM text is never supported"
+
+[[feature]]
+id = "model.compounds"
+category = "equation"
+gekko_api = "chemical compounds"
+status = "unsupported"
+deferred = true
+tests = []
+
+# ======================================================================
+# Operators and functions (contracts §2)
+# ======================================================================
+
+[[feature]]
+id = "op.add"
+category = "operator"
+gekko_api = "+"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "op.sub"
+category = "operator"
+gekko_api = "-"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "op.mul"
+category = "operator"
+gekko_api = "*"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "op.div"
+category = "operator"
+gekko_api = "/"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "op.pow"
+category = "operator"
+gekko_api = "^"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "op.neg"
+category = "operator"
+gekko_api = "unary -"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "op.pos"
+category = "operator"
+gekko_api = "unary +"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_04_unary_sign_torture",
+  "tests/python/test_phase1_models.py::test_05_reflected_operators",
+  "tests/python/test_property_expressions.py::test_random_expression_matches_float",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.abs"
+category = "function"
+gekko_api = "abs()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+notes = "Nonsmooth at 0: evaluation in Phase 1; NLP use needs care"
+
+[[feature]]
+id = "fn.exp"
+category = "function"
+gekko_api = "exp()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.log"
+category = "function"
+gekko_api = "log()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.log10"
+category = "function"
+gekko_api = "log10()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.sqrt"
+category = "function"
+gekko_api = "sqrt()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.sin"
+category = "function"
+gekko_api = "sin()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.cos"
+category = "function"
+gekko_api = "cos()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.tan"
+category = "function"
+gekko_api = "tan()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.asin"
+category = "function"
+gekko_api = "asin()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.acos"
+category = "function"
+gekko_api = "acos()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.atan"
+category = "function"
+gekko_api = "atan()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.sinh"
+category = "function"
+gekko_api = "sinh()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.cosh"
+category = "function"
+gekko_api = "cosh()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.tanh"
+category = "function"
+gekko_api = "tanh()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.erf"
+category = "function"
+gekko_api = "erf()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.erfc"
+category = "function"
+gekko_api = "erfc()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+
+[[feature]]
+id = "fn.sigmd"
+category = "function"
+gekko_api = "sigmd()"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_13_sigmoid_equations_array",
+]
+limitations = "Steady state only (IMODE 1/3), interim dense interior-point solver (ADR-0007); logistic function (assumption A-8)"
+
+[[feature]]
+id = "fn.acosh_asinh_atanh"
+category = "function"
+gekko_api = "m.acosh / m.asinh / m.atanh"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_phase1_models.py::test_03_smooth_function",
+  "tests/python/test_phase1_models.py::test_11_domain_errors",
+]
+limitations = "Steady state only (IMODE 1/3); solved by the interim dense interior-point method (ADR-0007)"
+notes = "GEKKO expands these to log/sqrt text; no special handling"
+
+[[feature]]
+id = "expr.derivative"
+category = "dynamics"
+gekko_api = "x.dt() -> $x"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+# ======================================================================
+# Connections (contracts §7)
+# ======================================================================
+
+[[feature]]
+id = "conn.alias"
+category = "connection"
+gekko_api = "Connection(a, b)"
+status = "unsupported"
+target_phase = 3
+tests = []
+notes = "Semantic merge, not just an equality (spec §13.2)"
+
+[[feature]]
+id = "conn.fixed_value"
+category = "connection"
+gekko_api = "Connection(a, value) / fix"
+status = "unsupported"
+target_phase = 3
+tests = []
+
+[[feature]]
+id = "conn.position"
+category = "connection"
+gekko_api = "p(i).n(j).x connections"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "conn.fix_initial"
+category = "connection"
+gekko_api = "fix_initial / free_initial / fixed_initial=False"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "conn.fix_final"
+category = "connection"
+gekko_api = "fix_final / free_final"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "conn.free"
+category = "connection"
+gekko_api = "free"
+status = "unsupported"
+target_phase = 3
+tests = []
+
+# ======================================================================
+# Objects (contracts §8)
+# ======================================================================
+
+[[feature]]
+id = "obj.sum"
+category = "object"
+gekko_api = "m.sum (object path)"
+status = "unsupported"
+target_phase = 3
+tests = []
+notes = "Linear; no data files"
+
+[[feature]]
+id = "obj.vsum"
+category = "object"
+gekko_api = "m.vsum"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "obj.integral"
+category = "object"
+gekko_api = "m.integral"
+status = "unsupported"
+target_phase = 5
+tests = []
+notes = "Sugar for y.dt()==x"
+
+[[feature]]
+id = "obj.periodic"
+category = "object"
+gekko_api = "m.periodic"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "obj.abs2"
+category = "object"
+gekko_api = "m.abs2"
+status = "unsupported"
+target_phase = 4
+tests = []
+notes = "MPCC"
+
+[[feature]]
+id = "obj.max2_min2"
+category = "object"
+gekko_api = "m.max2 / m.min2"
+status = "unsupported"
+target_phase = 4
+tests = []
+notes = "MPCC"
+
+[[feature]]
+id = "obj.sign2_if2"
+category = "object"
+gekko_api = "m.sign2 / m.if2"
+status = "unsupported"
+target_phase = 4
+tests = []
+notes = "MPCC"
+
+[[feature]]
+id = "obj.pwl"
+category = "object"
+gekko_api = "m.pwl"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.cspline"
+category = "object"
+gekko_api = "m.cspline"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.bspline"
+category = "object"
+gekko_api = "m.bspline"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.axb"
+category = "object"
+gekko_api = "m.axb"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.qobj"
+category = "object"
+gekko_api = "m.qobj"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.state_space"
+category = "object"
+gekko_api = "m.state_space"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.arx"
+category = "object"
+gekko_api = "m.arx / m.delay"
+status = "unsupported"
+target_phase = 9
+tests = []
+notes = "Data in files (ADR-0009)"
+
+[[feature]]
+id = "obj.unknown"
+category = "object"
+gekko_api = "any other GEKKO object type (e.g. chemical library thermo_*, Feed, Mixer)"
+status = "unsupported"
+deferred = true
+tests = []
+notes = "Rejected by name; seen in the upstream corpus run (docs/compatibility/corpus-execution.md)"
+
+[[feature]]
+id = "obj.abs3_max3_min3_sign3_if3"
+category = "object"
+gekko_api = "m.abs3 / m.max3 / m.min3 / m.sign3 / m.if3"
+status = "unsupported"
+deferred = true
+tests = []
+notes = "Binary variables; out of scope"
+
+[[feature]]
+id = "obj.sos1"
+category = "object"
+gekko_api = "m.sos1"
+status = "unsupported"
+deferred = true
+tests = []
+notes = "Discrete; out of scope"
+
+[[feature]]
+id = "obj.sysid"
+category = "object"
+gekko_api = "m.sysid"
+status = "unsupported"
+deferred = true
+tests = []
+notes = "Builds and solves its own model"
+
+[[feature]]
+id = "obj.ml"
+category = "object"
+gekko_api = "gekko.ML"
+status = "unsupported"
+deferred = true
+tests = []
+
+# ======================================================================
+# Operating modes (spec §10)
+# ======================================================================
+
+[[feature]]
+id = "imode.1"
+category = "mode"
+gekko_api = "IMODE=1"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_imode1_square_system_is_newton",
+  "crates/gekko-rs-solvers/tests/known_optima.rs::square_system_is_newton",
+  "crates/gekko-rs-solvers/tests/known_optima.rs::square_system_with_singular_jacobian_at_start",
+]
+limitations = "Steady state only (IMODE 1/3); interim dense interior-point solver (ADR-0007), KKT size n + m <= 2000; solved by the same interior-point method, which is a damped Newton method on a square system without bounds (assumption A-10)"
+
+[[feature]]
+id = "imode.3"
+category = "mode"
+gekko_api = "IMODE=3"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+  "crates/gekko-rs-solvers/tests/known_optima.rs::hs071_mixed_constraints_and_bounds",
+]
+limitations = "Steady state only (IMODE 1/3); interim dense interior-point solver (ADR-0007), KKT size n + m <= 2000; local optimum only; no restoration phase (Phase 4), so bad starting points can end in line_search_failed"
+notes = "Drop-in rate in docs/compatibility/drop-in.md"
+
+[[feature]]
+id = "imode.2"
+category = "mode"
+gekko_api = "IMODE=2"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "imode.4"
+category = "mode"
+gekko_api = "IMODE=4"
+status = "unsupported"
+target_phase = 5
+tests = []
+
+[[feature]]
+id = "imode.6"
+category = "mode"
+gekko_api = "IMODE=6"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "imode.5"
+category = "mode"
+gekko_api = "IMODE=5"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "imode.7"
+category = "mode"
+gekko_api = "IMODE=7"
+status = "unsupported"
+target_phase = 8
+tests = []
+
+[[feature]]
+id = "imode.8"
+category = "mode"
+gekko_api = "IMODE=8"
+status = "unsupported"
+target_phase = 8
+tests = []
+
+[[feature]]
+id = "imode.9"
+category = "mode"
+gekko_api = "IMODE=9"
+status = "unsupported"
+target_phase = 8
+tests = []
+
+# ======================================================================
+# Global options (contracts §9, spec §11.2). Defaults when None live in APMonitor: record default_source per option.
+# ======================================================================
+
+[[feature]]
+id = "opt.imode"
+category = "global-option"
+gekko_api = "m.options.IMODE"
+status = "supported-limited"
+target_phase = 1
+tests = [
+  "tests/python/test_solve.py::test_imode1_square_system_is_newton",
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+]
+limitations = "Values 1 and 3 only; others rejected before solving (imode.N)"
+
+[[feature]]
+id = "opt.nodes"
+category = "global-option"
+gekko_api = "m.options.NODES"
+status = "unsupported"
+target_phase = 5
+tests = []
+notes = "Meaning to verify (A-7)"
+
+[[feature]]
+id = "opt.time_shift"
+category = "global-option"
+gekko_api = "m.options.TIME_SHIFT"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.ctrl_hor"
+category = "global-option"
+gekko_api = "m.options.CTRL_HOR"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.ctrl_time"
+category = "global-option"
+gekko_api = "m.options.CTRL_TIME"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.pred_hor"
+category = "global-option"
+gekko_api = "m.options.PRED_HOR"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.pred_time"
+category = "global-option"
+gekko_api = "m.options.PRED_TIME"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.cv_type"
+category = "global-option"
+gekko_api = "m.options.CV_TYPE"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.ev_type"
+category = "global-option"
+gekko_api = "m.options.EV_TYPE"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "opt.max_iter"
+category = "global-option"
+gekko_api = "m.options.MAX_ITER"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_options_map_to_solver_settings",
+  "tests/python/test_solve.py::test_max_iter_is_a_failure",
+]
+notes = "Iteration limit of the Rust interior-point method; reaching it is a failure"
+
+[[feature]]
+id = "opt.max_time"
+category = "global-option"
+gekko_api = "m.options.MAX_TIME"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_options_map_to_solver_settings",
+]
+limitations = "Wall-clock seconds, checked once per iteration"
+
+[[feature]]
+id = "opt.rtol"
+category = "global-option"
+gekko_api = "m.options.RTOL"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_options_map_to_solver_settings",
+]
+limitations = "tol = min(RTOL, OTOL) on the scaled KKT error (assumption A-12); not APMonitor's exact definition"
+
+[[feature]]
+id = "opt.otol"
+category = "global-option"
+gekko_api = "m.options.OTOL"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_options_map_to_solver_settings",
+]
+limitations = "tol = min(RTOL, OTOL) on the scaled KKT error (assumption A-12); not APMonitor's exact definition"
+
+[[feature]]
+id = "opt.coldstart"
+category = "global-option"
+gekko_api = "m.options.COLDSTART"
+status = "unsupported"
+target_phase = 4
+tests = []
+
+[[feature]]
+id = "opt.scaling"
+category = "global-option"
+gekko_api = "m.options.SCALING"
+status = "unsupported"
+target_phase = 3
+tests = []
+
+[[feature]]
+id = "opt.solver"
+category = "global-option"
+gekko_api = "m.options.SOLVER"
+status = "not-applicable"
+target_phase = 3
+tests = []
+notes = "Ignored on the Rust path: one built-in NLP solver (ADR-0005); a numeric SOLVER does not raise there"
+
+[[feature]]
+id = "opt.solver_extension"
+category = "global-option"
+gekko_api = "m.options.SOLVER_EXTENSION"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+  "tests/python/test_solve.py::test_default_path_unchanged_with_extension_installed",
+  "tests/python/test_solve.py::test_patch_routes_rust_and_keeps_debug",
+  "tests/python/test_solve.py::test_patch_missing_gekko_rust_is_importerror_not_fallback",
+]
+notes = "'RUST' (case-insensitive) via patches/gekko-1.3.3-rust-extension.patch or gekko_rust.install_extension(); no fallback to APMonitor (ADR-0005)"
+
+[[feature]]
+id = "opt.diaglevel"
+category = "global-option"
+gekko_api = "m.options.DIAGLEVEL"
+status = "unsupported"
+target_phase = 3
+tests = []
+
+[[feature]]
+id = "opt.mv_step_hor"
+category = "global-option"
+gekko_api = "m.options.MV_STEP_HOR"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.mv_type"
+category = "global-option"
+gekko_api = "m.options.MV_TYPE"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.cv_wgt_slope"
+category = "global-option"
+gekko_api = "m.options.CV_WGT_SLOPE"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.cv_wgt_start"
+category = "global-option"
+gekko_api = "m.options.CV_WGT_START"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.ev_wgt_slope"
+category = "global-option"
+gekko_api = "m.options.EV_WGT_SLOPE"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "opt.mv_dcost_slope"
+category = "global-option"
+gekko_api = "m.options.MV_DCOST_SLOPE"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "opt.sensitivity"
+category = "global-option"
+gekko_api = "m.options.SENSITIVITY"
+status = "unsupported"
+deferred = true
+tests = []
+
+[[feature]]
+id = "opt.reduce"
+category = "global-option"
+gekko_api = "m.options.REDUCE"
+status = "unsupported"
+deferred = true
+tests = []
+
+[[feature]]
+id = "opt.sequential"
+category = "global-option"
+gekko_api = "m.options.SEQUENTIAL"
+status = "unsupported"
+target_phase = 8
+tests = []
+
+[[feature]]
+id = "opt.web"
+category = "global-option"
+gekko_api = "m.options.WEB"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.web_menu"
+category = "global-option"
+gekko_api = "m.options.WEB_MENU"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.web_refresh"
+category = "global-option"
+gekko_api = "m.options.WEB_REFRESH"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.web_plot_freq"
+category = "global-option"
+gekko_api = "m.options.WEB_PLOT_FREQ"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.csv_read"
+category = "global-option"
+gekko_api = "m.options.CSV_READ"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.csv_write"
+category = "global-option"
+gekko_api = "m.options.CSV_WRITE"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.dbs_read"
+category = "global-option"
+gekko_api = "m.options.DBS_READ"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.dbs_write"
+category = "global-option"
+gekko_api = "m.options.DBS_WRITE"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.dbs_level"
+category = "global-option"
+gekko_api = "m.options.DBS_LEVEL"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.wsl_exe"
+category = "global-option"
+gekko_api = "m.options.WSL_EXE"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.specs"
+category = "global-option"
+gekko_api = "m.options.SPECS"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+[[feature]]
+id = "opt.stream_level"
+category = "global-option"
+gekko_api = "m.options.STREAM_LEVEL"
+status = "not-applicable"
+tests = []
+notes = "APMonitor file/UI/platform option"
+
+# ======================================================================
+# Result fields (contracts §9)
+# ======================================================================
+
+[[feature]]
+id = "result.value"
+category = "result"
+gekko_api = "entity.value"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+  "tests/python/test_solve.py::test_direct_solve_writes_intermediates_and_parameters",
+]
+limitations = "Length-1 lists (steady state); written only on success"
+notes = "VALUE list with change=False for parameters, variables and intermediates (contracts §9)"
+
+[[feature]]
+id = "result.appstatus"
+category = "result"
+gekko_api = "m.options.APPSTATUS"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+  "tests/python/test_solve.py::test_infeasible_raises_and_sets_failing_status",
+]
+notes = "1 on success, 0 on failure (assumption A-5)"
+
+[[feature]]
+id = "result.solvestatus"
+category = "result"
+gekko_api = "m.options.SOLVESTATUS"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+  "tests/python/test_solve.py::test_infeasible_raises_and_sets_failing_status",
+]
+notes = "1 on success, 0 on failure (assumption A-5)"
+
+[[feature]]
+id = "result.objfcnval"
+category = "result"
+gekko_api = "m.options.OBJFCNVAL"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+]
+notes = "Minimize terms minus maximize terms; written on success"
+
+[[feature]]
+id = "result.iterations"
+category = "result"
+gekko_api = "m.options.ITERATIONS"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+]
+
+[[feature]]
+id = "result.solvetime"
+category = "result"
+gekko_api = "m.options.SOLVETIME"
+status = "supported"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+]
+notes = "Seconds spent in the Rust solver (excludes extraction and compilation)"
+
+[[feature]]
+id = "result.cyclecount"
+category = "result"
+gekko_api = "m.options.CYCLECOUNT"
+status = "supported-limited"
+target_phase = 6
+tests = [
+  "tests/python/test_solve.py::test_repeated_solve_warm_starts_and_counts_cycles",
+  "tests/python/test_solve.py::test_hs071_through_m_solve",
+]
+limitations = "Incremented on success; no runtime-session semantics until Phase 6"
+
+# ======================================================================
+# MV options (spec §11.2)
+# ======================================================================
+
+[[feature]]
+id = "mv.status"
+category = "mv-option"
+gekko_api = "MV.STATUS"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.fstatus"
+category = "mv-option"
+gekko_api = "MV.FSTATUS"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.meas"
+category = "mv-option"
+gekko_api = "MV.MEAS"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.lower"
+category = "mv-option"
+gekko_api = "MV.LOWER"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.upper"
+category = "mv-option"
+gekko_api = "MV.UPPER"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.dmax"
+category = "mv-option"
+gekko_api = "MV.DMAX"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.dmaxhi"
+category = "mv-option"
+gekko_api = "MV.DMAXHI"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.dmaxlo"
+category = "mv-option"
+gekko_api = "MV.DMAXLO"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.dcost"
+category = "mv-option"
+gekko_api = "MV.DCOST"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.cost"
+category = "mv-option"
+gekko_api = "MV.COST"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.mv_step_hor"
+category = "mv-option"
+gekko_api = "MV.MV_STEP_HOR"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.newval"
+category = "mv-option"
+gekko_api = "MV.NEWVAL"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.nxtval"
+category = "mv-option"
+gekko_api = "MV.NXTVAL"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "mv.pred"
+category = "mv-option"
+gekko_api = "MV.PRED"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+# ======================================================================
+# CV options (spec §11.2)
+# ======================================================================
+
+[[feature]]
+id = "cv.status"
+category = "cv-option"
+gekko_api = "CV.STATUS"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.fstatus"
+category = "cv-option"
+gekko_api = "CV.FSTATUS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.meas"
+category = "cv-option"
+gekko_api = "CV.MEAS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.sp"
+category = "cv-option"
+gekko_api = "CV.SP"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.sphi"
+category = "cv-option"
+gekko_api = "CV.SPHI"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.splo"
+category = "cv-option"
+gekko_api = "CV.SPLO"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.tau"
+category = "cv-option"
+gekko_api = "CV.TAU"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.tr_init"
+category = "cv-option"
+gekko_api = "CV.TR_INIT"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.tr_open"
+category = "cv-option"
+gekko_api = "CV.TR_OPEN"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.meas_gap"
+category = "cv-option"
+gekko_api = "CV.MEAS_GAP"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.wsp"
+category = "cv-option"
+gekko_api = "CV.WSP"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.wsphi"
+category = "cv-option"
+gekko_api = "CV.WSPHI"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.wsplo"
+category = "cv-option"
+gekko_api = "CV.WSPLO"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.wmeas"
+category = "cv-option"
+gekko_api = "CV.WMEAS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.wmodel"
+category = "cv-option"
+gekko_api = "CV.WMODEL"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.fdelay"
+category = "cv-option"
+gekko_api = "CV.FDELAY"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.bias"
+category = "cv-option"
+gekko_api = "CV.BIAS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "cv.pred"
+category = "cv-option"
+gekko_api = "CV.PRED"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+[[feature]]
+id = "cv.model"
+category = "cv-option"
+gekko_api = "CV.MODEL"
+status = "unsupported"
+target_phase = 6
+tests = []
+
+# ======================================================================
+# FV options
+# ======================================================================
+
+[[feature]]
+id = "fv.status"
+category = "fv-option"
+gekko_api = "FV.STATUS"
+status = "supported-limited"
+target_phase = 3
+tests = [
+  "tests/python/test_solve.py::test_fv_status_1_is_a_decision_in_imode3",
+  "tests/python/test_solve.py::test_fv_status_0_and_imode1_status_stay_fixed",
+]
+limitations = "IMODE 3: STATUS=1 makes the FV a decision variable; IMODE 1: STATUS has no effect (assumption A-11); dynamic modes later"
+
+[[feature]]
+id = "fv.fstatus"
+category = "fv-option"
+gekko_api = "FV.FSTATUS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "fv.meas"
+category = "fv-option"
+gekko_api = "FV.MEAS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "fv.dmax"
+category = "fv-option"
+gekko_api = "FV.DMAX"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "fv.lower"
+category = "fv-option"
+gekko_api = "FV.LOWER"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "fv.upper"
+category = "fv-option"
+gekko_api = "FV.UPPER"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "fv.newval"
+category = "fv-option"
+gekko_api = "FV.NEWVAL"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+# ======================================================================
+# Model-level behaviors
+# ======================================================================
+
+[[feature]]
+id = "model.remote_true"
+category = "integration"
+gekko_api = "GEKKO(remote=True)"
+status = "unsupported"
+tests = []
+notes = "Rejected: the constructor already contacts the APMonitor server (ADR-0005)"
+
+[[feature]]
+id = "model.solver_options"
+category = "integration"
+gekko_api = "m.solver_options"
+status = "unsupported"
+tests = []
+notes = "APOPT/IPOPT option strings are not forwarded. Rejected if set, until a mapping exists"
+
+
+# ======================================================================
+# Derivatives (spec §6; docs/numerical/automatic-differentiation.md)
+# ======================================================================
+
+[[feature]]
+id = "ad.first_order"
+category = "derivatives"
+gekko_api = "(internal) objective gradient, sparse constraint Jacobian, JVP, VJP"
+status = "supported-limited"
+target_phase = 2
+tests = [
+  "crates/gekko-rs-autodiff/tests/derivatives.rs::random_models_all_modes_agree_with_finite_differences",
+  "tests/python/test_derivatives.py::test_derivatives_match_finite_differences",
+]
+limitations = "Derivatives with respect to variables only (no parameter sensitivities); abs'(0) = 0 by convention (assumption A-9)"
+
+[[feature]]
+id = "ad.hessian"
+category = "derivatives"
+gekko_api = "(internal) Lagrangian Hessian (lower CSR) and Hessian-vector products"
+status = "supported-limited"
+target_phase = 2
+tests = [
+  "crates/gekko-rs-autodiff/tests/derivatives.rs::random_models_all_modes_agree_with_finite_differences",
+  "crates/gekko-rs-autodiff/tests/derivatives.rs::analytic_rosenbrock",
+  "tests/python/test_derivatives.py::test_derivatives_match_finite_differences",
+]
+limitations = "Direct recovery with distance-2 coloring (one HVP per color); star coloring is a Phase 4 option"

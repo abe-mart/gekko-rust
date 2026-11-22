@@ -1,0 +1,15 @@
+target/
+.venv/
+__pycache__/
+*.pyc
+dist/
+*.so
+*.pyd
+*.pdb
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+*.egg-info/
+fuzz/target/
+fuzz/corpus/
+fuzz/artifacts/

@@ -1,0 +1,2 @@
+# The GEKKO patch must keep the CRLF line endings of gekko.py inside its context lines.
+*.patch -text

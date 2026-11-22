@@ -1,0 +1,185 @@
+"""Extraction of a GEKKO 1.3.3 model into a ``raw-gekko/0`` dictionary.
+
+This is the only Python module that knows GEKKO's private in-memory layout (see
+``docs/compatibility/gekko-1.3.3-integration-contracts.md``). It:
+
+* reads ``m._constants``, ``m._parameters``, ``m._variables``, ``m._intermediates`` /
+  ``m._inter_equations``, ``m._equations``, ``m._objectives``, ``m._connections``,
+  ``m._objects``, ``m._raw``, ``m._compounds``, ``m.time``, ``m.options``, entity options;
+* converts them to plain Python data (str, float, list, dict) with no interpretation;
+* never mutates the model and never calls ``_build_model``, ``_write_csv``, ``solve`` or any
+  other part of GEKKO's APMonitor execution path, and never reads files in ``m._path``.
+
+All semantics (what is supported, how relations are normalized, ...) live in Rust.
+"""
+
+from __future__ import annotations
+
+import numbers
+import os
+import warnings
+from typing import Any
+
+RAW_SCHEMA_VERSION = "raw-gekko/0"
+ADAPTER_VERSION = "0.0.1"
+TESTED_GEKKO_VERSIONS = ("1.3.3",)
+ALLOW_UNTESTED_ENV = "GEKKO_RUST_ALLOW_UNTESTED_GEKKO"
+
+
+class UnsupportedGekkoVersion(RuntimeError):
+    """The installed GEKKO version has not been audited for this adapter (ADR-0002)."""
+
+
+def check_gekko_version() -> str:
+    """Return the GEKKO version, raising if it is not a tested version (ADR-0002)."""
+    import gekko
+
+    version = getattr(gekko, "__version__", "unknown")
+    if version not in TESTED_GEKKO_VERSIONS:
+        msg = (
+            f"gekko_rust was audited against GEKKO {', '.join(TESTED_GEKKO_VERSIONS)}, "
+            f"but GEKKO {version} is installed."
+        )
+        if os.environ.get(ALLOW_UNTESTED_ENV) == "1":
+            warnings.warn(msg + " Proceeding because " + ALLOW_UNTESTED_ENV + "=1.", stacklevel=3)
+        else:
+            raise UnsupportedGekkoVersion(
+                msg + f" Set {ALLOW_UNTESTED_ENV}=1 to try anyway (unsupported)."
+            )
+    return version
+
+
+def _number(v: Any) -> float:
+    if isinstance(v, bool):
+        return float(v)
+    if isinstance(v, numbers.Real):
+        return float(v)
+    # numpy scalars and 0-d arrays
+    try:
+        return float(v)
+    except (TypeError, ValueError) as exc:
+        raise TypeError(f"expected a number, got {type(v).__name__}: {v!r}") from exc
+
+
+def _value(raw_value: Any) -> Any:
+    """GK_Value.value -> float | list[float] | str (symbolic)."""
+    from gekko.gk_operators import GK_Operators
+
+    if isinstance(raw_value, GK_Operators):
+        return str(raw_value)
+    if isinstance(raw_value, str):
+        return raw_value
+    if hasattr(raw_value, "tolist") and getattr(raw_value, "ndim", 0) > 0:
+        return [_number(x) for x in raw_value.tolist()]
+    if isinstance(raw_value, (list, tuple)):
+        return [_number(x) for x in raw_value]
+    return _number(raw_value)
+
+
+def _change(change: Any) -> Any:
+    if change is True or change is False:
+        return change
+    if isinstance(change, list):
+        return [int(i) for i in change]
+    return bool(change)
+
+
+def _option(v: Any) -> Any:
+    if isinstance(v, (bool, str)):
+        return v
+    if isinstance(v, numbers.Integral):
+        return int(v)
+    if isinstance(v, numbers.Real):
+        return float(v)
+    if hasattr(v, "tolist"):
+        v = v.tolist()
+    if isinstance(v, (list, tuple)):
+        try:
+            return [_number(x) for x in v]
+        except TypeError:
+            return str(v)
+    return str(v)
+
+
+def _bound(v: Any) -> Any:
+    if v is None:
+        return None
+    try:
+        return _number(v)
+    except TypeError:
+        return float("nan")  # array/symbolic bounds: Rust rejects NaN bounds as invalid
+
+
+def _entity(e: Any, is_parameter: bool) -> dict:
+    from gekko.properties import parameter_options, variable_options
+
+    d = e.__dict__
+    gtype = d.get("type")
+    table = parameter_options if is_parameter else variable_options
+    names = [
+        o
+        for o in table[gtype]["inputs"] + table[gtype]["inout"]
+        if o not in ("VALUE", "LOWER", "UPPER")
+    ]
+    options = {}
+    for o in dict.fromkeys(names):  # properties.py lists LOWER/UPPER twice for FV/MV
+        val = d.get(o)
+        if val is not None:
+            options[o] = _option(val)
+    gk_value = d["VALUE"]
+    name = d["NAME"]
+    return {
+        "name": name,
+        "class": gtype if gtype is not None else ("Param" if is_parameter else "Var"),
+        "integer": bool(d.get("integer", False)) or name.startswith("int_"),
+        "value": _value(gk_value.value),
+        "change": _change(gk_value.__dict__.get("change", False)),
+        "lower": _bound(d.get("LOWER")),
+        "upper": _bound(d.get("UPPER")),
+        "options": options,
+    }
+
+
+def extract(m: Any) -> dict:
+    """Read a GEKKO model into a ``raw-gekko/0`` dictionary without side effects."""
+    from gekko.gk_global_options import global_options_inout, global_options_inputs
+
+    version = check_gekko_version()
+    opts = m.options.__dict__
+    global_options = {
+        k: _option(opts[k])
+        for k in global_options_inputs + global_options_inout
+        if k in opts and opts[k] is not None
+    }
+    solver_options = m.solver_options
+    if isinstance(solver_options, dict):
+        solver_options = [f"{k} {v}" for k, v in solver_options.items()]
+    time = m.time
+    return {
+        "schema_version": RAW_SCHEMA_VERSION,
+        "source": {
+            "gekko_version": version,
+            "adapter_version": ADAPTER_VERSION,
+            "model_name": str(m._model_name),
+        },
+        "remote": bool(m._remote),
+        "constants": [
+            {"name": c.__dict__["NAME"], "value": _number(c.__dict__["VALUE"].value)}
+            for c in m._constants
+        ],
+        "parameters": [_entity(p, True) for p in m._parameters],
+        "variables": [_entity(v, False) for v in m._variables],
+        "intermediates": [
+            {"name": i.__dict__["NAME"], "expr": str(eq)}
+            for i, eq in zip(m._intermediates, m._inter_equations)
+        ],
+        "equations": [str(e.value) for e in m._equations],
+        "objectives": [str(o) for o in m._objectives],
+        "connections": [str(c) for c in m._connections],
+        "objects": [str(o) for o in m._objects],
+        "time": None if time is None else [_number(t) for t in list(time)],
+        "raw_apm": [str(r) for r in m._raw],
+        "compounds": [str(c) for c in m._compounds],
+        "global_options": global_options,
+        "solver_options": [str(s) for s in (solver_options or [])],
+    }

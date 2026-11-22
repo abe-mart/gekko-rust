@@ -1,0 +1,179 @@
+//! `RawModel` (`raw-gekko/0`): a faithful, uninterpreted capture of a GEKKO model
+//! (see `docs/architecture/model-schema.md` §1 and ADR-0006).
+//!
+//! Produced by `python/gekko_rust/model_adapter.py`. Serializable with serde for fixtures and bug
+//! reports; the Python binding builds it natively (no JSON in the hot path).
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Schema identifier.
+pub const RAW_SCHEMA_VERSION: &str = "raw-gekko/0";
+
+/// GEKKO entity classes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EntityClass {
+    /// `m.Param`
+    Param,
+    /// `m.FV`
+    FV,
+    /// `m.MV`
+    MV,
+    /// `m.Var`
+    Var,
+    /// `m.SV`
+    SV,
+    /// `m.CV`
+    CV,
+}
+
+impl EntityClass {
+    /// Parse GEKKO's `type` attribute (`None` → Param/Var depending on container).
+    pub fn from_gekko(ty: Option<&str>, is_parameter: bool) -> Option<Self> {
+        Some(match (ty, is_parameter) {
+            (None, true) => EntityClass::Param,
+            (None, false) => EntityClass::Var,
+            (Some("FV"), true) => EntityClass::FV,
+            (Some("MV"), true) => EntityClass::MV,
+            (Some("SV"), false) => EntityClass::SV,
+            (Some("CV"), false) => EntityClass::CV,
+            _ => return None,
+        })
+    }
+}
+
+/// An entity value as stored in `GK_Value.value`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RawValue {
+    /// Scalar.
+    Scalar(f64),
+    /// List / ndarray.
+    Array(Vec<f64>),
+    /// A GEKKO expression used as a value (symbolic initialization).
+    Symbolic(String),
+}
+
+/// `GK_Value.change` state.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum RawChange {
+    /// `False`
+    Unchanged,
+    /// `True`
+    All,
+    /// list of indices
+    Indices(Vec<usize>),
+}
+
+/// An option value.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum OptionValue {
+    /// Integer.
+    Int(i64),
+    /// Float.
+    Float(f64),
+    /// String.
+    Str(String),
+    /// Boolean.
+    Bool(bool),
+    /// Array of floats.
+    Array(Vec<f64>),
+}
+
+impl OptionValue {
+    /// Numeric view (ints, floats, bools).
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            OptionValue::Int(i) => Some(*i as f64),
+            OptionValue::Float(f) => Some(*f),
+            OptionValue::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+            _ => None,
+        }
+    }
+}
+
+/// A Param/FV/MV/Var/SV/CV.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RawEntity {
+    /// GEKKO name.
+    pub name: String,
+    /// Class.
+    pub class: EntityClass,
+    /// `integer=True` (or `int_` prefix).
+    pub integer: bool,
+    /// Value.
+    pub value: RawValue,
+    /// Change flag.
+    pub change: RawChange,
+    /// `LOWER`
+    pub lower: Option<f64>,
+    /// `UPPER`
+    pub upper: Option<f64>,
+    /// Non-`None` input/inout options other than VALUE/LOWER/UPPER.
+    pub options: BTreeMap<String, OptionValue>,
+}
+
+/// A named constant.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RawConst {
+    /// Name.
+    pub name: String,
+    /// Value.
+    pub value: f64,
+}
+
+/// A named intermediate.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RawIntermediate {
+    /// Name.
+    pub name: String,
+    /// Defining expression string.
+    pub expr: String,
+}
+
+/// Where the model came from.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawSource {
+    /// `gekko.__version__`
+    pub gekko_version: String,
+    /// `gekko_rust` adapter version.
+    pub adapter_version: String,
+    /// `m._model_name`
+    pub model_name: String,
+}
+
+/// The whole GEKKO model.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawModel {
+    /// Must equal [`RAW_SCHEMA_VERSION`].
+    pub schema_version: String,
+    /// Provenance.
+    pub source: RawSource,
+    /// `GEKKO(remote=...)`
+    pub remote: bool,
+    /// `m._constants`
+    pub constants: Vec<RawConst>,
+    /// `m._parameters`
+    pub parameters: Vec<RawEntity>,
+    /// `m._variables`
+    pub variables: Vec<RawEntity>,
+    /// `m._intermediates` + `m._inter_equations`
+    pub intermediates: Vec<RawIntermediate>,
+    /// `EquationObj.value` strings
+    pub equations: Vec<String>,
+    /// `m._objectives`
+    pub objectives: Vec<String>,
+    /// `m._connections`
+    pub connections: Vec<String>,
+    /// `m._objects`
+    pub objects: Vec<String>,
+    /// `m.time`
+    pub time: Option<Vec<f64>>,
+    /// `m._raw`
+    pub raw_apm: Vec<String>,
+    /// `m._compounds`
+    pub compounds: Vec<String>,
+    /// Global input/inout options.
+    pub global_options: BTreeMap<String, OptionValue>,
+    /// `m.solver_options` as strings.
+    pub solver_options: Vec<String>,
+}

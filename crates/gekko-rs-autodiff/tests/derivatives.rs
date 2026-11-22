@@ -1,0 +1,519 @@
+//! Derivative validation (spec §6.3): finite differences with stated error bounds, analytic
+//! cases, identities between modes, symmetry, sparsity, deep graphs, scaling, domain errors.
+//!
+//! Finite differences use the fourth-order central stencil
+//! `(f(x-2h) - 8f(x-h) + 8f(x+h) - f(x+2h)) / 12h` with `h = 1e-3 * max(1, |x_i|)`:
+//! truncation error is O(h^4 · |f^(5)|) ≈ 1e-12 and roundoff O(eps·|f|/h) ≈ 2e-13·|f| for the
+//! well-scaled, smooth test functions used here, so a relative tolerance of 1e-7 leaves a wide
+//! margin while still catching any wrong derivative rule (errors of order 1).
+
+#![allow(clippy::needless_range_loop)] // index loops mirror the matrix notation
+
+use gekko_rs_autodiff::DiffModel;
+use gekko_rs_core::builder::{origin, ModelBuilder};
+use gekko_rs_core::model::Sense;
+use gekko_rs_core::{CompiledModel, ErrorKind, ExprId, Func};
+
+const TOL: f64 = 1e-7;
+
+fn close(a: f64, b: f64, scale: f64, what: &str) {
+    assert!(
+        (a - b).abs() <= TOL * scale.max(1.0),
+        "{what}: {a} vs {b} (scale {scale})"
+    );
+}
+
+fn fd(f: &dyn Fn(&[f64]) -> f64, x: &[f64], i: usize) -> f64 {
+    let h = 1e-3 * x[i].abs().max(1.0);
+    let at = |t: f64| {
+        let mut y = x.to_vec();
+        y[i] += t;
+        f(&y)
+    };
+    (at(-2.0 * h) - 8.0 * at(-h) + 8.0 * at(h) - at(2.0 * h)) / (12.0 * h)
+}
+
+/// Deterministic generator (64-bit LCG, fixed seeds).
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        self.0 >> 33
+    }
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+    fn unit(&mut self) -> f64 {
+        (self.next() as f64) / (1u64 << 31) as f64
+    }
+}
+
+/// Random smooth expression, defined everywhere (no domain boundaries), over `vars` and `params`.
+fn expr(b: &mut ModelBuilder, r: &mut Rng, leaves: &[ExprId], depth: u32) -> ExprId {
+    if depth == 0 || r.below(4) == 0 {
+        return if r.below(5) == 0 {
+            b.num((r.unit() * 4.0 - 2.0).round() / 2.0 + 0.25)
+        } else {
+            leaves[r.below(leaves.len() as u64) as usize]
+        };
+    }
+    let a = expr(b, r, leaves, depth - 1);
+    match r.below(14) {
+        0 => {
+            let c = expr(b, r, leaves, depth - 1);
+            b.add(a, c)
+        }
+        1 => {
+            let c = expr(b, r, leaves, depth - 1);
+            b.sub(a, c)
+        }
+        2 | 3 => {
+            let c = expr(b, r, leaves, depth - 1);
+            b.mul(a, c)
+        }
+        4 => {
+            // a / (1 + c^2)
+            let c = expr(b, r, leaves, depth - 1);
+            let two = b.num(2.0);
+            let c2 = b.pow(c, two);
+            let one = b.num(1.0);
+            let den = b.add(one, c2);
+            b.div(a, den)
+        }
+        5 => {
+            let k = b.num([2.0, 3.0][r.below(2) as usize]);
+            b.pow(a, k)
+        }
+        6 => b.call(Func::Sin, a),
+        7 => b.call(Func::Cos, a),
+        8 => {
+            let t = b.call(Func::Tanh, a);
+            b.call(Func::Exp, t)
+        }
+        9 => b.call(Func::Sigmoid, a),
+        10 => b.call(Func::Atan, a),
+        11 => {
+            // sqrt(1 + a^2), log(1 + a^2)
+            let two = b.num(2.0);
+            let a2 = b.pow(a, two);
+            let one = b.num(1.0);
+            let s = b.add(one, a2);
+            if r.below(2) == 0 {
+                b.call(Func::Sqrt, s)
+            } else {
+                b.call(Func::Log, s)
+            }
+        }
+        12 => b.neg(a),
+        _ => {
+            // positive base with variable exponent: exp(tanh) ^ c
+            let t = b.call(Func::Tanh, a);
+            let base = b.call(Func::Exp, t);
+            let c = expr(b, r, leaves, depth - 1);
+            let e = b.call(Func::Tanh, c);
+            b.pow(base, e)
+        }
+    }
+}
+
+struct Case {
+    d: DiffModel,
+    x: Vec<f64>,
+    p: Vec<f64>,
+}
+
+fn random_case(seed: u64, nvar: usize, ncon: usize, depth: u32) -> Case {
+    let mut r = Rng(seed);
+    let mut b = ModelBuilder::new();
+    let mut leaves = Vec::new();
+    let mut x = Vec::new();
+    for i in 0..nvar {
+        let v = b.variable(format!("x{i}"), 0.0, None, None);
+        leaves.push(b.var(v));
+        x.push(r.unit() * 2.0 - 1.0);
+    }
+    let p = vec![0.7, -1.3];
+    for (i, &pv) in p.iter().enumerate() {
+        let q = b.parameter(format!("p{i}"), pv, None, None);
+        leaves.push(b.param(q));
+    }
+    for i in 0..ncon {
+        let e = expr(&mut b, &mut r, &leaves, depth);
+        let z = b.num(0.0);
+        b.equal(e, z, origin(format!("equation {}", i + 1), None));
+    }
+    let o = expr(&mut b, &mut r, &leaves, depth);
+    b.objective(o, Sense::Minimize, origin("objective 1", None));
+    let o2 = expr(&mut b, &mut r, &leaves, depth);
+    b.objective(o2, Sense::Maximize, origin("objective 2", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    Case { d, x, p }
+}
+
+fn lagrangian(c: &Case, sigma: f64, lambda: &[f64], x: &[f64]) -> f64 {
+    let m = c.d.compiled();
+    let f = m.evaluate_objective(x, &c.p).unwrap();
+    let r = m.evaluate_constraints(x, &c.p).unwrap();
+    sigma * f + r.iter().zip(lambda).map(|(a, b)| a * b).sum::<f64>()
+}
+
+#[test]
+fn random_models_all_modes_agree_with_finite_differences() {
+    for seed in 1..=40u64 {
+        let c = random_case(seed, 5, 4, 5);
+        let (n, m) = (c.x.len(), 4);
+        let comp = c.d.compiled();
+        let mut ws = c.d.workspace();
+
+        // Objective gradient vs FD.
+        let mut g = vec![0.0; n];
+        let f = c.d.objective_gradient(&c.x, &c.p, &mut ws, &mut g).unwrap();
+        close(
+            f,
+            comp.evaluate_objective(&c.x, &c.p).unwrap(),
+            f.abs(),
+            "objective value",
+        );
+        let fobj = |y: &[f64]| comp.evaluate_objective(y, &c.p).unwrap();
+        for i in 0..n {
+            close(
+                g[i],
+                fd(&fobj, &c.x, i),
+                g[i].abs(),
+                &format!("seed {seed} grad[{i}]"),
+            );
+        }
+
+        // Jacobian values vs FD, entry by entry; entries outside the pattern must be zero.
+        let pat = c.d.jacobian_pattern().clone();
+        let mut res = vec![0.0; m];
+        let mut jac = vec![0.0; pat.nnz()];
+        c.d.jacobian_values(&c.x, &c.p, &mut ws, &mut res, &mut jac)
+            .unwrap();
+        assert_eq!(res, comp.evaluate_constraints(&c.x, &c.p).unwrap());
+        let mut dense = vec![vec![0.0; n]; m];
+        for (r, row) in dense.iter_mut().enumerate() {
+            let fr = |y: &[f64]| comp.evaluate_constraints(y, &c.p).unwrap()[r];
+            for (j, slot) in row.iter_mut().enumerate() {
+                let num = fd(&fr, &c.x, j);
+                match pat.find(r, j as u32) {
+                    Some(k) => {
+                        close(
+                            jac[k],
+                            num,
+                            jac[k].abs(),
+                            &format!("seed {seed} J[{r},{j}]"),
+                        );
+                        *slot = jac[k];
+                    }
+                    None => assert!(num.abs() < 1e-9, "seed {seed}: J[{r},{j}] outside pattern"),
+                }
+            }
+        }
+
+        // JVP = J d and VJP = J^T w against the dense Jacobian.
+        let d: Vec<f64> = (0..n).map(|i| 0.3 * i as f64 - 0.5).collect();
+        let w: Vec<f64> = (0..m).map(|i| 1.0 - 0.4 * i as f64).collect();
+        let mut jv = vec![0.0; m];
+        c.d.jvp(&c.x, &c.p, &d, &mut ws, &mut jv).unwrap();
+        for r in 0..m {
+            let e: f64 = (0..n).map(|j| dense[r][j] * d[j]).sum();
+            close(jv[r], e, e.abs(), "jvp");
+        }
+        let mut vj = vec![0.0; n];
+        c.d.vjp(&c.x, &c.p, &w, &mut ws, &mut vj).unwrap();
+        for j in 0..n {
+            let e: f64 = (0..m).map(|r| dense[r][j] * w[r]).sum();
+            close(vj[j], e, e.abs(), "vjp");
+        }
+
+        // HVP vs FD of the Lagrangian gradient (computed from FD-validated reverse mode), then
+        // Hessian values (coloring) vs dense HVP columns, and symmetry.
+        let sigma = 0.8;
+        let lambda: Vec<f64> = (0..m).map(|i| 0.5 - 0.3 * i as f64).collect();
+        let mut hcols = vec![vec![0.0; n]; n];
+        for (j, col) in hcols.iter_mut().enumerate() {
+            let mut e = vec![0.0; n];
+            e[j] = 1.0;
+            c.d.hvp(&c.x, &c.p, sigma, &lambda, &e, &mut ws, col)
+                .unwrap();
+        }
+        let lag = |y: &[f64]| lagrangian(&c, sigma, &lambda, y);
+        for i in 0..n {
+            for j in 0..=i {
+                close(
+                    hcols[j][i],
+                    hcols[i][j],
+                    hcols[i][j].abs(),
+                    "Hessian symmetry",
+                );
+                // Second derivative by FD of FD would be too noisy; use FD of the exact gradient
+                // of L along e_j: dL_i/dx_j.
+                let gi = |y: &[f64]| fd(&lag, y, i);
+                let num = fd(&gi, &c.x, j);
+                // FD-of-FD: error O(h^4) + O(eps/h^2) ~ 1e-10 relative; use a 1e-5 bound.
+                assert!(
+                    (hcols[j][i] - num).abs() <= 1e-5 * hcols[j][i].abs().max(1.0),
+                    "seed {seed} H[{i},{j}] = {} vs fd {num}",
+                    hcols[j][i]
+                );
+            }
+        }
+        let hp = c.d.hessian_pattern().clone();
+        let mut hv = vec![0.0; hp.nnz()];
+        c.d.hessian_values(&c.x, &c.p, sigma, &lambda, &mut ws, &mut hv)
+            .unwrap();
+        for i in 0..n {
+            for j in 0..=i {
+                match hp.find(i, j as u32) {
+                    Some(k) => close(hv[k], hcols[j][i], hv[k].abs(), "colored Hessian"),
+                    None => assert!(hcols[j][i] == 0.0, "seed {seed} H[{i},{j}] outside pattern"),
+                }
+            }
+        }
+        assert!(c.d.hessian_colors() <= n);
+    }
+}
+
+#[test]
+fn analytic_rosenbrock() {
+    // f = (1-x)^2 + 100 (y - x^2)^2
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.0, None, None);
+    let y = b.variable("y", 0.0, None, None);
+    let (xe, ye) = (b.var(x), b.var(y));
+    let one = b.num(1.0);
+    let two = b.num(2.0);
+    let hundred = b.num(100.0);
+    let t1 = b.sub(one, xe);
+    let t1 = b.pow(t1, two);
+    let x2 = b.pow(xe, two);
+    let t2 = b.sub(ye, x2);
+    let t2 = b.pow(t2, two);
+    let t2 = b.mul(hundred, t2);
+    let f = b.add(t1, t2);
+    b.objective(f, Sense::Minimize, origin("objective 1", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let mut ws = d.workspace();
+    let (xv, yv) = (-1.2, 1.0);
+    let mut g = [0.0; 2];
+    d.objective_gradient(&[xv, yv], &[], &mut ws, &mut g)
+        .unwrap();
+    let gx = -2.0 * (1.0 - xv) - 400.0 * xv * (yv - xv * xv);
+    let gy = 200.0 * (yv - xv * xv);
+    assert!(
+        (g[0] - gx).abs() < 1e-12 && (g[1] - gy).abs() < 1e-12,
+        "{g:?}"
+    );
+    // Lower Hessian: [h00, h10, h11]
+    let hp = d.hessian_pattern();
+    assert_eq!(hp.row(0), &[0]);
+    assert_eq!(hp.row(1), &[0, 1]);
+    let mut h = [0.0; 3];
+    d.hessian_values(&[xv, yv], &[], 1.0, &[], &mut ws, &mut h)
+        .unwrap();
+    let h00 = 2.0 - 400.0 * (yv - 3.0 * xv * xv);
+    let h10 = -400.0 * xv;
+    let h11 = 200.0;
+    for (a, e) in h.iter().zip([h00, h10, h11]) {
+        assert!((a - e).abs() < 1e-10 * e.abs().max(1.0), "{h:?}");
+    }
+}
+
+#[test]
+fn sparsity_is_structural_and_stable() {
+    // c1 = x0 * x1 ; c2 = x3 + p ; c3 = exp(x2) ; objective = x0 + x3
+    let mut b = ModelBuilder::new();
+    let v: Vec<_> = (0..4)
+        .map(|i| {
+            let id = b.variable(format!("x{i}"), 0.0, None, None);
+            b.var(id)
+        })
+        .collect();
+    let p = b.parameter("p", 2.0, None, None);
+    let pe = b.param(p);
+    let z = b.num(0.0);
+    let c1 = b.mul(v[0], v[1]);
+    b.equal(c1, z, origin("equation 1", None));
+    let c2 = b.add(v[3], pe);
+    b.equal(c2, z, origin("equation 2", None));
+    let c3 = b.call(Func::Exp, v[2]);
+    b.equal(c3, z, origin("equation 3", None));
+    let o = b.add(v[0], v[3]);
+    b.objective(o, Sense::Minimize, origin("objective 1", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let jp = d.jacobian_pattern();
+    assert_eq!(
+        (jp.row(0), jp.row(1), jp.row(2)),
+        (&[0, 1][..], &[3][..], &[2][..])
+    );
+    let hp = d.hessian_pattern();
+    let (rows, cols) = hp.coordinates();
+    assert_eq!((rows, cols), (vec![1, 2], vec![0, 2])); // x1*x0 and exp(x2)''
+    assert_eq!(d.hessian_colors(), 1); // columns 0 and 2 never share a row; nor 1
+    let mut ws = d.workspace();
+    let x = [1.5, -2.0, 0.3, 4.0];
+    let mut h = vec![0.0; hp.nnz()];
+    d.hessian_values(&x, &[2.0], 0.0, &[2.0, 5.0, -1.0], &mut ws, &mut h)
+        .unwrap();
+    assert_eq!(h[0], 2.0); // λ1 * ∂²(x0 x1)/∂x1∂x0
+    assert!((h[1] - (-(0.3f64).exp())).abs() < 1e-15); // λ3 * exp(x2)
+    let mut res = vec![0.0; 3];
+    let mut jac = vec![0.0; jp.nnz()];
+    let ptr = jac.as_ptr();
+    for _ in 0..3 {
+        d.jacobian_values(&x, &[2.0], &mut ws, &mut res, &mut jac)
+            .unwrap();
+    }
+    assert_eq!(jac, vec![-2.0, 1.5, 1.0, (0.3f64).exp()]);
+    assert_eq!(ptr, jac.as_ptr());
+}
+
+#[test]
+fn shared_subexpressions_accumulate() {
+    // t = exp(x*y); c = t + t*t  =>  dc/dx = (1 + 2t) * t * y
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.0, None, None);
+    let y = b.variable("y", 0.0, None, None);
+    let (xe, ye) = (b.var(x), b.var(y));
+    let xy = b.mul(xe, ye);
+    let t = b.call(Func::Exp, xy);
+    let tt = b.mul(t, t);
+    let c = b.add(t, tt);
+    let z = b.num(0.0);
+    b.equal(c, z, origin("equation 1", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let mut ws = d.workspace();
+    let (xv, yv): (f64, f64) = (0.3, -0.7);
+    let tv = (xv * yv).exp();
+    let mut r = [0.0];
+    let mut j = [0.0; 2];
+    d.jacobian_values(&[xv, yv], &[], &mut ws, &mut r, &mut j)
+        .unwrap();
+    let k = (1.0 + 2.0 * tv) * tv;
+    assert!((j[0] - k * yv).abs() < 1e-14 && (j[1] - k * xv).abs() < 1e-14);
+}
+
+#[test]
+fn deep_chain_does_not_overflow() {
+    // x_{k+1} = sin(x_k) + 0.5 x_k, 50 000 levels; derivative by the chain rule.
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.0, None, None);
+    let mut e = b.var(x);
+    let half = b.num(0.5);
+    for _ in 0..50_000 {
+        let s = b.call(Func::Sin, e);
+        let h = b.mul(half, e);
+        e = b.add(s, h);
+    }
+    let z = b.num(0.0);
+    b.equal(e, z, origin("equation 1", None));
+    b.objective(e, Sense::Minimize, origin("objective 1", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let mut ws = d.workspace();
+    let x0: f64 = 0.4;
+    let (mut v, mut dv, mut ddv) = (x0, 1.0f64, 0.0f64);
+    for _ in 0..50_000 {
+        let (s, c) = v.sin_cos();
+        ddv = (-s * dv * dv + c * ddv) + 0.5 * ddv;
+        dv *= c + 0.5;
+        v = s + 0.5 * v;
+    }
+    let mut r = [0.0];
+    let mut j = [0.0];
+    d.jacobian_values(&[x0], &[], &mut ws, &mut r, &mut j)
+        .unwrap();
+    assert!(
+        (j[0] - dv).abs() <= 1e-12 * dv.abs().max(1.0),
+        "{} vs {dv}",
+        j[0]
+    );
+    let mut h = [0.0];
+    d.hessian_values(&[x0], &[], 1.0, &[0.0], &mut ws, &mut h)
+        .unwrap();
+    assert!(
+        (h[0] - ddv).abs() <= 1e-10 * ddv.abs().max(1.0),
+        "{} vs {ddv}",
+        h[0]
+    );
+}
+
+#[test]
+fn mixed_scaling() {
+    // c = 1e6 * a * b + 1e-6 * exp(a) with a ~ 1e-3, b ~ 1e3
+    let mut b = ModelBuilder::new();
+    let a = b.variable("a", 0.0, None, None);
+    let bb = b.variable("b", 0.0, None, None);
+    let (ae, be) = (b.var(a), b.var(bb));
+    let big = b.num(1e6);
+    let small = b.num(1e-6);
+    let ab = b.mul(ae, be);
+    let t1 = b.mul(big, ab);
+    let ea = b.call(Func::Exp, ae);
+    let t2 = b.mul(small, ea);
+    let c = b.add(t1, t2);
+    let z = b.num(0.0);
+    b.equal(c, z, origin("equation 1", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let mut ws = d.workspace();
+    let (av, bv) = (1e-3, 1e3);
+    let mut r = [0.0];
+    let mut j = [0.0; 2];
+    d.jacobian_values(&[av, bv], &[], &mut ws, &mut r, &mut j)
+        .unwrap();
+    let ja = 1e6 * bv + 1e-6 * av.exp();
+    let jb = 1e6 * av;
+    assert!((j[0] - ja).abs() <= 1e-15 * ja && (j[1] - jb).abs() <= 1e-15 * jb);
+}
+
+#[test]
+fn derivative_domain_errors_are_reported_not_clamped() {
+    let build = |f: &dyn Fn(&mut ModelBuilder, ExprId, ExprId) -> ExprId| {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let (xe, ye) = (b.var(x), b.var(y));
+        let e = f(&mut b, xe, ye);
+        let z = b.num(0.0);
+        b.equal(e, z, origin("equation 1", Some("source text")));
+        DiffModel::new(CompiledModel::new(b.finish()).unwrap())
+    };
+    let jac_at = |d: &DiffModel, x: [f64; 2]| {
+        let mut ws = d.workspace();
+        let mut r = [0.0];
+        let mut j = vec![0.0; d.jacobian_pattern().nnz()];
+        d.jacobian_values(&x, &[], &mut ws, &mut r, &mut j)
+            .map(|_| j)
+    };
+    // sqrt'(0) is infinite.
+    let d = build(&|b, x, _| b.call(Func::Sqrt, x));
+    let e = jac_at(&d, [0.0, 0.0]).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DomainEvaluationError);
+    assert_eq!(e.diagnostics[0].entity.as_deref(), Some("equation 1"));
+    // x^y with x = 0 has no derivative in y.
+    let d = build(&|b, x, y| b.pow(x, y));
+    assert!(jac_at(&d, [0.0, 2.0]).is_err());
+    // abs at 0: subgradient 0 by convention (A-9).
+    let d = build(&|b, x, _| b.call(Func::Abs, x));
+    assert_eq!(jac_at(&d, [0.0, 0.0]).unwrap(), vec![0.0]);
+    // x^2 at 0 and x^3 at 0 are fine.
+    let d = build(&|b, x, _| {
+        let k = b.num(3.0);
+        b.pow(x, k)
+    });
+    assert_eq!(jac_at(&d, [0.0, 0.0]).unwrap(), vec![0.0]);
+}
+
+#[test]
+fn dimension_errors() {
+    let c = random_case(7, 3, 2, 3);
+    let mut ws = c.d.workspace();
+    let mut g = vec![0.0; 2];
+    let e =
+        c.d.objective_gradient(&c.x, &c.p, &mut ws, &mut g)
+            .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DimensionMismatch);
+}

@@ -1,0 +1,923 @@
+//! Basic primal-dual interior-point method (interim track).
+//!
+//! Formulation and algorithm follow A. Wächter and L. T. Biegler, "On the implementation of an
+//! interior-point filter line-search algorithm for large-scale nonlinear programming",
+//! Math. Program. 106 (2006) 25–57 (IPOPT), §2 (barrier problem, primal-dual system, inertia
+//! correction §3.1, second-order correction §2.4, initialization and least-squares multipliers
+//! §3.6), but with an ℓ₁ merit function and Armijo backtracking instead of the filter, and
+//! without feasibility restoration. See
+//! `docs/numerical/interior-point.md` for the exact algorithm, constants and termination rules.
+
+#![allow(clippy::needless_range_loop)]
+
+use std::time::Instant;
+
+use gekko_rs_autodiff::{AdWorkspace, DiffModel};
+use gekko_rs_core::diag::ModelError;
+use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError};
+
+/// Solver options (GEKKO option names in parentheses).
+#[derive(Clone, Debug)]
+pub struct SolveOptions {
+    /// Convergence tolerance on the scaled optimality error (`RTOL`/`OTOL`; default 1e-6).
+    pub tol: f64,
+    /// Maximum iterations (`MAX_ITER`; default 250).
+    pub max_iter: usize,
+    /// Wall-clock limit in seconds (`MAX_TIME`; default 1e20).
+    pub max_time: f64,
+    /// Keep a per-iteration log in the report.
+    pub log: bool,
+}
+
+impl Default for SolveOptions {
+    fn default() -> Self {
+        Self {
+            tol: 1e-6,
+            max_iter: 250,
+            max_time: 1e20,
+            log: true,
+        }
+    }
+}
+
+/// How the solve ended. Only [`SolveStatus::Converged`] is a success.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SolveStatus {
+    /// Scaled optimality error ≤ tol.
+    Converged,
+    /// `max_iter` reached.
+    MaxIterations,
+    /// `max_time` reached.
+    TimeLimit,
+    /// Line search could not make progress (often a sign of local infeasibility; this basic
+    /// method has no restoration phase).
+    LineSearchFailed,
+    /// Inertia correction could not produce a usable KKT matrix.
+    RegularizationFailed,
+    /// Iterates grew without bound.
+    Diverged,
+    /// The linear algebra failed (e.g. problem too large for the dense interim solver).
+    LinearSolverFailed(String),
+}
+
+impl SolveStatus {
+    /// True for [`SolveStatus::Converged`].
+    pub fn is_success(&self) -> bool {
+        matches!(self, SolveStatus::Converged)
+    }
+}
+
+/// One iteration of the log.
+#[derive(Clone, Debug, PartialEq)]
+pub struct IterationRecord {
+    /// Iteration number (0 = initial point).
+    pub iter: usize,
+    /// Objective.
+    pub objective: f64,
+    /// Primal infeasibility ‖g‖∞.
+    pub inf_pr: f64,
+    /// Dual infeasibility (unscaled ∞-norm of the Lagrangian gradient).
+    pub inf_du: f64,
+    /// Barrier parameter.
+    pub mu: f64,
+    /// Hessian regularization used.
+    pub delta_w: f64,
+    /// Primal step length.
+    pub alpha_pr: f64,
+    /// Dual step length.
+    pub alpha_du: f64,
+    /// Line-search backtracks.
+    pub ls_trials: usize,
+}
+
+/// Result of a solve. Values are always those of the last accepted iterate.
+#[derive(Clone, Debug)]
+pub struct SolveReport {
+    /// Termination status.
+    pub status: SolveStatus,
+    /// Variables (all, including fixed ones).
+    pub x: Vec<f64>,
+    /// Total objective (minimize terms minus maximize terms).
+    pub objective: f64,
+    /// Constraint values `c(x)`.
+    pub constraints: Vec<f64>,
+    /// Constraint multipliers (Lagrangian `f + λᵀ c`; sign per row convention of the spec).
+    pub lambda: Vec<f64>,
+    /// Lower-bound multipliers for the variables (0 where unbounded or fixed).
+    pub z_lower: Vec<f64>,
+    /// Upper-bound multipliers for the variables.
+    pub z_upper: Vec<f64>,
+    /// Iterations performed.
+    pub iterations: usize,
+    /// Final unscaled primal infeasibility (max constraint/bound violation).
+    pub primal_infeasibility: f64,
+    /// Final unscaled dual infeasibility.
+    pub dual_infeasibility: f64,
+    /// Final complementarity (μ = 0).
+    pub complementarity: f64,
+    /// Final scaled optimality error used for the convergence test.
+    pub scaled_error: f64,
+    /// Final barrier parameter.
+    pub mu: f64,
+    /// Wall-clock seconds.
+    pub solve_time: f64,
+    /// Per-iteration log (if requested).
+    pub log: Vec<IterationRecord>,
+    /// Human-readable note on the termination.
+    pub message: String,
+}
+
+// Constants (Wächter & Biegler 2006, Table/§3 defaults where applicable).
+const MU0: f64 = 0.1;
+const KAPPA_EPS: f64 = 10.0;
+const KAPPA_MU: f64 = 0.2;
+const THETA_MU: f64 = 1.5;
+const TAU_MIN: f64 = 0.99;
+const KAPPA_1: f64 = 1e-2; // bound push
+const KAPPA_2: f64 = 1e-2; // bound fraction
+const KAPPA_SIGMA: f64 = 1e10;
+const S_MAX: f64 = 100.0;
+const ETA_ARMIJO: f64 = 1e-4;
+const ALPHA_MIN: f64 = 1e-12;
+const DELTA_W_INIT: f64 = 1e-4;
+const DELTA_W_MAX: f64 = 1e40;
+const DELTA_W_MIN: f64 = 1e-20;
+const KAPPA_W_PLUS: f64 = 8.0;
+const KAPPA_W_PLUS_BAR: f64 = 100.0;
+const KAPPA_W_MINUS: f64 = 1.0 / 3.0;
+const DIVERGE: f64 = 1e20;
+const DELTA_C_BAR: f64 = 1e-8;
+const KAPPA_C: f64 = 0.25;
+const DELTA_C_MAX: f64 = 1.0;
+const LAMBDA_MAX: f64 = 1e3; // W&B §3.6 λ_max
+const LAMBDA_RESET: f64 = 1e6;
+const LS_REG: f64 = 1e-10;
+const SOC_MAX: usize = 4; // W&B p_max
+const KAPPA_SOC: f64 = 0.99;
+
+/// Problem in the internal variables `z = (free x, slacks)`.
+struct Problem<'a> {
+    d: &'a DiffModel,
+    p: Vec<f64>,
+    nx: usize,
+    /// Free variable indices (into x).
+    free: Vec<usize>,
+    /// Template x with fixed variables at their values.
+    x_fixed: Vec<f64>,
+    /// Constraint rows: lower/upper and slack index (into z) if inequality.
+    c_lo: Vec<f64>,
+    c_hi: Vec<f64>,
+    slack_of: Vec<Option<usize>>,
+    /// Bounds on z.
+    lo: Vec<f64>,
+    hi: Vec<f64>,
+    nz: usize,
+    m: usize,
+    ws: AdWorkspace,
+}
+
+struct Eval {
+    f: f64,
+    grad: Vec<f64>, // over z
+    c: Vec<f64>,    // c(x)
+    g: Vec<f64>,    // equality residuals over rows
+    jac: Vec<f64>,  // values in DiffModel pattern order (x part)
+}
+
+impl<'a> Problem<'a> {
+    fn new(d: &'a DiffModel, p: Vec<f64>) -> Self {
+        let model = d.compiled().model();
+        let nx = model.variables.len();
+        let mut free = Vec::new();
+        let mut x_fixed = vec![0.0; nx];
+        let mut lo = Vec::new();
+        let mut hi = Vec::new();
+        for (i, v) in model.variables.values().enumerate() {
+            let x0 = v.initial.scalar().unwrap_or(0.0);
+            if v.lower == v.upper {
+                x_fixed[i] = v.lower;
+            } else {
+                x_fixed[i] = x0;
+                free.push(i);
+                lo.push(v.lower);
+                hi.push(v.upper);
+            }
+        }
+        let mut c_lo = Vec::new();
+        let mut c_hi = Vec::new();
+        let mut slack_of = Vec::new();
+        for c in model.constraints.values() {
+            c_lo.push(c.lower);
+            c_hi.push(c.upper);
+            if c.is_equality() {
+                slack_of.push(None);
+            } else {
+                slack_of.push(Some(lo.len()));
+                lo.push(c.lower);
+                hi.push(c.upper);
+            }
+        }
+        let nz = lo.len();
+        let m = c_lo.len();
+        Self {
+            d,
+            p,
+            nx,
+            free,
+            x_fixed,
+            c_lo,
+            c_hi,
+            slack_of,
+            lo,
+            hi,
+            nz,
+            m,
+            ws: d.workspace(),
+        }
+    }
+
+    fn x_of(&self, z: &[f64]) -> Vec<f64> {
+        let mut x = self.x_fixed.clone();
+        for (k, &i) in self.free.iter().enumerate() {
+            x[i] = z[k];
+        }
+        x
+    }
+
+    fn eval(&mut self, z: &[f64]) -> Result<Eval, ModelError> {
+        let x = self.x_of(z);
+        let mut gx = vec![0.0; self.nx];
+        let f = self
+            .d
+            .objective_gradient(&x, &self.p, &mut self.ws, &mut gx)?;
+        let mut c = vec![0.0; self.m];
+        let mut jac = vec![0.0; self.d.jacobian_pattern().nnz()];
+        self.d
+            .jacobian_values(&x, &self.p, &mut self.ws, &mut c, &mut jac)?;
+        let mut grad = vec![0.0; self.nz];
+        for (k, &i) in self.free.iter().enumerate() {
+            grad[k] = gx[i];
+        }
+        let g = (0..self.m)
+            .map(|r| match self.slack_of[r] {
+                None => c[r] - self.c_lo[r],
+                Some(s) => c[r] - z[s],
+            })
+            .collect();
+        Ok(Eval { f, grad, c, g, jac })
+    }
+
+    fn objective_and_g(&mut self, z: &[f64]) -> Result<(f64, Vec<f64>), ModelError> {
+        let x = self.x_of(z);
+        let comp = self.d.compiled();
+        let f = comp.evaluate_objective(&x, &self.p)?;
+        let c = comp.evaluate_constraints(&x, &self.p)?;
+        let g = (0..self.m)
+            .map(|r| match self.slack_of[r] {
+                None => c[r] - self.c_lo[r],
+                Some(s) => c[r] - z[s],
+            })
+            .collect();
+        Ok((f, g))
+    }
+
+    /// `Jᵀ y` over z.
+    fn jt_mul(&self, e: &Eval, y: &[f64], col_of_x: &[Option<usize>]) -> Vec<f64> {
+        let pat = self.d.jacobian_pattern();
+        let mut out = vec![0.0; self.nz];
+        for r in 0..self.m {
+            for k in pat.row_ptr[r]..pat.row_ptr[r + 1] {
+                if let Some(col) = col_of_x[pat.col_idx[k] as usize] {
+                    out[col] += e.jac[k] * y[r];
+                }
+            }
+            if let Some(s) = self.slack_of[r] {
+                out[s] -= y[r];
+            }
+        }
+        out
+    }
+}
+
+impl Problem<'_> {
+    /// Least-squares constraint multipliers (W&B 2006 §3.6, eq. 36): minimize
+    /// ‖∇f + Jᵀλ − v_L + v_U‖₂ by solving `[[I, Jᵀ], [J, −δI]] [w; λ] = [−(∇f − v_L + v_U); 0]`
+    /// with a tiny δ so that a rank-deficient `J` still factors. `None` if the solve fails.
+    fn ls_multipliers(
+        &self,
+        e: &Eval,
+        vl: &[f64],
+        vu: &[f64],
+        col_of_x: &[Option<usize>],
+    ) -> Option<Vec<f64>> {
+        let (nz, m) = (self.nz, self.m);
+        let mut a = DenseMatrix::zeros(nz + m);
+        for k in 0..nz {
+            a.add(k, k, 1.0);
+        }
+        let jp = self.d.jacobian_pattern();
+        for r in 0..m {
+            for k in jp.row_ptr[r]..jp.row_ptr[r + 1] {
+                if let Some(col) = col_of_x[jp.col_idx[k] as usize] {
+                    a.add(nz + r, col, e.jac[k]);
+                }
+            }
+            if let Some(s) = self.slack_of[r] {
+                a.add(nz + r, s, -1.0);
+            }
+            a.add(nz + r, nz + r, -LS_REG);
+        }
+        let f = Ldlt::factor(&a).ok()?;
+        let mut rhs: Vec<f64> = (0..nz)
+            .map(|k| -(e.grad[k] - vl[k] + vu[k]))
+            .chain(std::iter::repeat(0.0).take(m))
+            .collect();
+        f.solve(&mut rhs).ok()?;
+        let lam = rhs.split_off(nz);
+        lam.iter().all(|v| v.is_finite()).then_some(lam)
+    }
+}
+
+fn inf_norm(v: &[f64]) -> f64 {
+    v.iter().fold(0.0f64, |m, x| m.max(x.abs()))
+}
+
+/// Solve the NLP defined by `d` with parameter values `p`, starting from the variables' initial
+/// values. Model errors (e.g. a domain error at the initial point) are returned as `Err`;
+/// solver failures are a non-success [`SolveStatus`] in the report.
+pub fn solve(d: &DiffModel, p: &[f64], opts: &SolveOptions) -> Result<SolveReport, ModelError> {
+    solve_impl(d, None, p, opts)
+}
+
+/// Like [`solve`], but starting from `x0` (all variables, in model order) instead of the
+/// model's stored initial values. Fixed variables (`lower == upper`) keep their bound value.
+pub fn solve_from(
+    d: &DiffModel,
+    x0: &[f64],
+    p: &[f64],
+    opts: &SolveOptions,
+) -> Result<SolveReport, ModelError> {
+    solve_impl(d, Some(x0), p, opts)
+}
+
+fn solve_impl(
+    d: &DiffModel,
+    x0: Option<&[f64]>,
+    p: &[f64],
+    opts: &SolveOptions,
+) -> Result<SolveReport, ModelError> {
+    let start = Instant::now();
+    let mut pb = Problem::new(d, p.to_vec());
+    if let Some(x0) = x0 {
+        d.compiled().check_dims(x0, p)?;
+        for &i in &pb.free {
+            pb.x_fixed[i] = x0[i];
+        }
+    }
+    let (nz, m) = (pb.nz, pb.m);
+    let mut col_of_x: Vec<Option<usize>> = vec![None; pb.nx];
+    for (k, &i) in pb.free.iter().enumerate() {
+        col_of_x[i] = Some(k);
+    }
+    let has_lo: Vec<bool> = pb.lo.iter().map(|v| v.is_finite()).collect();
+    let has_hi: Vec<bool> = pb.hi.iter().map(|v| v.is_finite()).collect();
+
+    // ---- initial point (W&B §3.6): push x and slacks strictly inside their bounds.
+    let mut z = vec![0.0; nz];
+    for (k, &i) in pb.free.iter().enumerate() {
+        z[k] = pb.x_fixed[i];
+    }
+    {
+        let x0 = pb.x_of(&z);
+        let c0 = d.compiled().evaluate_constraints(&x0, p)?;
+        for r in 0..m {
+            if let Some(s) = pb.slack_of[r] {
+                z[s] = c0[r];
+            }
+        }
+    }
+    for k in 0..nz {
+        let (l, u) = (pb.lo[k], pb.hi[k]);
+        let pl = if l.is_finite() && u.is_finite() {
+            (KAPPA_1 * l.abs().max(1.0)).min(KAPPA_2 * (u - l))
+        } else {
+            KAPPA_1 * l.abs().max(1.0)
+        };
+        let pu = if l.is_finite() && u.is_finite() {
+            (KAPPA_1 * u.abs().max(1.0)).min(KAPPA_2 * (u - l))
+        } else {
+            KAPPA_1 * u.abs().max(1.0)
+        };
+        if l.is_finite() {
+            z[k] = z[k].max(l + pl);
+        }
+        if u.is_finite() {
+            z[k] = z[k].min(u - pu);
+        }
+    }
+    let mut lambda = vec![0.0; m];
+    let mut vl: Vec<f64> = has_lo.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect();
+    let mut vu: Vec<f64> = has_hi.iter().map(|&b| if b { 1.0 } else { 0.0 }).collect();
+    let mut mu = MU0;
+    let mut nu: f64 = 1.0; // merit penalty
+    let mut delta_w_last = 0.0;
+    let mut log = Vec::new();
+    let nnz_h = d.hessian_pattern().nnz();
+    let mut hv = vec![0.0; nnz_h];
+    let mut kkt = DenseMatrix::zeros(nz + m);
+    let tau_of = |mu: f64| TAU_MIN.max(1.0 - mu);
+
+    let mut e = pb.eval(&z)?;
+    if m > 0 {
+        // W&B §3.6: least-squares λ₀, discarded if it is large.
+        if let Some(l0) = pb.ls_multipliers(&e, &vl, &vu, &col_of_x) {
+            if inf_norm(&l0) <= LAMBDA_MAX {
+                lambda = l0;
+            }
+        }
+    }
+    let mut iter = 0;
+    let status;
+    let mut last_alpha = (0.0, 0.0, 0usize, 0.0);
+    loop {
+        // ---- optimality measures (W&B eq. 5) ----
+        let jt_l = pb.jt_mul(&e, &lambda, &col_of_x);
+        let dual: Vec<f64> = (0..nz)
+            .map(|k| e.grad[k] + jt_l[k] - vl[k] + vu[k])
+            .collect();
+        let inf_du = inf_norm(&dual);
+        let inf_pr = inf_norm(&e.g);
+        let compl = |mu: f64| {
+            (0..nz).fold(0.0f64, |acc, k| {
+                let mut a = acc;
+                if has_lo[k] {
+                    a = a.max(((z[k] - pb.lo[k]) * vl[k] - mu).abs());
+                }
+                if has_hi[k] {
+                    a = a.max(((pb.hi[k] - z[k]) * vu[k] - mu).abs());
+                }
+                a
+            })
+        };
+        let nb = has_lo.iter().filter(|b| **b).count() + has_hi.iter().filter(|b| **b).count();
+        let vsum: f64 = vl.iter().chain(&vu).map(|v| v.abs()).sum();
+        let lsum: f64 = lambda.iter().map(|v| v.abs()).sum();
+        let s_d = (S_MAX.max((lsum + vsum) / ((m + nb).max(1) as f64))) / S_MAX;
+        let s_c = (S_MAX.max(vsum / (nb.max(1) as f64))) / S_MAX;
+        let err = |mu: f64| (inf_du / s_d).max(inf_pr).max(compl(mu) / s_c);
+        if opts.log {
+            log.push(IterationRecord {
+                iter,
+                objective: e.f,
+                inf_pr,
+                inf_du,
+                mu,
+                delta_w: last_alpha.3,
+                alpha_pr: last_alpha.0,
+                alpha_du: last_alpha.1,
+                ls_trials: last_alpha.2,
+            });
+        }
+        let e0 = err(0.0);
+        if e0 <= opts.tol {
+            status = SolveStatus::Converged;
+            break;
+        }
+        if iter >= opts.max_iter {
+            status = SolveStatus::MaxIterations;
+            break;
+        }
+        if start.elapsed().as_secs_f64() > opts.max_time {
+            status = SolveStatus::TimeLimit;
+            break;
+        }
+        if inf_norm(&z) > DIVERGE {
+            status = SolveStatus::Diverged;
+            break;
+        }
+        // ---- barrier update (monotone, W&B eq. 7) ----
+        while err(mu) <= KAPPA_EPS * mu && mu > opts.tol / 10.0 {
+            mu = (opts.tol / 10.0).max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
+        }
+
+        // ---- assemble KKT ----
+        let x = pb.x_of(&z);
+        d.hessian_values(&x, p, 1.0, &lambda, &mut pb.ws, &mut hv)?;
+        let sigma: Vec<f64> = (0..nz)
+            .map(|k| {
+                let mut s = 0.0;
+                if has_lo[k] {
+                    s += vl[k] / (z[k] - pb.lo[k]);
+                }
+                if has_hi[k] {
+                    s += vu[k] / (pb.hi[k] - z[k]);
+                }
+                s
+            })
+            .collect();
+        let grad_phi: Vec<f64> = (0..nz)
+            .map(|k| {
+                let mut gk = e.grad[k];
+                if has_lo[k] {
+                    gk -= mu / (z[k] - pb.lo[k]);
+                }
+                if has_hi[k] {
+                    gk += mu / (pb.hi[k] - z[k]);
+                }
+                gk
+            })
+            .collect();
+        let rhs_z: Vec<f64> = (0..nz).map(|k| -(grad_phi[k] + jt_l[k])).collect();
+        let rhs_l: Vec<f64> = e.g.iter().map(|v| -v).collect();
+
+        let fill = |kkt: &mut DenseMatrix, dw: f64, dc: f64| {
+            kkt.fill_zero();
+            let hp = d.hessian_pattern();
+            for i in 0..hp.nrows {
+                for k in hp.row_ptr[i]..hp.row_ptr[i + 1] {
+                    let j = hp.col_idx[k] as usize;
+                    if let (Some(a), Some(b)) = (col_of_x[i], col_of_x[j]) {
+                        kkt.add(a.max(b), a.min(b), hv[k]);
+                    }
+                }
+            }
+            for k in 0..nz {
+                kkt.add(k, k, sigma[k] + dw);
+            }
+            let jp = d.jacobian_pattern();
+            for r in 0..m {
+                for k in jp.row_ptr[r]..jp.row_ptr[r + 1] {
+                    if let Some(col) = col_of_x[jp.col_idx[k] as usize] {
+                        kkt.add(nz + r, col, e.jac[k]);
+                    }
+                }
+                if let Some(s) = pb.slack_of[r] {
+                    kkt.add(nz + r, s, -1.0);
+                }
+                kkt.add(nz + r, nz + r, -dc);
+            }
+        };
+
+        // ---- inertia correction (W&B §3.1) ----
+        let mut dw = 0.0;
+        let mut dc = 0.0;
+        let mut attempt = 0;
+        let factor = loop {
+            fill(&mut kkt, dw, dc);
+            let f = match Ldlt::factor(&kkt) {
+                Ok(f) => f,
+                Err(LinalgError::ProblemTooLarge { n, limit }) => {
+                    return Ok(finish(
+                        &pb,
+                        &z,
+                        &lambda,
+                        &vl,
+                        &vu,
+                        &e,
+                        iter,
+                        mu,
+                        e0,
+                        inf_du,
+                        compl(0.0),
+                        start,
+                        log,
+                        SolveStatus::LinearSolverFailed(format!(
+                            "KKT system of size {n} exceeds the dense interim limit {limit}"
+                        )),
+                    ));
+                }
+                Err(err) => {
+                    return Ok(finish(
+                        &pb,
+                        &z,
+                        &lambda,
+                        &vl,
+                        &vu,
+                        &e,
+                        iter,
+                        mu,
+                        e0,
+                        inf_du,
+                        compl(0.0),
+                        start,
+                        log,
+                        SolveStatus::LinearSolverFailed(err.to_string()),
+                    ))
+                }
+            };
+            let inr = f.inertia();
+            if inr.positive == nz && inr.negative == m && inr.zero == 0 {
+                break Some(f);
+            }
+            if inr.zero > 0 && m > 0 {
+                // W&B §3.1 sets δc = 1e-8 μ^¼ once. That δc can fall below the relative pivot
+                // tolerance when δw (and so max|K|) is large, leaving zero pivots forever;
+                // deviation (docs/numerical/interior-point.md): grow δc while zeros persist.
+                dc = if dc == 0.0 {
+                    DELTA_C_BAR * mu.powf(KAPPA_C)
+                } else {
+                    (dc * KAPPA_W_PLUS_BAR).min(DELTA_C_MAX)
+                };
+            }
+            dw = if attempt == 0 {
+                if delta_w_last == 0.0 {
+                    DELTA_W_INIT
+                } else {
+                    DELTA_W_MIN.max(KAPPA_W_MINUS * delta_w_last)
+                }
+            } else if delta_w_last == 0.0 {
+                KAPPA_W_PLUS_BAR * dw
+            } else {
+                KAPPA_W_PLUS * dw
+            };
+            attempt += 1;
+            if dw > DELTA_W_MAX {
+                break None;
+            }
+        };
+        let Some(factor) = factor else {
+            status = SolveStatus::RegularizationFailed;
+            break;
+        };
+        if dw > 0.0 {
+            delta_w_last = dw;
+        }
+        let mut sol: Vec<f64> = rhs_z.iter().chain(&rhs_l).copied().collect();
+        if factor.solve(&mut sol).is_err() {
+            status = SolveStatus::LinearSolverFailed("KKT solve failed".into());
+            break;
+        }
+        let (dz, dl) = sol.split_at(nz);
+        let dvl: Vec<f64> = (0..nz)
+            .map(|k| {
+                if has_lo[k] {
+                    let s = z[k] - pb.lo[k];
+                    mu / s - vl[k] - vl[k] / s * dz[k]
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let dvu: Vec<f64> = (0..nz)
+            .map(|k| {
+                if has_hi[k] {
+                    let s = pb.hi[k] - z[k];
+                    mu / s - vu[k] + vu[k] / s * dz[k]
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+
+        // ---- fraction to boundary ----
+        let tau = tau_of(mu);
+        let (flo, fhi) = (pb.lo.clone(), pb.hi.clone());
+        let ftb = |d: &[f64]| {
+            let mut a: f64 = 1.0;
+            for k in 0..nz {
+                if has_lo[k] && d[k] < 0.0 {
+                    a = a.min(-tau * (z[k] - flo[k]) / d[k]);
+                }
+                if has_hi[k] && d[k] > 0.0 {
+                    a = a.min(tau * (fhi[k] - z[k]) / d[k]);
+                }
+            }
+            a
+        };
+        let a_pr = ftb(dz);
+        let mut a_du: f64 = 1.0;
+        for k in 0..nz {
+            if dvl[k] < 0.0 && has_lo[k] {
+                a_du = a_du.min(-tau * vl[k] / dvl[k]);
+            }
+            if dvu[k] < 0.0 && has_hi[k] {
+                a_du = a_du.min(-tau * vu[k] / dvu[k]);
+            }
+        }
+
+        // ---- ℓ1 merit backtracking ----
+        let (blo, bhi) = (pb.lo.clone(), pb.hi.clone());
+        let barrier = |z: &[f64], f: f64| {
+            let mut v = f;
+            for k in 0..nz {
+                if has_lo[k] {
+                    v -= mu * (z[k] - blo[k]).ln();
+                }
+                if has_hi[k] {
+                    v -= mu * (bhi[k] - z[k]).ln();
+                }
+            }
+            v
+        };
+        let g1: f64 = e.g.iter().map(|v| v.abs()).sum();
+        let dphi: f64 = grad_phi.iter().zip(dz).map(|(a, b)| a * b).sum();
+        let l_new = inf_norm(
+            &lambda
+                .iter()
+                .zip(dl)
+                .map(|(a, b)| a + b)
+                .collect::<Vec<_>>(),
+        );
+        nu = nu.max(l_new + 1.0);
+        if g1 > 0.0 && dphi - nu * g1 > -1e-12 * (1.0 + dphi.abs()) {
+            nu = nu.max(dphi / g1 + 1.0);
+        }
+        let merit0 = barrier(&z, e.f) + nu * g1;
+        let ddir = dphi - nu * g1;
+        let mut alpha = a_pr;
+        let mut trials = 0;
+        let accepted = 'ls: loop {
+            let zt: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
+            if let Ok((ft, gt)) = pb.objective_and_g(&zt) {
+                let theta_t: f64 = gt.iter().map(|v| v.abs()).sum();
+                let mt = barrier(&zt, ft) + nu * theta_t;
+                if mt.is_finite() && mt <= merit0 + ETA_ARMIJO * alpha * ddir.min(0.0) {
+                    break Some(zt);
+                }
+                // Accept tiny steps that reduce infeasibility without hurting the barrier
+                // objective much (avoids stalling at roundoff level near a solution).
+                if ddir.abs() < 1e-14 * (1.0 + merit0.abs()) && mt <= merit0 + 1e-12 * merit0.abs()
+                {
+                    break Some(zt);
+                }
+                // ---- second-order correction (W&B 2006 §2.4, eqs. 26–28) ----
+                // Only for the first trial step when it increased the infeasibility (Maratos
+                // effect on curved constraints). Reuses the factorization; the corrected point
+                // must pass the same Armijo test.
+                if trials == 0 && theta_t >= g1 && m > 0 {
+                    let mut c_soc: Vec<f64> =
+                        e.g.iter().zip(&gt).map(|(a, b)| alpha * a + b).collect();
+                    let mut theta_old = theta_t;
+                    for _ in 0..SOC_MAX {
+                        let mut s2: Vec<f64> = rhs_z
+                            .iter()
+                            .copied()
+                            .chain(c_soc.iter().map(|v| -v))
+                            .collect();
+                        if factor.solve(&mut s2).is_err() {
+                            break;
+                        }
+                        let dsoc = &s2[..nz];
+                        let a_soc = ftb(dsoc);
+                        let zs: Vec<f64> = z.iter().zip(dsoc).map(|(a, b)| a + a_soc * b).collect();
+                        let Ok((fs, gs)) = pb.objective_and_g(&zs) else {
+                            break;
+                        };
+                        let theta_s: f64 = gs.iter().map(|v| v.abs()).sum();
+                        let ms = barrier(&zs, fs) + nu * theta_s;
+                        if ms.is_finite() && ms <= merit0 + ETA_ARMIJO * alpha * ddir.min(0.0) {
+                            alpha = a_soc;
+                            break 'ls Some(zs);
+                        }
+                        if theta_s > KAPPA_SOC * theta_old {
+                            break;
+                        }
+                        theta_old = theta_s;
+                        c_soc = c_soc.iter().zip(&gs).map(|(a, b)| a_soc * a + b).collect();
+                    }
+                }
+            }
+            trials += 1;
+            alpha *= 0.5;
+            if alpha < ALPHA_MIN {
+                break None;
+            }
+        };
+        let Some(zt) = accepted else {
+            status = SolveStatus::LineSearchFailed;
+            break;
+        };
+        // ---- update ----
+        z = zt;
+        // W&B eq. 14c (IPOPT `alpha_for_y = primal`). A full step (`alpha_for_y = full`) was
+        // measured: fewer iterations on chained Rosenbrock, but 73 vs 75 verified corpus models
+        // (docs/numerical/interior-point.md §4), so the standard rule stays.
+        for r in 0..m {
+            lambda[r] += alpha * dl[r];
+        }
+        for k in 0..nz {
+            if has_lo[k] {
+                vl[k] += a_du * dvl[k];
+                let s = z[k] - pb.lo[k];
+                vl[k] = vl[k].clamp(mu / (KAPPA_SIGMA * s), KAPPA_SIGMA * mu / s);
+            }
+            if has_hi[k] {
+                vu[k] += a_du * dvu[k];
+                let s = pb.hi[k] - z[k];
+                vu[k] = vu[k].clamp(mu / (KAPPA_SIGMA * s), KAPPA_SIGMA * mu / s);
+            }
+        }
+        last_alpha = (alpha, a_du, trials, dw);
+        iter += 1;
+        e = pb.eval(&z)?;
+        // Multiplier reset (deviation, docs/numerical/interior-point.md §5): a step through a
+        // (near-)singular Jacobian regularized by a tiny δc produces λ of order ‖c‖/δc, which
+        // poisons the Lagrangian Hessian. Replace such λ by the least-squares estimate, which
+        // coincides with the true multipliers at a regular KKT point.
+        if m > 0 && inf_norm(&lambda) > LAMBDA_RESET {
+            if let Some(l) = pb.ls_multipliers(&e, &vl, &vu, &col_of_x) {
+                if inf_norm(&l) < inf_norm(&lambda) {
+                    lambda = l;
+                }
+            }
+        }
+    }
+    let jt_l = pb.jt_mul(&e, &lambda, &col_of_x);
+    let dual: Vec<f64> = (0..nz)
+        .map(|k| e.grad[k] + jt_l[k] - vl[k] + vu[k])
+        .collect();
+    let mut cmax = 0.0f64;
+    for k in 0..nz {
+        if has_lo[k] {
+            cmax = cmax.max(((z[k] - pb.lo[k]) * vl[k]).abs());
+        }
+        if has_hi[k] {
+            cmax = cmax.max(((pb.hi[k] - z[k]) * vu[k]).abs());
+        }
+    }
+    let e0 = {
+        let nb = has_lo.iter().filter(|b| **b).count() + has_hi.iter().filter(|b| **b).count();
+        let vsum: f64 = vl.iter().chain(&vu).map(|v| v.abs()).sum();
+        let lsum: f64 = lambda.iter().map(|v| v.abs()).sum();
+        let s_d = (S_MAX.max((lsum + vsum) / ((m + nb).max(1) as f64))) / S_MAX;
+        let s_c = (S_MAX.max(vsum / (nb.max(1) as f64))) / S_MAX;
+        (inf_norm(&dual) / s_d).max(inf_norm(&e.g)).max(cmax / s_c)
+    };
+    Ok(finish(
+        &pb,
+        &z,
+        &lambda,
+        &vl,
+        &vu,
+        &e,
+        iter,
+        mu,
+        e0,
+        inf_norm(&dual),
+        cmax,
+        start,
+        log,
+        status,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish(
+    pb: &Problem<'_>,
+    z: &[f64],
+    lambda: &[f64],
+    vl: &[f64],
+    vu: &[f64],
+    e: &Eval,
+    iter: usize,
+    mu: f64,
+    scaled_error: f64,
+    inf_du: f64,
+    compl: f64,
+    start: Instant,
+    log: Vec<IterationRecord>,
+    status: SolveStatus,
+) -> SolveReport {
+    let x = pb.x_of(z);
+    let mut z_lower = vec![0.0; pb.nx];
+    let mut z_upper = vec![0.0; pb.nx];
+    for (k, &i) in pb.free.iter().enumerate() {
+        z_lower[i] = vl[k];
+        z_upper[i] = vu[k];
+    }
+    // Primal infeasibility in the original constraints cL ≤ c ≤ cU (slacks may lag by μ).
+    let mut inf_pr = 0.0f64;
+    for r in 0..pb.m {
+        let c = e.c[r];
+        inf_pr = inf_pr.max(pb.c_lo[r] - c).max(c - pb.c_hi[r]);
+    }
+    let message = match &status {
+        SolveStatus::Converged => format!("converged in {iter} iterations"),
+        SolveStatus::MaxIterations => format!("maximum iterations ({iter}) reached"),
+        SolveStatus::TimeLimit => "time limit reached".into(),
+        SolveStatus::LineSearchFailed => format!(
+            "line search failed at iteration {iter} (primal infeasibility {inf_pr:.3e}); the problem may be locally infeasible"
+        ),
+        SolveStatus::RegularizationFailed => "KKT regularization failed".into(),
+        SolveStatus::Diverged => "iterates diverged".into(),
+        SolveStatus::LinearSolverFailed(s) => s.clone(),
+    };
+    SolveReport {
+        status,
+        x,
+        objective: e.f,
+        constraints: e.c.clone(),
+        lambda: lambda.to_vec(),
+        z_lower,
+        z_upper,
+        iterations: iter,
+        primal_infeasibility: inf_pr.max(0.0),
+        dual_infeasibility: inf_du,
+        complementarity: compl,
+        scaled_error,
+        mu,
+        solve_time: start.elapsed().as_secs_f64(),
+        log,
+        message,
+    }
+}
