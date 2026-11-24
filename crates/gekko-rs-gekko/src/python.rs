@@ -5,7 +5,7 @@
 //! the hot path, ADR-0006). Every entry point catches Rust panics and converts them into
 //! `gekko_rust.InternalError` (spec §18): no panic crosses the FFI boundary.
 
-use crate::lower::{check, connection_aliases, lower, LowerPurpose};
+use crate::lower::{check, connection_aliases, imode, lower, lower_dynamic, LowerPurpose};
 use crate::parser::parse_expression;
 use crate::raw::*;
 use gekko_rs_autodiff::DiffModel;
@@ -207,9 +207,15 @@ fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
     for c in item(d, "constants")?.try_iter()? {
         let c = c?;
         let c = c.downcast::<PyDict>()?;
+        let v = item(c, "value")?;
+        let (value, expr) = match v.extract::<f64>() {
+            Ok(x) => (x, None),
+            Err(_) => (f64::NAN, Some(v.extract::<String>()?)),
+        };
         constants.push(RawConst {
             name: item(c, "name")?.extract()?,
-            value: item(c, "value")?.extract()?,
+            value,
+            expr,
         });
     }
     let mut intermediates = Vec::new();
@@ -272,6 +278,15 @@ pub struct PyCompiledModel {
     x0: Vec<f64>,
     p0: Vec<f64>,
     aliases: Vec<(String, String)>,
+    dynamic: Option<Dynamic>,
+}
+
+/// Where a dynamic model's entities went after transcription (indices into the static model).
+struct Dynamic {
+    time: Vec<f64>,
+    variables: Vec<(String, Vec<usize>)>,
+    parameters: Vec<(String, Vec<usize>)>,
+    intermediates: Vec<(String, Vec<usize>)>,
 }
 
 impl PyCompiledModel {
@@ -342,6 +357,36 @@ impl PyCompiledModel {
     #[getter]
     fn aliases(&self) -> Vec<(String, String)> {
         self.aliases.clone()
+    }
+
+    /// Time grid of a dynamic (transcribed) model, `None` for a steady-state model.
+    #[getter]
+    fn time(&self) -> Option<Vec<f64>> {
+        self.dynamic.as_ref().map(|d| d.time.clone())
+    }
+
+    /// Dynamic models: `(GEKKO name, static variable index per time point)` for each variable.
+    #[getter]
+    fn trajectory_variables(&self) -> Vec<(String, Vec<usize>)> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.variables.clone())
+    }
+
+    /// Dynamic models: `(GEKKO name, static parameter index per time point)`.
+    #[getter]
+    fn trajectory_parameters(&self) -> Vec<(String, Vec<usize>)> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.parameters.clone())
+    }
+
+    /// Dynamic models: `(GEKKO name, static intermediate index per time point)`.
+    #[getter]
+    fn trajectory_intermediates(&self) -> Vec<(String, Vec<usize>)> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.intermediates.clone())
     }
 
     /// Variable names in Rust order (= GEKKO declaration order).
@@ -646,6 +691,7 @@ impl PyCompiledModel {
                 max_time,
                 log,
                 algorithm,
+                ..SolveOptions::default()
             };
             let r = py
                 .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
@@ -726,8 +772,47 @@ fn compile_raw(
 ) -> PyResult<PyCompiledModel> {
     guarded(|| {
         let raw = raw_from_py(raw)?;
-        let model = lower(&raw, self::purpose(purpose)?).map_err(|e| model_error_to_py(py, &e))?;
+        let purpose = self::purpose(purpose)?;
         let aliases = connection_aliases(&raw);
+        let (model, dynamic) = if [1, 3].contains(&imode(&raw)) {
+            let m = lower(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
+            (m, None)
+        } else {
+            let t = lower_dynamic(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
+            let src = &t.model;
+            // Original names: the static name minus its "[k]" suffix at t_0.
+            let base = |n: &str| n.strip_suffix("[0]").unwrap_or(n).to_string();
+            let index =
+                |ids: &[gekko_rs_core::ids::VariableId]| ids.iter().map(|i| i.index()).collect();
+            let vars: Vec<(String, Vec<usize>)> = t
+                .variables
+                .iter()
+                .map(|v| (base(&src.variables[v[0]].name), index(v)))
+                .collect();
+            let pars: Vec<(String, Vec<usize>)> = t
+                .parameters
+                .iter()
+                .map(|v| {
+                    let ix = v.iter().map(|i| i.index()).collect();
+                    (base(&src.parameters[v[0]].name), ix)
+                })
+                .collect();
+            let ints: Vec<(String, Vec<usize>)> = t
+                .intermediates
+                .iter()
+                .map(|v| {
+                    let ix = v.iter().map(|i| i.index()).collect();
+                    (base(&src.intermediates[v[0]].name), ix)
+                })
+                .collect();
+            let d = Dynamic {
+                time: raw.time.clone().unwrap_or_default(),
+                variables: vars,
+                parameters: pars,
+                intermediates: ints,
+            };
+            (t.model, Some(d))
+        };
         let x0 = model
             .initial_point()
             .ok_or_else(|| InternalError::new_err("non-scalar initial point"))?;
@@ -740,6 +825,7 @@ fn compile_raw(
             x0,
             p0,
             aliases,
+            dynamic,
         })
     })
 }

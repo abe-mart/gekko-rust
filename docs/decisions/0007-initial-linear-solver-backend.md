@@ -1,7 +1,7 @@
 # ADR-0007: Interim solvers first, robust solvers second
 
-- **Status:** Accepted (strategy); robust IPM implemented in Phase 4; sparse backend choice moved to the start of Phase 5 (see Phase 4 notes)
-- **Date:** 2026-11-22
+- **Status:** Accepted (strategy); robust IPM implemented in Phase 4; sparse backend chosen in Phase 5: in-house `SparseLdlt` (see Phase 5 notes)
+- **Date:** 2026-11-22 (Phase 5 update 2026-11-24)
 - **Spec refs:** §2.2, §7.1 to §7.3, §8.2, §8.3
 
 ## Context
@@ -88,3 +88,45 @@ transcription), with candidates (in-house multifrontal LDLᵀ per spec §7.3, `f
 LDLᵀ under MIT, others) compared on transcribed corpus models for inertia correctness, speed and
 license. Until then n + m > 2000 stays an explicit `linear_solver_failed`, never a silent slow
 path. This is a sequencing change, not a scope cut; the owner may pull it back into Phase 4.
+
+## Implementation notes (Phase 5): sparse backend
+
+**Decision:** an in-house sparse `LDLᵀ` (`gekko_rs_linalg::SparseLdlt`) with minimum-degree
+ordering, an elimination tree and Davis's up-looking factorization (T. A. Davis, *Direct Methods
+for Sparse Linear Systems*, SIAM 2006, ch. 4), **without numerical pivoting**. It and the dense
+Bunch–Kaufman code sit behind one private `Kkt` type (`gekko-rs-solvers/src/kkt.rs`) selected by
+`SolveOptions.linear_solver`: `Auto` (default: dense when n + m ≤ 2000, sparse above), `Dense`,
+`Sparse`. There is no switch on failure (Rule 2).
+
+**Why no pivoting is enough here.** Inertia correction makes the KKT matrix quasi-definite
+(H + Σ + δw I positive definite, −δc I negative definite once δc > 0), and a quasi-definite matrix
+has an `LDLᵀ` factorization for every symmetric permutation (Vanderbei, SIAM J. Optim. 5 (1995)
+100–113). Before that, a zero or wrong-sign pivot is exactly what inertia correction needs to see:
+a pivot with |d| ≤ 1e-14·max|K| counts as zero, and the inertia is read from the signs of D. Ruiz
+equilibration on zero pivots (Phase 4 deviation 2) applies to both backends. Solves use 3 steps
+of iterative refinement.
+
+**Measured** (release build, this container, `collocation.rs::measure_dense_vs_sparse`: harmonic
+oscillator on [0, 10], NODES 3, full solve):
+
+| Intervals | n + m | Dense | Sparse |
+|---|---|---|---|
+| 50 | 802 | 0.085 s | 0.011 s |
+| 100 | 1602 | 0.710 s | 0.083 s |
+| 200 | 3202 | (over the dense limit) | 0.007 s |
+| 1000 | 16002 | | 0.043 s |
+| 4000 | 64002 | | 0.259 s |
+
+Both backends give the same trajectories (x(10) error 1.1e-2 and 2.5e-3 for both at 50 and 100
+intervals). All 33 known-optima cases pass with `Sparse` forced (`known_optima.rs::filter_sparse`);
+the collocation tests run on both backends. Accuracy: on exponential decay at NODES 6 the sparse
+path reproduces the discrete solution to 2.5e-10 (dense 4.6e-11) at tol 1e-10.
+
+**Alternatives considered.** `faer` 0.24 (MIT) has a supernodal sparse Bunch–Kaufman (intranode
+LBLᵀ) and would bring pivoting within supernodes, at the cost of about 68 crates without default
+features. It was not benchmarked: the in-house code already meets every Phase 5 test and the
+dynamic corpus models, adds no dependency, and gives exact control of the zero-pivot rule the
+inertia correction relies on. If a later phase (IMODE 5–9, large MPC horizons) hits pivot failures
+the quasi-definite argument does not cover, `faer` is the first candidate to measure behind the
+same `Kkt` type. Spec §7.3's multifrontal method remains the long-term target for very large
+models; the up-looking code is simpler and fast enough at the sizes above.

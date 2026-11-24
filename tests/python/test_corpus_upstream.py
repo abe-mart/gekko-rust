@@ -147,8 +147,18 @@ def _close(a, b):
     return abs(a - b) <= TOL * max(1.0, abs(a), abs(b))
 
 
+# Steady-state models only: an IMODE 4 model compiles to its collocation transcription, which is
+# checked against analytic solutions and frozen APMonitor references instead
+# (crates/gekko-rs-solvers/tests/collocation.rs, test_reference_agreement.py).
+STEADY = [
+    (i, m)
+    for i, m in enumerate(DATA["models"])
+    if int(m["raw"]["global_options"].get("IMODE", 3)) in (1, 3)
+]
+
+
 @pytest.mark.parametrize(
-    "entry", DATA["models"], ids=[f"{m['file']}#{i}" for i, m in enumerate(DATA["models"])]
+    "entry", [m for _, m in STEADY], ids=[f"{m['file']}#{i}" for i, m in STEADY]
 )
 def test_rust_evaluation_matches_independent_evaluator(entry):
     raw = entry["raw"]

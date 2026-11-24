@@ -76,6 +76,17 @@ def _value(raw_value: Any) -> Any:
     return _number(raw_value)
 
 
+def _constant(c: Any) -> dict:
+    """GEKKO writes ``const.value`` to the model file. Assigning ``c.value = ...`` after
+    ``m.Const`` stores a lower-case ``value`` attribute that shadows ``VALUE``; the value may also
+    be an expression of other constants (contracts §3, A-17)."""
+    v = c.__dict__["value"] if "value" in c.__dict__ else c.__dict__["VALUE"].value
+    v = _value(v.value if hasattr(v, "value") and not hasattr(v, "NAME") else v)
+    if isinstance(v, list):
+        raise TypeError(f"constant {c.__dict__['NAME']} has an array value")
+    return {"name": c.__dict__["NAME"], "value": v}
+
+
 def _change(change: Any) -> Any:
     if change is True or change is False:
         return change
@@ -163,10 +174,7 @@ def extract(m: Any) -> dict:
             "model_name": str(m._model_name),
         },
         "remote": bool(m._remote),
-        "constants": [
-            {"name": c.__dict__["NAME"], "value": _number(c.__dict__["VALUE"].value)}
-            for c in m._constants
-        ],
+        "constants": [_constant(c) for c in m._constants],
         "parameters": [_entity(p, True) for p in m._parameters],
         "variables": [_entity(v, False) for v in m._variables],
         "intermediates": [

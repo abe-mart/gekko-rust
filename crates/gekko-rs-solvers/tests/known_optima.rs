@@ -7,14 +7,24 @@
 //! infeasibility ≤ 1e-6, with the solver's default tolerance 1e-8 used here for headroom.
 //!
 //! Every test runs against both interior-point variants: the robust filter method (default) and
-//! the Phase 3 interim method, which stays as an oracle (ADR-0007).
+//! the Phase 3 interim method, which stays as an oracle (ADR-0007). The filter method runs twice:
+//! with the dense KKT factorization these small problems get by default, and forced onto the
+//! sparse `LDLᵀ` (Phase 5).
 
 mod filter {
     const ALGO: gekko_rs_solvers::Algorithm = gekko_rs_solvers::Algorithm::Filter;
+    const LINEAR: gekko_rs_solvers::LinearSolver = gekko_rs_solvers::LinearSolver::Auto;
+    include!("suite/known_optima.rs");
+}
+
+mod filter_sparse {
+    const ALGO: gekko_rs_solvers::Algorithm = gekko_rs_solvers::Algorithm::Filter;
+    const LINEAR: gekko_rs_solvers::LinearSolver = gekko_rs_solvers::LinearSolver::Sparse;
     include!("suite/known_optima.rs");
 }
 
 mod interim {
     const ALGO: gekko_rs_solvers::Algorithm = gekko_rs_solvers::Algorithm::Interim;
+    const LINEAR: gekko_rs_solvers::LinearSolver = gekko_rs_solvers::LinearSolver::Auto;
     include!("suite/known_optima.rs");
 }

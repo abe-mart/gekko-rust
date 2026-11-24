@@ -16,9 +16,18 @@ model captured just before APMonitor ran), with the same tolerance mapping as ``
   optimum``: both points pass the KKT check but objectives differ (nonconvex model), split by
   which side is lower. Everything else is named by what failed.
 
-The drop-in count (roadmap §6) is ``match`` + ``same objective, other point`` among corpus
-models; a different local optimum is reported but not counted ("a model that runs but
-disagrees with the reference counts as a failure").
+Two counts per backend (owner's rule, 2026-11-24: a better answer than APMonitor's is fine,
+only a worse one is a problem):
+
+* **agree**: ``match`` + ``same objective, other point``;
+* **as good or better**: agree, plus every case where Rust's point passes the KKT check and is
+  at least as good as the reference: a lower local optimum, a reference point that fails the
+  KKT check with a Rust objective no higher, or a reference that failed where Rust solved.
+
+IMODE 4 (no objective): a differing trajectory counts as better when the reference trajectory,
+placed in the same transcription, violates the model equations more than Rust's (checked where
+the transcription has no interior nodes, NODES = 2), and a reference failure counts as better
+when Rust's trajectory is feasible.
 """
 
 from __future__ import annotations
@@ -46,8 +55,8 @@ MULTISTART_FIELDS = (
 )
 
 
-def load(backend):
-    d = FIX / backend
+def load(backend, sub=""):
+    d = FIX / backend / sub if sub else FIX / backend
     out = {}
     if not d.is_dir():
         return out, None
@@ -87,7 +96,11 @@ def classify(compiled, r, ref, kkt):
     if not rust_ok:
         return "rust fails, reference solves", {"rust_status": r["status"]}
     if not ref_ok:
-        return "rust solves, reference fails", {}
+        rust_kkt = kkt["rust"] or kkt_check.check(compiled, r["x"])
+        kkt["rust"] = rust_kkt
+        return "rust solves, reference fails", {
+            "rust_kkt": bool(rust_kkt["feasible"] and rust_kkt["stationary"])
+        }
     names = compiled.variable_names
     xref = [ref["values"].get(n) for n in names]
     if any(not isinstance(v, (int, float)) for v in xref):
@@ -112,7 +125,22 @@ def classify(compiled, r, ref, kkt):
         return f"different local optimum ({side})", detail
     if not rust_good:
         return "rust point fails KKT", detail
-    return "reference point fails KKT", detail
+    side = "rust lower" if f <= fref + OBJ_TOL * (1 + abs(fref)) else "rust higher"
+    return f"reference point fails KKT ({side})", detail
+
+
+AGREE = ("match", "same objective, other point")
+
+
+def as_good_or_better(verdict, detail):
+    """Owner's rule: agreement, or a KKT-verified Rust answer at least as good as APMonitor's."""
+    if verdict in AGREE or verdict in (
+        "different local optimum (rust lower)",
+        "reference point fails KKT (rust lower)",
+        "rust more accurate",
+    ):
+        return True
+    return verdict == "rust solves, reference fails" and bool(detail.get("rust_kkt"))
 
 
 def multistart_key(ref):
@@ -163,6 +191,7 @@ def main():
             tally[b][group][verdict] += 1
             cells[b] = (verdict, det, ref)
             rec[b] = {"verdict": verdict, **{kk: v for kk, v in det.items()}}
+            rec[b]["as_good_or_better"] = as_good_or_better(verdict, det)
         rows.append((group, any_ref["label"], None, cells))
         out.append(rec)
         if group == "corpus":
@@ -176,8 +205,153 @@ def main():
                     },
                 )
             )
+    dyn_md, dyn_out = dynamic(backends)
+    out += dyn_out
     OUT_JSON.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    write_md(backends, data, tally, rows, blockers, starts)
+    write_md(backends, data, tally, rows, blockers, starts, dyn_md, out)
+
+
+def reference_point(compiled, ref):
+    """The reference trajectory as a point of the transcription, or None when the transcription
+    has values the reference does not give (interior collocation nodes, NODES > 2). With NODES = 2
+    the only other unknowns are the derivative copies, ``$x[k.1] = (x_k - x_{k-1}) / h_k``."""
+    names = compiled.variable_names
+    time = compiled.time
+    pos = {n: i for i, n in enumerate(names)}
+    x = [None] * len(names)
+    for name, ix in compiled.trajectory_variables:
+        vals = ref["values"].get(name)
+        if not isinstance(vals, list) or len(vals) != len(ix):
+            return None
+        for k, i in enumerate(ix):
+            x[i] = float(vals[k])
+        for k in range(1, len(ix)):
+            d = pos.get(f"${name}[{k}.1]")
+            if d is not None:
+                x[d] = (vals[k] - vals[k - 1]) / (time[k] - time[k - 1])
+    return None if any(v is None for v in x) else x
+
+
+def compare_trajectories(compiled, r, ref):
+    """Verdict for one IMODE 4 model: every variable at every time point within X_TOL."""
+    import kkt_check
+
+    rust_ok, ref_ok = bool(r["success"]), ref["status"] == "success"
+    if not rust_ok and not ref_ok:
+        return "both fail", {}
+    if not rust_ok:
+        return "rust fails, reference solves", {"rust_status": r["status"]}
+    if not ref_ok:
+        feasible = kkt_check.check(compiled, r["x"])["feasible"]
+        return "rust solves, reference fails", {"rust_kkt": bool(feasible)}
+    err, worst = 0.0, None
+    for name, ix in compiled.trajectory_variables:
+        vals = ref["values"].get(name)
+        if not isinstance(vals, list) or len(vals) != len(ix):
+            return "reference values missing", {"name": name}
+        for k, i in enumerate(ix):
+            e = abs(r["x"][i] - vals[k]) / (1 + abs(vals[k]))
+            if e > err:
+                err, worst = e, f"{name}[{k}]"
+    detail = {"x_err": err, "worst": worst}
+    if err <= X_TOL:
+        return "match", detail
+    xref = reference_point(compiled, ref)
+    if xref is not None:
+        detail["rust_violation"] = kkt_check.check(compiled, r["x"])["primal"]
+        detail["ref_violation"] = kkt_check.check(compiled, xref)["primal"]
+        if detail["rust_violation"] <= detail["ref_violation"]:
+            return "rust more accurate", detail
+    return "trajectories differ", detail
+
+
+def dynamic(backends):
+    """IMODE 4 section: the Rust collocation solve against frozen dynamic references."""
+    data = {b: load(b, "imode4")[0] for b in backends}
+    keys = sorted({k for b in backends for k in data[b]})
+    if not keys:
+        return [], []
+    tally = {b: Counter() for b in backends}
+    rows, out = [], []
+    for k in keys:
+        any_ref = next(data[b][k] for b in backends if k in data[b])
+        compiled, r = rust_solve(any_ref["raw"])
+        g = any_ref["raw"]["global_options"]
+        info = f"{len(any_ref['raw'].get('time') or [])} pts, NODES {g.get('NODES', 2)}"
+        rec = {"label": any_ref["label"], "file": any_ref["file"], "group": "imode4"}
+        if compiled is None:
+            rec["rust"] = {"blocked": r["blocked"]}
+            for b in backends:
+                if k in data[b]:
+                    tally[b]["blocked by unsupported feature"] += 1
+            rows.append((any_ref["label"], info, "blocked: " + ", ".join(r["blocked"]), {}, None))
+            out.append(rec)
+            continue
+        rec["rust"] = {"status": r["status"], "iterations": r["iterations"]}
+        cells = {}
+        for b in backends:
+            if k not in data[b]:
+                continue
+            verdict, det = compare_trajectories(compiled, r, data[b][k])
+            tally[b][verdict] += 1
+            cells[b] = (verdict, det)
+            rec[b] = {
+                "verdict": verdict,
+                **det,
+                "as_good_or_better": as_good_or_better(verdict, det),
+            }
+        rows.append((any_ref["label"], info, None, cells, r))
+        out.append(rec)
+    md = [
+        "\n## Dynamic simulation (IMODE 4)\n",
+        "Fixtures in `tests/fixtures/reference/<backend>/imode4/`. Rust transcribes the model by "
+        "collocation (docs/numerical/collocation.md) and solves it with the same tolerance "
+        "mapping; agreement means every variable at every time point is within "
+        f"{X_TOL:g}·(1+|ref|). `x err` is the largest such relative difference. Where they "
+        "differ and the transcription has no interior nodes (NODES = 2), the reference trajectory "
+        "is placed in the same transcription and its equation violation compared with Rust's "
+        "(`rust more accurate` when Rust's is no larger). `rust solves, reference fails` counts "
+        "as better only when Rust's trajectory is feasible.\n",
+        "| Verdict | " + " | ".join(backends) + " |",
+        "|---|" + "---|" * len(backends),
+    ]
+    for v in sorted({v for b in backends for v in tally[b]}):
+        md.append(f"| {v} | " + " | ".join(str(tally[b][v]) for b in backends) + " |")
+    md.append("| **total** | " + " | ".join(str(sum(tally[b].values())) for b in backends) + " |")
+    for b in backends:
+        better = sum(1 for rec in out if rec.get(b, {}).get("as_good_or_better"))
+        md.append(
+            f"\n**Against `{b}` IMODE 4 references:** {tally[b]['match']}/{sum(tally[b].values())} "
+            f"agree; **{better}/{sum(tally[b].values())} are as good or better**."
+        )
+    md += [
+        "",
+        "| Model | Grid | Rust status (iterations) | "
+        + " | ".join(f"{b} verdict | {b} x err" for b in backends)
+        + " |",
+        "|---|---|---|" + "---|---|" * len(backends),
+    ]
+    for label, info, blocked, cells, r in rows:
+        if blocked:
+            md.append(f"| {label} | {info} | {blocked} |" + " | |" * len(backends))
+            continue
+        parts = []
+        for b in backends:
+            v, det = cells.get(b, ("", {}))
+            xe = det.get("x_err")
+            err = "" if xe is None else "%.1e (%s)" % (xe, det.get("worst"))
+            if "ref_violation" in det:
+                err += "; violation rust %.1e, ref %.1e" % (
+                    det["rust_violation"],
+                    det["ref_violation"],
+                )
+            parts.append(f"{v} | {err}")
+        md.append(
+            f"| {label} | {info} | {r['status']} ({r['iterations']}) | " + " | ".join(parts) + " |"
+        )
+    for b in backends:
+        print(b, "imode4", dict(tally[b]), file=sys.stderr)
+    return md, out
 
 
 def _best(results):
@@ -230,7 +404,7 @@ def _fmt(v):
     return "" if v is None else f"{v:.6g}"
 
 
-def write_md(backends, data, tally, rows, blockers, starts):
+def write_md(backends, data, tally, rows, blockers, starts, dyn_md=(), out_records=()):
     md = [
         "# Rust vs APMonitor reference agreement (P2-R)\n",
         "Generated by `python -I tools/reference/compare_rust.py`. Do not edit by hand.\n",
@@ -271,13 +445,20 @@ def write_md(backends, data, tally, rows, blockers, starts):
                 t = tally[b]["corpus"]
                 n = sum(t.values())
                 ok = t["match"] + t["same objective, other point"]
+                better = sum(
+                    1
+                    for rec in out_records
+                    if rec["group"] == "corpus" and rec.get(b, {}).get("as_good_or_better")
+                )
                 if n:
                     md.append(
-                        f"\n**Drop-in rate against `{b}` references:** {ok}/{n} "
-                        f"({100 * ok / n:.0f}%) of in-scope corpus models match "
-                        "(roadmap §6 definition)."
+                        f"\n**Against `{b}` references:** {ok}/{n} ({100 * ok / n:.0f}%) of "
+                        f"in-scope corpus models agree; **{better}/{n} ({100 * better / n:.0f}%) "
+                        "are as good or better** (agreement, or a KKT-verified Rust answer at "
+                        "least as good as APMonitor's; roadmap §6)."
                     )
     md += multistart_md(backends, starts)
+    md += list(dyn_md)
     if blockers:
         md += ["\n## Corpus models blocked in Rust\n", "| Feature | Models |", "|---|---|"]
         md += [f"| `{k}` | {v} |" for k, v in sorted(blockers.items(), key=lambda kv: -kv[1])]

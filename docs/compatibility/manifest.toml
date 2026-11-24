@@ -7,8 +7,8 @@
 #   unsupported        = rejected before solving with UnsupportedFeatureError
 #   not-applicable     = meaningless for this backend (e.g. web UI options)
 #
-# Phase 1-3 entries are "supported-limited": compiled, evaluated, differentiated and (steady state,
-# IMODE 1/3) solved in Rust by the dense interior-point method with filter line search and restoration (ADR-0007). Everything else is "unsupported" or "not-applicable" until code and tests land. `target_phase` is the plan, not a claim. `deferred = true` marks out of scope for 1.0.
+# Phase 1-5 entries are "supported-limited": compiled, evaluated, differentiated and (steady state,
+# IMODE 1/3, and dynamic simulation IMODE 4 by collocation) solved in Rust by the dense interior-point method with filter line search and restoration (ADR-0007). Everything else is "unsupported" or "not-applicable" until code and tests land. `target_phase` is the plan, not a claim. `deferred = true` marks out of scope for 1.0.
 # A loader test (roadmap task P0-9) validates this file and checks that every supported*/experimental
 # entry lists at least one existing test.
 #
@@ -17,7 +17,7 @@
 
 schema = 1
 gekko_version = "1.3.3"
-updated = "2026-11-22"
+updated = "2026-11-24"
 
 
 # ======================================================================
@@ -74,25 +74,35 @@ notes = "Phase 1: STATUS=0 only (fixed value); decision FV in Phase 3/7"
 id = "entity.mv"
 category = "entity"
 gekko_api = "m.MV"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+]
+limitations = "IMODE 4 only: an input trajectory held over each interval (A-15, A-16); STATUS/tuning options have no effect, MEAS rejected; optimization in IMODE 6 later"
 
 [[feature]]
 id = "entity.sv"
 category = "entity"
 gekko_api = "m.SV"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 5
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+]
+limitations = "IMODE 4 only: a state variable; FSTATUS has no effect, MEAS rejected (A-16)"
 
 [[feature]]
 id = "entity.cv"
 category = "entity"
 gekko_api = "m.CV"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/collocation.rs::stiff_cstr_simulation",
+  "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+]
+limitations = "IMODE 4 only: a state variable; set point and tuning options have no effect, MEAS rejected (A-16); control objectives in IMODE 6 later"
 
 [[feature]]
 id = "entity.intermediate"
@@ -545,9 +555,13 @@ notes = "GEKKO expands these to log/sqrt text; no special handling"
 id = "expr.derivative"
 category = "dynamics"
 gekko_api = "x.dt() -> $x"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 5
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+  "crates/gekko-rs-solvers/tests/collocation.rs::exponential_decay_converges_with_nodes",
+]
+limitations = "IMODE 4 only, first derivatives of variables (contracts §5); rejected in IMODE 1/3 (expr.derivative)"
 
 # ======================================================================
 # Connections (contracts §7)
@@ -825,9 +839,14 @@ tests = []
 id = "imode.4"
 category = "mode"
 gekko_api = "IMODE=4"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 5
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_hw_collocation_implicit_euler",
+  "tests/python/test_dynamic.py::test_oscillator_high_order",
+  "crates/gekko-rs-solvers/tests/collocation.rs::stiff_cstr_simulation",
+]
+limitations = "Simultaneous simulation by Gauss–Lobatto collocation (docs/numerical/collocation.md); MEAS and time-dependent objects (arx, delay, ...) rejected; 15/22 upstream IMODE 4 models match local APMonitor references (reference-agreement.md)"
 
 [[feature]]
 id = "imode.6"
@@ -883,16 +902,19 @@ tests = [
   "tests/python/test_solve.py::test_imode1_square_system_is_newton",
   "tests/python/test_solve.py::test_hs071_through_m_solve",
 ]
-limitations = "Values 1 and 3 only; others rejected before solving (imode.N)"
+limitations = "Values 1, 3 and 4; others rejected before solving (imode.N)"
 
 [[feature]]
 id = "opt.nodes"
 category = "global-option"
 gekko_api = "m.options.NODES"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 5
-tests = []
-notes = "Meaning to verify (A-7)"
+tests = [
+  "crates/gekko-rs-core/src/transcribe.rs::collocation_matrix_matches_gekko_table",
+  "crates/gekko-rs-solvers/tests/collocation.rs::exponential_decay_converges_with_nodes",
+]
+limitations = "IMODE 4; 2..6 Gauss–Lobatto points per interval including the start (A-7 validated); default 2"
 
 [[feature]]
 id = "opt.time_shift"
@@ -1321,7 +1343,10 @@ category = "mv-option"
 gekko_api = "MV.MEAS"
 status = "unsupported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_measurement_rejected_before_solving",
+]
+notes = "Rejected before solving: APMonitor's effect is not specified (hw_MHEandMPC uses MEAS as the MV value over the horizon, mhe_example does not); contracts OQ-3"
 
 [[feature]]
 id = "mv.lower"
@@ -1435,6 +1460,14 @@ tests = []
 id = "cv.meas"
 category = "cv-option"
 gekko_api = "CV.MEAS"
+status = "unsupported"
+target_phase = 7
+tests = []
+
+[[feature]]
+id = "sv.meas"
+category = "sv-option"
+gekko_api = "SV.MEAS"
 status = "unsupported"
 target_phase = 7
 tests = []
@@ -1581,7 +1614,7 @@ tests = [
   "tests/python/test_solve.py::test_fv_status_1_is_a_decision_in_imode3",
   "tests/python/test_solve.py::test_fv_status_0_and_imode1_status_stay_fixed",
 ]
-limitations = "IMODE 3: STATUS=1 makes the FV a decision variable; IMODE 1: STATUS has no effect (assumption A-11); dynamic modes later"
+limitations = "IMODE 3: STATUS=1 makes the FV a decision variable; IMODE 1 and 4: STATUS has no effect (assumptions A-11, A-16); IMODE 5-9 later"
 
 [[feature]]
 id = "fv.fstatus"

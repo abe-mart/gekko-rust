@@ -38,7 +38,8 @@ SOLVES: list[dict] = []
 PER_MODEL: dict[int, int] = {}
 MAX_SOLVES = 100
 MAX_PER_MODEL = 2
-IN_SCOPE = (1, 3)
+# IMODEs whose models are recorded; run_reference.py passes --imodes through this variable.
+IN_SCOPE = tuple(int(t) for t in os.environ.get("GKREF_IMODES", "1,3").split(","))
 _LOCK = threading.Lock()
 _RESERVED = [0]
 _TL = threading.local()  # per-thread solver log of the solve in progress
@@ -170,7 +171,8 @@ def _block_world(apm_dir):
 
 
 def _values(m):
-    """Every entity's value by GEKKO name after the solve (first element for IMODE 1/3)."""
+    """Every entity's value by GEKKO name after the solve: a number for IMODE 1/3, a list with
+    one value per point of ``m.time`` for the dynamic modes."""
 
     def first(v):
         try:
@@ -319,6 +321,8 @@ def _patch_gekko():
         rec["log"] = getattr(_TL, "log", "") or ""
         if imode in IN_SCOPE and err is None:
             rec["values"] = _values(self)
+            if imode not in (1, 3):
+                rec["time"] = [float(t) for t in self.time]
         with _LOCK:
             SOLVES.append(rec)
         if err is not None:

@@ -6,13 +6,16 @@
 //! `LDLᵀ` with inertia, both in-house from G. H. Golub and C. F. Van Loan, *Matrix
 //! Computations*, 4th ed. (§3.4 for LU, §4.4.4 for Bunch–Kaufman, α = (1+√17)/8). Both enforce
 //! [`MAX_DENSE_N`] and return [`LinalgError::ProblemTooLarge`] above it, never a silent slow path.
-//! The sparse symmetric indefinite factorization of spec §7.3 is Phase 4.
+//! **Phase 5:** [`sparse::SparseLdlt`], a sparse `LDLᵀ` with minimum-degree ordering and
+//! inertia but no numerical pivoting, for interior-point KKT systems with inertia correction.
 //!
 //! This crate depends on nothing in the workspace and must never depend on GEKKO or Python.
 
 pub mod dense;
+pub mod sparse;
 
 pub use dense::{DenseLu, DenseMatrix, Inertia, Ldlt};
+pub use sparse::SparseLdlt;
 
 /// Largest dimension accepted by the dense interim factorizations.
 pub const MAX_DENSE_N: usize = 2000;

@@ -21,9 +21,11 @@
 
 pub mod filter;
 pub mod ipm;
+mod kkt;
 pub mod nlp;
 
 pub use ipm::{
-    solve, solve_from, Algorithm, IterationRecord, SolveOptions, SolveReport, SolveStatus,
+    solve, solve_from, Algorithm, IterationRecord, LinearSolver, SolveOptions, SolveReport,
+    SolveStatus,
 };
 pub use nlp::{ModelNlp, Nlp, RestorationNlp};

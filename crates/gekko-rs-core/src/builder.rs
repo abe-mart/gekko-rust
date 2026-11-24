@@ -70,6 +70,16 @@ impl ModelBuilder {
         })
     }
 
+    /// Replace a variable's initial values (e.g. a trajectory for a dynamic model).
+    pub fn set_variable_values(&mut self, v: VariableId, values: Values) {
+        self.m.variables[v].initial = values;
+    }
+
+    /// Replace a parameter's values (e.g. a trajectory for a dynamic model).
+    pub fn set_parameter_values(&mut self, p: ParameterId, values: Values) {
+        self.m.parameters[p].values = values;
+    }
+
     /// Record a named constant and return its value node.
     pub fn constant(&mut self, name: impl Into<String>, value: f64) -> (ConstantId, ExprId) {
         let id = self.m.constants.push(Constant {

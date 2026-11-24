@@ -10,7 +10,7 @@ Release numbers are feature goals, not schedule commitments (spec §23).
 | Spec captured | ✅ [SPEC.md](../SPEC.md) |
 | GEKKO 1.3.3 source audit (Phase 0 tasks 1–3) | ✅ first pass — [integration contracts](../compatibility/gekko-1.3.3-integration-contracts.md) |
 | Architecture, crate boundaries, schema (tasks 4–6) | ✅ implemented — [overview](../architecture/overview.md), [schema](../architecture/model-schema.md), 5-crate workspace |
-| Compatibility manifest (tasks 4, 9) | ✅ Phase 1–3 scope `supported-limited` with tests (steady-state solve from Phase 3); loader test passes |
+| Compatibility manifest (tasks 4, 9) | ✅ Phase 1–5 scope `supported-limited` with tests (steady-state solve from Phase 3, IMODE 4 from Phase 5); loader test passes |
 | ADRs (task 10) | ✅ 0000–0014 — [decisions/](../decisions/) |
 | Cargo/Python packaging, CI (tasks 7–8) | ✅ local; CI workflow written but **not yet run on GitHub**; Windows/macOS unverified |
 | Phase 0 open items | ⏳ P0-15 (object data, ADR-0009). P0-16 done as a **static** scan — [corpus report](../compatibility/corpus-report.md) |
@@ -19,7 +19,8 @@ Release numbers are feature goals, not schedule commitments (spec §23).
 | Phase 3 (interim solvers, IMODE 1/3) | ✅ `m.solve()` with `SOLVER_EXTENSION="RUST"` — [phase-3 report](reports/phase-3.md), [IPM spec](../numerical/interior-point.md). Drop-in rate at Phase 3 exit, recounted after the harness `id()` fix found by P2-R: 175/210 (83%) KKT-verified |
 | Phase 4 (robust NLP) | ✅ filter line search, feasibility restoration, inertia correction, watchdog — [phase-4 report](reports/phase-4.md), [spec](../numerical/filter-line-search.md). **Drop-in rate 177/210 (84%)** KKT-verified — [drop-in](../compatibility/drop-in.md); against frozen APMonitor references **156/212 (74%) local, 158/212 (75%) remote match** — [agreement](../compatibility/reference-agreement.md). Sparse LDLᵀ moved to the start of Phase 5 by measurement (ADR-0007). Open: P4-C (CUTEst subset with license check), P4-R (restoration stops at an infeasible vertex where IPOPT does not, one corpus start), Ctrl-C during a solve |
 | After Phase 4 | `m.sum` objects and `Connection(a, b)` between two `m.Var` (contracts A-14): 3 corpus models unblocked; **drop-in 179/210 (85%)**, agreement **158/212 local, 160/212 remote** — [phase-4 report](reports/phase-4.md#follow-up-msum-and-connection) |
-| Next | Phase 5 DAE transcription (starts with the sparse backend choice) |
+| Phase 5 (DAE transcription, IMODE 4) | ✅ dynamic simulation by Gauss–Lobatto collocation through `m.solve()` — [phase-5 report](reports/phase-5.md), [spec](../numerical/collocation.md); in-house sparse LDLᵀ chosen by measurement (ADR-0007). IMODE 4 upstream models: **15/22 agree with local (14/22 remote) APMonitor references, 18/22 as good or better on both**; steady state: **drop-in 179/210**, agreement **159/212 local, 161/212 remote**, **as good or better 180/212 on both**. Open: P5-M (`MEAS` semantics, with OQ-3); P5-F done (`hw_reservoirs` re-frozen; differs only in a degenerate `v12 = 0` equation) |
+| Next | Phase 6 (MPC: IMODE 6, MV/CV options), starting with P2-S |
 
 ### 0.1 Plan amendments (2026-11-22, approved by the project owner)
 
@@ -162,6 +163,8 @@ with spec §24 step 2 ("Specify") producing `docs/numerical/<topic>.md` before c
   remain as oracles, selectable only explicitly. *Done 2026-11-22 except the sparse backend
   (moved to the start of Phase 5 by measurement, ADR-0007) and P4-C, the CUTEst subset.*
 - **Phase 5:** collocation spec incl. `NODES` (A-7), fixed-initial-condition defaults (A-4).
+  *Done 2026-11-24: [collocation.md](../numerical/collocation.md), A-15–A-17, sparse backend
+  (ADR-0007). Open: P5-M (`MEAS`); P5-F done.*
 - **Phase 6:** option→math mapping for every MV/CV option in spec §11.2, each with a
   differential test against the reference backend; runtime sessions; warm start; shifting.
 - **Phase 7:** IMODE 2 first, then MHE (`MEAS`, `FSTATUS`, `WMEAS`, `MEAS_GAP`, OQ-3).
@@ -192,8 +195,13 @@ not committed.
 > are not unique).
 
 Reported as three numbers: overall, per IMODE, and "blocked by unsupported feature" broken down
-by feature, which directly feeds manifest prioritization. A model that runs but disagrees with
-the reference counts as a failure, never a success. Targets are set after the P0-16 baseline.
+by feature, which directly feeds manifest prioritization. A model that runs but gives a worse
+answer than the reference counts as a failure, never a success. **Owner's rule (2026-11-24):** a
+better answer than APMonitor's is fine; only a worse one is a problem. So the agreement report
+gives two counts: *agree* (within tolerance) and *as good or better* (agreement, or a Rust answer
+that passes the independent KKT check and is at least as good: a lower local optimum, a lower
+objective where the reference point fails the KKT check, a feasible solve where the reference
+failed, or, for IMODE 4, a trajectory that violates the model equations less). Targets are set after the P0-16 baseline.
 
 | Release | Drop-in measurement |
 |---|---|

@@ -7,6 +7,7 @@ dependency of ``gekko_rust``. Usage::
     git clone --depth 1 --branch v1.3.3 https://github.com/BYU-PRISM/gekko <clone>
     python -I tools/reference/run_reference.py --backend local  <clone>
     python -I tools/reference/run_reference.py --backend remote <clone>   # public APM server
+    python -I tools/reference/run_reference.py --backend local --imodes 4 --files a.py,b.py <clone>
 
 ``local`` solves every model with GEKKO's bundled ``apm`` executable (``remote=False``);
 ``remote`` sends every model to GEKKO's default APMonitor server (``remote=True``). The solver
@@ -18,7 +19,9 @@ Inputs: ``tools/reference/test_models.py`` and the same upstream example files a
 ``ref_harness.py`` with a wall-clock timeout.
 
 Writes, per backend, ``tests/fixtures/reference/<backend>/<source>.json``: one file per source
-script holding every IMODE 1/3 model it solved (first solve of each model object), with the
+script holding every IMODE 1/3 model it solved. With ``--imodes 4`` the dynamic models go to
+``tests/fixtures/reference/<backend>/imode4/<source>.json`` instead, with each entity's values
+per time point and the solved ``time`` grid, and the steady-state fixtures are not touched (first solve of each model object), with the
 spec §15.2 fields. Regenerating them is a deliberate, reviewed change (ADR-0011).
 """
 
@@ -70,7 +73,7 @@ def _env(tmp):
     return env
 
 
-def run_one(path, label, backend):
+def run_one(path, label, backend, imodes):
     with tempfile.TemporaryDirectory(prefix="gk-ref-") as tmp:
         work = pathlib.Path(tmp) / "work"
         if path == TEST_MODELS:
@@ -88,7 +91,7 @@ def run_one(path, label, backend):
                 capture_output=True,
                 text=True,
                 check=False,
-                env=_env(tmp),
+                env={**_env(tmp), "GKREF_IMODES": ",".join(map(str, imodes))},
             )
         except subprocess.TimeoutExpired:
             return {"file": label, "timeout": True, "solves": [], "errors": [], "blocked": []}
@@ -176,6 +179,7 @@ def independent_check(raw, values):
 
 def model_entry(r, s):
     raw = s["raw"]
+    steady = s["imode"] in (1, 3)
     key = raw_key(raw)
     parsed = parse_log(s.get("log", ""))
     outs = s["outputs"]
@@ -213,7 +217,10 @@ def model_entry(r, s):
         "attempts": s.get("attempts", 1),
         "log_tail": parsed["log_tail"],
         "values": s.get("values"),
-        "independent_check_of_reference_point": independent_check(raw, s["values"]) if ok else None,
+        "time": s.get("time"),
+        "independent_check_of_reference_point": (
+            independent_check(raw, s["values"]) if ok and steady else None
+        ),
         "raw": raw,
     }
     return entry
@@ -235,8 +242,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", choices=("local", "remote"), required=True)
     ap.add_argument("--only", choices=("all", "tests", "corpus"), default="all")
+    ap.add_argument("--imodes", default="1,3", help="IMODEs to record, e.g. 4")
+    ap.add_argument("--files", default="", help="comma-separated corpus paths to run (default all)")
     ap.add_argument("repo", type=pathlib.Path)
     a = ap.parse_args()
+    imodes = tuple(int(t) for t in a.imodes.split(","))
+    dynamic = imodes != (1, 3)
+    if dynamic and any(i in (1, 3) for i in imodes):
+        ap.error("--imodes takes either the steady-state set 1,3 or dynamic modes only")
+    wanted = {f.strip() for f in a.files.split(",") if f.strip()}
     sys.path.insert(0, str(ROOT / "tools" / "corpus"))  # kkt_check; python -I drops it
     import gekko
 
@@ -249,8 +263,13 @@ def main():
         sources.append((TEST_MODELS, "tools/reference/test_models.py"))
     if a.only in ("all", "corpus"):
         sources += [(p, p.relative_to(repo).as_posix()) for p in corpus_files(repo)]
+    if wanted:
+        sources = [(p, lb) for p, lb in sources if lb in wanted]
+        missing = wanted - {lb for _, lb in sources}
+        if missing:
+            ap.error(f"not in the corpus: {sorted(missing)}")
 
-    out_dir = OUT / a.backend
+    out_dir = OUT / a.backend / ("imode" + "".join(map(str, imodes)) if dynamic else "")
     out_dir.mkdir(parents=True, exist_ok=True)
     header = {
         "schema": FIXTURE_SCHEMA,
@@ -260,16 +279,17 @@ def main():
         "python": platform.python_version(),
         "date": datetime.date.today().isoformat(),
         "corpus_source": f"https://github.com/BYU-PRISM/gekko (MIT) commit {commit}",
-        "generated_by": f"python -I tools/reference/run_reference.py --backend {a.backend} <clone>",
+        "generated_by": "python -I tools/reference/run_reference.py "
+        f"--backend {a.backend}{f' --imodes {a.imodes}' if dynamic else ''} <clone>",
         "note": "REFERENCE ENVIRONMENT OUTPUT (APMonitor ran). Never regenerate in CI.",
     }
     summary = []
     for path, label in sources:
-        r = run_one(path, label, a.backend)
+        r = run_one(path, label, a.backend, imodes)
         solves = r.get("solves", [])
         models = [model_entry(r, s) for s in solves if s.get("call") == 1 and s.get("raw")]
         models.sort(key=lambda e: (e["label"], e["raw_sha256"]))
-        n_out = sum(1 for s in solves if s.get("call") == 1 and s["imode"] not in (1, 3))
+        n_out = sum(1 for s in solves if s.get("call") == 1 and s["imode"] not in imodes)
         print(
             f"{label}: {len(models)} in-scope models "
             f"({sum(e['status'] == 'success' for e in models)} ok), {n_out} other-IMODE, "
@@ -291,7 +311,15 @@ def main():
         if models:
             doc = {**header, "source_file": label, "models": models}
             write_fixture(out_dir / f"{slug(label)}.json", doc)
-    (out_dir / "index.json").write_text(
+    index = out_dir / "index.json"
+    if wanted and index.is_file():
+        # A partial re-freeze (--files) keeps the other files' summary rows.
+        done = {row["file"] for row in summary}
+        old = json.loads(index.read_text(encoding="utf-8")).get("files", [])
+        summary = sorted(
+            [row for row in old if row["file"] not in done] + summary, key=lambda r: r["file"]
+        )
+    index.write_text(
         json.dumps({**header, "files": summary}, indent=1, sort_keys=True) + "\n",
         encoding="utf-8",
     )

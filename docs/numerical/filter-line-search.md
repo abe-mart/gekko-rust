@@ -80,6 +80,15 @@ loop stops when θ does not drop by κ_soc = 0.99.
 **Tiny steps:** if |dzᵢ| ≤ 10 ε (1 + |zᵢ|) for all i, the step is taken without a line search
 (as IPOPT's `tiny_step_tol`).
 
+**Roundoff stall (deviation 4).** When the line search fails (α < α_min) at a point with
+primal infeasibility ≤ tol and the step satisfies max |dzᵢ| / (1 + |zᵢ|) ≤ 1e-12, the full step is
+taken anyway (outside the restoration phase). At such a point θ and φ change only by rounding, so
+no trial can pass the filter, but the multipliers and μ still have to converge. Found on GEKKO's
+`test_cstr_sim.py` (IMODE 4, a stiff Arrhenius CSTR): at iteration 6 the primal step was 1.9e-14
+relative (8× IPOPT's tiny-step tolerance), θ moved between 5.19e-8 and 5.34e-8 with α, φ did not
+change, and the method stopped with `line_search_failed` at complementarity 1.5e-4. With the
+fallback it converges in 15 iterations and matches the frozen IPOPT reference to 4.6e-9.
+
 **Watchdog (deviation 3, not in W&B 2006).** After 10 consecutive shortened steps (α < α_max), the
 iterate is saved and up to 3 full steps are taken without checks. As soon as an iterate is
 acceptable for the saved one (same filter rules, its α_max, its filter), the method continues

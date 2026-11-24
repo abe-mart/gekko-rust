@@ -11,7 +11,7 @@ never renumbered. Superseded ADRs stay and link to their replacement.
 | [0004](0004-initial-crate-consolidation.md) | Start with four crates | Superseded by 0010 |
 | [0005](0005-solver-extension-dispatch-patch.md) | Integrate via a small `SOLVER_EXTENSION` dispatch patch | Proposed (item 4 amended by 0012) |
 | [0006](0006-versioned-two-level-schema.md) | Two-level versioned schema (`raw-gekko`, `ir`) with native PyO3 transfer | Accepted |
-| [0007](0007-initial-linear-solver-backend.md) | Interim solvers first, robust solvers second | Accepted (strategy) |
+| [0007](0007-initial-linear-solver-backend.md) | Interim solvers first, robust solvers second | Accepted (strategy); sparse backend chosen in Phase 5 |
 | [0008](0008-bound-form-constraint-normalization.md) | Normalize constraints to `l ≤ c(x,p) ≤ u` | Accepted |
 | [0009](0009-gekko-object-data-acquisition.md) | How to obtain data for data-driven GEKKO objects | Proposed (option C), confirm in Phase 0 |
 | [0010](0010-five-crate-layout.md) | Five-crate layout from Phase 0 | Accepted |

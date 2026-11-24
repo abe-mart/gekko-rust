@@ -10,6 +10,7 @@ fn opts() -> SolveOptions {
     SolveOptions {
         tol: 1e-8,
         algorithm: ALGO,
+        linear_solver: LINEAR,
         ..Default::default()
     }
 }

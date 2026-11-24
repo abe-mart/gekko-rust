@@ -117,8 +117,12 @@ pub struct RawEntity {
 pub struct RawConst {
     /// Name.
     pub name: String,
-    /// Value.
+    /// Value (NaN when `expr` is set).
     pub value: f64,
+    /// Symbolic value: GEKKO writes `const.value` as text, which may be an expression of earlier
+    /// constants (`c[1].value = c[0] / 2`). Folded to a number during lowering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expr: Option<String>,
 }
 
 /// A named intermediate.

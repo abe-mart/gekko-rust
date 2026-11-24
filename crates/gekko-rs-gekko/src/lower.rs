@@ -11,7 +11,8 @@ use crate::raw::{EntityClass, OptionValue, RawEntity, RawModel, RawValue, RAW_SC
 use gekko_rs_core::builder::origin;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
 use gekko_rs_core::ids::ExprId;
-use gekko_rs_core::model::Sense;
+use gekko_rs_core::model::{Sense, Values};
+use gekko_rs_core::transcribe::{transcribe, Transcription};
 use gekko_rs_core::{Model, ModelBuilder};
 use std::collections::HashMap;
 
@@ -24,8 +25,11 @@ pub enum LowerPurpose {
     Solve,
 }
 
-/// IMODEs whose lowering is implemented so far (steady-state simulation and optimization).
-const SUPPORTED_IMODES: [i64; 2] = [1, 3];
+/// IMODEs whose lowering is implemented so far: steady-state simulation and optimization, and
+/// simultaneous dynamic simulation (collocation, docs/numerical/collocation.md).
+const SUPPORTED_IMODES: [i64; 3] = [1, 3, 4];
+/// Steady-state IMODEs (scalar values only).
+const STEADY_IMODES: [i64; 2] = [1, 3];
 
 #[derive(Clone, Copy)]
 enum Sym {
@@ -196,6 +200,17 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         .get("IMODE")
         .and_then(OptionValue::as_f64)
         .unwrap_or(3.0) as i64;
+    let dynamic = !STEADY_IMODES.contains(&imode);
+    let n_time = raw.time.as_ref().map_or(0, Vec::len);
+    if dynamic && SUPPORTED_IMODES.contains(&imode) && n_time < 2 {
+        diags.push(
+            Diagnostic::new(
+                ErrorKind::InvalidModel,
+                format!("IMODE={imode} needs m.time with at least 2 points, got {n_time}"),
+            )
+            .entity("m.time"),
+        );
+    }
     if !SUPPORTED_IMODES.contains(&imode) {
         diags.push(
             unsupported(
@@ -360,12 +375,40 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     };
 
     for c in &raw.constants {
-        b.constant(&c.name, c.value);
+        let value = match &c.expr {
+            None => c.value,
+            Some(text) => {
+                // A constant defined by an expression of earlier constants: fold it.
+                let label = format!("constant {}", c.name);
+                let folded = parse_expression(text)
+                    .map_err(|d| d.entity(label.clone()))
+                    .and_then(|(ast, root)| {
+                        resolve(&ast, root, &syms, &mut b, text, &label, false)
+                    })
+                    .and_then(|e| match b.model().exprs.node(e) {
+                        gekko_rs_core::Node::Const(v) => Ok(v),
+                        _ => Err(Diagnostic::new(
+                            ErrorKind::InvalidModel,
+                            "a constant's value must be a number or an expression of earlier constants",
+                        )
+                        .entity(label.clone())
+                        .at(text.clone(), None)),
+                    });
+                match folded {
+                    Ok(v) => v,
+                    Err(d) => {
+                        diags.push(d);
+                        0.0
+                    }
+                }
+            }
+        };
+        b.constant(&c.name, value);
         define(
             &mut syms,
             &mut diags,
             &c.name,
-            Sym::Const(c.value),
+            Sym::Const(value),
             "constant",
         );
     }
@@ -379,6 +422,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             define(&mut syms, &mut diags, &p.name, Sym::Var(id), "parameter");
         } else {
             let id = b.parameter(&p.name, value, p.lower, p.upper);
+            if let Some(t) = trajectory(p, dynamic, n_time, &mut diags) {
+                b.set_parameter_values(id, t);
+            }
             define(&mut syms, &mut diags, &p.name, Sym::Param(id), "parameter");
         }
     }
@@ -401,6 +447,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
         }
         let id = b.variable(&v.name, value, v.lower, v.upper);
+        if let Some(t) = trajectory(v, dynamic, n_time, &mut diags) {
+            b.set_variable_values(id, t);
+        }
         define(&mut syms, &mut diags, &v.name, Sym::Var(id), "variable");
     }
     for (alias, target) in &aliases {
@@ -413,19 +462,21 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     for it in &raw.intermediates {
         let label = format!("intermediate {}", it.name);
         match parse_expression(&it.expr) {
-            Ok((ast, root)) => match resolve(&ast, root, &syms, &mut b, &it.expr, &label) {
-                Ok(e) => {
-                    b.intermediate(&it.name, e);
-                    define(
-                        &mut syms,
-                        &mut diags,
-                        &it.name,
-                        Sym::Inter(e),
-                        "intermediate",
-                    );
+            Ok((ast, root)) => {
+                match resolve(&ast, root, &syms, &mut b, &it.expr, &label, dynamic) {
+                    Ok(e) => {
+                        b.intermediate(&it.name, e);
+                        define(
+                            &mut syms,
+                            &mut diags,
+                            &it.name,
+                            Sym::Inter(e),
+                            "intermediate",
+                        );
+                    }
+                    Err(d) => diags.push(d),
                 }
-                Err(d) => diags.push(d),
-            },
+            }
             Err(d) => diags.push(d.entity(label)),
         }
     }
@@ -440,8 +491,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 continue;
             }
         };
-        let lhs = resolve(&pe.ast, pe.lhs, &syms, &mut b, src, &label);
-        let rhs = resolve(&pe.ast, pe.rhs, &syms, &mut b, src, &label);
+        let lhs = resolve(&pe.ast, pe.lhs, &syms, &mut b, src, &label, dynamic);
+        let rhs = resolve(&pe.ast, pe.rhs, &syms, &mut b, src, &label, dynamic);
         match (lhs, rhs) {
             (Ok(l), Ok(r)) => {
                 let o = origin(label, Some(src));
@@ -521,16 +572,18 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     for (k, src) in raw.objectives.iter().enumerate() {
         let label = format!("objective {}", k + 1);
         match parse_objective(src) {
-            Ok((sense, ast, root, _)) => match resolve(&ast, root, &syms, &mut b, src, &label) {
-                Ok(e) => {
-                    let s = match sense {
-                        ObjSense::Minimize => Sense::Minimize,
-                        ObjSense::Maximize => Sense::Maximize,
-                    };
-                    b.objective(e, s, origin(label, Some(src)));
+            Ok((sense, ast, root, _)) => {
+                match resolve(&ast, root, &syms, &mut b, src, &label, dynamic) {
+                    Ok(e) => {
+                        let s = match sense {
+                            ObjSense::Minimize => Sense::Minimize,
+                            ObjSense::Maximize => Sense::Maximize,
+                        };
+                        b.objective(e, s, origin(label, Some(src)));
+                    }
+                    Err(d) => diags.push(d),
                 }
-                Err(d) => diags.push(d),
-            },
+            }
             Err(d) => diags.push(d.entity(label)),
         }
     }
@@ -540,6 +593,42 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     } else {
         Err(ModelError { diagnostics: diags })
     }
+}
+
+/// The IMODE of a raw model (GEKKO's default is 3).
+pub fn imode(raw: &RawModel) -> i64 {
+    raw.global_options
+        .get("IMODE")
+        .and_then(OptionValue::as_f64)
+        .unwrap_or(3.0) as i64
+}
+
+/// Lower a dynamic (IMODE 4) model and transcribe it on `m.time` with `NODES` collocation points
+/// per interval (docs/numerical/collocation.md).
+pub fn lower_dynamic(raw: &RawModel, purpose: LowerPurpose) -> Result<Transcription, ModelError> {
+    let model = lower(raw, purpose)?;
+    let nodes = raw
+        .global_options
+        .get("NODES")
+        .and_then(OptionValue::as_f64)
+        .unwrap_or(2.0);
+    if nodes.fract() != 0.0 || nodes < 0.0 {
+        return Err(Diagnostic::new(
+            ErrorKind::InvalidModel,
+            format!("NODES={nodes} is not a whole number"),
+        )
+        .entity("m.options.NODES")
+        .into());
+    }
+    let time = raw.time.clone().unwrap_or_default();
+    transcribe(&model, &time, nodes as usize).map_err(|mut e| {
+        for d in &mut e.diagnostics {
+            if d.entity.is_none() {
+                d.entity = Some("m.time / m.options.NODES".into());
+            }
+        }
+        e
+    })
 }
 
 /// Collect all diagnostics without producing a model (for `gekko_rust.check`).
@@ -591,10 +680,28 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
             .entity(format!("{what} {}", e.name)),
         );
     }
+    // A measurement feeds back into the model (APMonitor FSTATUS); its effect on the value is
+    // not specified yet (contracts §4.4, OQ-3). hw_MHEandMPC.py shows an MV in IMODE 4 taking
+    // its MEAS value over the whole horizon, so ignoring it would give a wrong answer.
+    let meas_feature = match e.class {
+        EntityClass::MV => Some("mv.meas"),
+        EntityClass::FV => Some("fv.meas"),
+        EntityClass::SV => Some("sv.meas"),
+        EntityClass::CV => Some("cv.meas"),
+        EntityClass::Param | EntityClass::Var => None,
+    };
+    if let (Some(feature), true) = (meas_feature, e.options.contains_key("MEAS")) {
+        diags.push(
+            unsupported("MEAS (measurement feedback) is not supported yet", feature)
+                .entity(format!("{what} {}", e.name))
+                .remedy(format!("set {}.VALUE instead of MEAS", e.name)),
+        );
+    }
     match e.class {
         EntityClass::Param | EntityClass::Var => {}
         EntityClass::FV => {
-            if fv_status(e) != 0.0 && imode != 3 && imode != 1 {
+            // Simulation (IMODE 1 and 4) has no degrees of freedom: STATUS has no effect (A-11).
+            if fv_status(e) != 0.0 && ![1, 3, 4].contains(&imode) {
                 diags.push(
                     unsupported(
                         "FV with STATUS=1 is supported only in IMODE 3 (steady-state optimization)",
@@ -604,29 +711,72 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
                 );
             }
         }
+        // IMODE 4 is simulation: an MV is an input trajectory, SV and CV are state variables, and
+        // their tuning options have no effect (A-16).
+        EntityClass::MV if imode == 4 => {}
+        EntityClass::SV | EntityClass::CV if imode == 4 => {}
         EntityClass::MV => diags.push(
-            unsupported("MV is not supported yet (Phase 6)", "entity.mv")
-                .entity(format!("parameter {}", e.name)),
+            unsupported(
+                "MV is supported only in IMODE 4 (simulation) so far",
+                "entity.mv",
+            )
+            .entity(format!("parameter {}", e.name)),
         ),
         EntityClass::SV => diags.push(
-            unsupported("SV is not supported yet (Phase 5)", "entity.sv")
-                .entity(format!("variable {}", e.name)),
+            unsupported(
+                "SV is supported only in IMODE 4 (simulation) so far",
+                "entity.sv",
+            )
+            .entity(format!("variable {}", e.name)),
         ),
         EntityClass::CV => diags.push(
-            unsupported("CV is not supported yet (Phase 6)", "entity.cv")
-                .entity(format!("variable {}", e.name)),
+            unsupported(
+                "CV is supported only in IMODE 4 (simulation) so far",
+                "entity.cv",
+            )
+            .entity(format!("variable {}", e.name)),
         ),
     }
 }
 
 /// Steady-state value of an entity (GEKKO IMODE 1/3 allow scalars only).
+/// Dynamic modes: an array value with one entry per time point becomes a trajectory. A scalar
+/// (or one-element array) stays a scalar and is used at every time point.
+fn trajectory(
+    e: &RawEntity,
+    dynamic: bool,
+    n_time: usize,
+    diags: &mut Vec<Diagnostic>,
+) -> Option<Values> {
+    match (&e.value, dynamic) {
+        (RawValue::Array(a), true) if a.len() > 1 => {
+            if a.len() == n_time {
+                Some(Values::Trajectory(a.clone()))
+            } else {
+                diags.push(
+                    Diagnostic::new(
+                        ErrorKind::InvalidModel,
+                        format!(
+                            "{} values for a time grid of {n_time} points (m.time)",
+                            a.len()
+                        ),
+                    )
+                    .entity(format!("entity {}", e.name)),
+                );
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 fn entity_scalar(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) -> f64 {
     let what = format!("entity {}", e.name);
     match &e.value {
         RawValue::Scalar(v) => *v,
         RawValue::Array(a) if a.len() == 1 => a[0],
         RawValue::Array(a) => {
-            if SUPPORTED_IMODES.contains(&imode) {
+            if STEADY_IMODES.contains(&imode) {
                 diags.push(
                     Diagnostic::new(
                         ErrorKind::InvalidModel,
@@ -659,6 +809,7 @@ fn resolve(
     b: &mut ModelBuilder,
     src: &str,
     label: &str,
+    dynamic: bool,
 ) -> Result<ExprId, Diagnostic> {
     let mut ids: Vec<Option<ExprId>> = vec![None; root + 1];
     // Only nodes reachable from root (both sides of an equation share one arena).
@@ -691,12 +842,19 @@ fn resolve(
                 Some(Sym::Param(p)) => b.param(*p),
                 Some(Sym::Inter(e)) => *e,
                 None => {
-                    return Err(Diagnostic::new(ErrorKind::UnknownName, format!("unknown name '{name}'"))
-                        .entity(label)
-                        .at(src, Some(n.span)))
+                    return Err(Diagnostic::new(
+                        ErrorKind::UnknownName,
+                        format!("unknown name '{name}'"),
+                    )
+                    .entity(label)
+                    .at(src, Some(n.span)))
                 }
             },
             AstKind::Deriv(name) => {
+                if let (true, Some(Sym::Var(v))) = (dynamic, syms.get(name)) {
+                    ids[i] = Some(b.deriv(*v));
+                    continue;
+                }
                 return Err(match syms.get(name) {
                     Some(Sym::Var(_)) => unsupported(
                         format!("time derivative ${name} requires a dynamic IMODE (4-9), supported from Phase 5"),
@@ -705,7 +863,7 @@ fn resolve(
                     _ => Diagnostic::new(ErrorKind::UnknownName, format!("'${name}' does not refer to a variable")),
                 }
                 .entity(label)
-                .at(src, Some(n.span)))
+                .at(src, Some(n.span)));
             }
             AstKind::Neg(a) => {
                 let x = get(&ids, *a);
@@ -767,10 +925,18 @@ mod tests {
     #[test]
     fn intermediates_constants_objectives() {
         let mut r = base();
-        r.constants = vec![RawConst {
-            name: "k".into(),
-            value: 2.0,
-        }];
+        r.constants = vec![
+            RawConst {
+                name: "k".into(),
+                value: 2.0,
+                expr: None,
+            },
+            RawConst {
+                name: "k2".into(),
+                value: f64::NAN,
+                expr: Some("((k)/(2))".into()),
+            },
+        ];
         r.variables = vec![var("x", 3.0)];
         r.intermediates = vec![
             RawIntermediate {
@@ -796,6 +962,27 @@ mod tests {
         );
         let con = &c.model().constraints.as_slice()[0];
         assert_eq!((con.lower, con.upper), (f64::NEG_INFINITY, 0.0));
+    }
+
+    #[test]
+    fn symbolic_constants_fold() {
+        let mut r = base();
+        let k = |name: &str, value: f64, expr: Option<&str>| RawConst {
+            name: name.into(),
+            value,
+            expr: expr.map(Into::into),
+        };
+        r.constants = vec![k("c0", 0.03, None), k("c1", f64::NAN, Some("((c0)/(2))"))];
+        r.variables = vec![var("x", 0.0)];
+        r.equations = vec!["x=c1".into()];
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Evaluate).unwrap()).unwrap();
+        assert_eq!(c.evaluate_constraints(&[0.0], &[]).unwrap(), vec![-0.015]);
+        r.constants[1].expr = Some("((x)/(2))".into());
+        let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
+        assert!(e
+            .diagnostics
+            .iter()
+            .any(|d| d.entity.as_deref() == Some("constant c1")));
     }
 
     #[test]
@@ -932,5 +1119,25 @@ mod tests {
         r.global_options.insert("IMODE".into(), OptionValue::Int(1));
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);
+    }
+
+    #[test]
+    fn measurements_are_rejected() {
+        // hw_MHEandMPC.py: `p.u.MEAS = 2.9` on an MV in IMODE 4.
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(4));
+        r.time = Some(vec![0.0, 0.5]);
+        let mut u = var("u", 0.0);
+        u.class = EntityClass::MV;
+        u.options.insert("MEAS".into(), OptionValue::Float(2.9));
+        r.parameters = vec![u];
+        r.variables = vec![var("y", 0.0)];
+        r.equations = vec!["$y=u-y".into()];
+        let e = lower(&r, LowerPurpose::Solve).unwrap_err();
+        let d = &e.diagnostics[0];
+        assert_eq!(d.feature.as_deref(), Some("mv.meas"));
+        assert_eq!(d.entity.as_deref(), Some("parameter u"));
+        r.parameters[0].options.clear();
+        assert!(lower_dynamic(&r, LowerPurpose::Solve).is_ok());
     }
 }

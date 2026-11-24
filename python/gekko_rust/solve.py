@@ -3,8 +3,8 @@
 The result write-back mirrors GEKKO's own ``load_results`` + ``load_JSON`` (integration
 contracts §9) without touching any file or any part of GEKKO's APMonitor path:
 
-* every parameter, variable and intermediate gets ``VALUE`` as a Python list (length 1 for the
-  steady-state modes supported here) and ``value.change = False``;
+* every parameter, variable and intermediate gets ``VALUE`` as a Python list (length 1 in the
+  steady-state modes, one value per ``m.time`` point in IMODE 4) and ``value.change = False``;
 * the global outputs ``APPSTATUS``, ``SOLVESTATUS``, ``OBJFCNVAL``, ``ITERATIONS`` and
   ``SOLVETIME`` are written, and ``CYCLECOUNT`` is incremented, on success;
 * on failure ``APPSTATUS`` and ``SOLVESTATUS`` are set to ``0`` (GEKKO's defaults read as
@@ -57,6 +57,9 @@ class RustSolveResult:
     ``intermediates`` / ``intermediate_names``, ``constraints``, ``constraint_labels``,
     ``lambda_`` (constraint multipliers), ``z_lower``, ``z_upper`` (bound multipliers),
     ``log`` (list of dicts with :data:`LOG_COLUMNS`), ``options`` (what the solver used).
+    Dynamic models also have ``time`` and ``trajectories`` (GEKKO name → values on ``time``);
+    their ``x``, ``parameters`` and ``intermediates`` belong to the transcribed model, one entry
+    per variable, parameter or intermediate per collocation node (``name[k]``, ``name[k.j]``).
     """
 
     def __init__(self, report: dict, compiled: Any, p: list, options: dict):
@@ -84,6 +87,18 @@ class RustSolveResult:
         self.z_upper: list = list(report["z_upper"])
         self.log: list = [dict(zip(LOG_COLUMNS, row)) for row in report["log"]]
         self.options: dict = dict(options)
+        # Dynamic modes (IMODE 4): the time grid and each GEKKO entity's values on it.
+        self.time: list | None = None
+        self.trajectories: dict = {}
+        time = compiled.time
+        if time is not None:
+            self.time = list(time)
+            for name, ix in compiled.trajectory_variables:
+                self.trajectories[name] = [self.x[i] for i in ix]
+            for name, ix in compiled.trajectory_parameters:
+                self.trajectories[name] = [self.parameters[i] for i in ix]
+            for name, ix in compiled.trajectory_intermediates:
+                self.trajectories[name] = [self.intermediates[i] for i in ix]
 
     def __repr__(self) -> str:
         return (
@@ -156,6 +171,9 @@ def _set_output(m: Any, name: str, value: Any) -> None:
 
 
 def _write_back(m: Any, res: RustSolveResult) -> None:
+    if res.time is not None:
+        _write_back_dynamic(m, res)
+        return
     values = dict(zip(res.variable_names, res.x))
     values.update(zip(res.parameter_names, res.parameters))
     # A variable merged by Connection(a, b) takes its target's value (A-14).
@@ -173,8 +191,24 @@ def _write_back(m: Any, res: RustSolveResult) -> None:
             i.value.change = False
 
 
+def _write_back_dynamic(m: Any, res: RustSolveResult) -> None:
+    # As load_JSON after a dynamic APMonitor solve: VALUE holds one value per time point.
+    traj = dict(res.trajectories)
+    traj.update({alias: traj[target] for alias, target in res.aliases if target in traj})
+    for e in list(m._parameters) + list(m._variables):
+        name = e.__dict__["NAME"]
+        if name in traj:
+            e.VALUE = list(traj[name])
+            e.value.change = False
+    for i in m._intermediates:
+        name = i.__dict__["NAME"]
+        if name in traj:
+            i.value.value = list(traj[name])
+            i.value.change = False
+
+
 def solve(m: Any, disp: bool = True, debug: int = 1, algorithm: str = "filter") -> RustSolveResult:
-    """Solve the GEKKO model ``m`` in Rust (IMODE 1 and 3) and write the results back.
+    """Solve the GEKKO model ``m`` in Rust (IMODE 1, 3 and 4) and write the results back.
 
     Equivalent in effect to ``m.solve(disp, debug)`` with ``m.options.SOLVER_EXTENSION =
     "RUST"`` once :func:`install_extension` (or the GEKKO patch) is in place. Never runs

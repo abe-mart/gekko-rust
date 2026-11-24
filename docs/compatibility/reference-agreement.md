@@ -19,16 +19,16 @@ References are frozen fixtures from the separately labelled reference environmen
 | both fail | 9 | 7 |
 | different local optimum (reference lower) | 1 | 1 |
 | different local optimum (rust lower) | 7 | 6 |
-| match | 154 | 155 |
-| reference point fails KKT | 12 | 11 |
-| rust fails, reference solves | 4 | 6 |
+| match | 155 | 156 |
+| reference point fails KKT (rust lower) | 12 | 11 |
+| rust fails, reference solves | 3 | 5 |
 | rust solves, reference fails | 2 | 2 |
 | same objective, other point | 4 | 5 |
 | **total** | 212 | 212 |
 
-**Drop-in rate against `local` references:** 158/212 (75%) of in-scope corpus models match (roadmap §6 definition).
+**Against `local` references:** 159/212 (75%) of in-scope corpus models agree; **180/212 (85%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
-**Drop-in rate against `remote` references:** 160/212 (75%) of in-scope corpus models match (roadmap §6 definition).
+**Against `remote` references:** 161/212 (76%) of in-scope corpus models agree; **180/212 (85%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
 ## Summary: tests
 
@@ -55,6 +55,47 @@ Corpus models that solve the same problem from several starting points (everythi
 | examples/rosenbrock_ndim.py | 10 | 10 | 2.09555e-25 | 10 | 5.37253e-11 | same selection | 10 | 5.37253e-11 | same selection |
 | examples/rosenbrock_ndim.py | 10 | 10 | 9.44681e-26 | 10 | 1.6208e-16 | same selection | 10 | 0 | same selection |
 | examples/rosenbrock_ndim.py | 10 | 10 | 5.02948e-28 | 10 | 3.64061e-16 | same selection | 10 | 3.64061e-16 | same selection |
+
+## Dynamic simulation (IMODE 4)
+
+Fixtures in `tests/fixtures/reference/<backend>/imode4/`. Rust transcribes the model by collocation (docs/numerical/collocation.md) and solves it with the same tolerance mapping; agreement means every variable at every time point is within 0.0001·(1+|ref|). `x err` is the largest such relative difference. Where they differ and the transcription has no interior nodes (NODES = 2), the reference trajectory is placed in the same transcription and its equation violation compared with Rust's (`rust more accurate` when Rust's is no larger). `rust solves, reference fails` counts as better only when Rust's trajectory is feasible.
+
+| Verdict | local | remote |
+|---|---|---|
+| blocked by unsupported feature | 4 | 4 |
+| match | 15 | 14 |
+| rust more accurate | 2 | 2 |
+| rust solves, reference fails | 1 | 2 |
+| **total** | 22 | 22 |
+
+**Against `local` IMODE 4 references:** 15/22 agree; **18/22 are as good or better**.
+
+**Against `remote` IMODE 4 references:** 14/22 agree; **18/22 are as good or better**.
+
+| Model | Grid | Rust status (iterations) | local verdict | local x err | remote verdict | remote x err |
+|---|---|---|---|---|---|---|
+| examples/gekko_18examples.ipynb#0139c71aad3d | 81 pts, NODES 2 | converged (1) | match | 4.3e-11 (v1[77]) | match | 4.3e-11 (v1[77]) |
+| examples/test_cstr_sim.py#0803d465060e | 21 pts, NODES 3 | converged (15) | match | 4.6e-09 (v3[2]) | match | 1.5e-11 (t[11]) |
+| examples/pend2.py#098456595212 | 100 pts, NODES 3 | converged (5) | match | 3.6e-11 (v3[87]) | match | 3.6e-11 (v3[87]) |
+| examples/pend1.py#1d96b849cf33 | 100 pts, NODES 3 | converged (90) | rust solves, reference fails |  | rust solves, reference fails |  |
+| examples/hw_NMPC.py#2e3df2ba7ee0 | 2 pts, NODES 3 | blocked: mv.meas | | | | |
+| docs/gekko_examples.ipynb#498ddbef0539 | 50 pts, NODES 3 | converged (1) | match | 2.1e-11 (v1[9]) | match | 2.1e-11 (v1[9]) |
+| examples/test_delay.py#600e72ef48f1 | 9 pts, NODES 2 | blocked: obj.arx | | | | |
+| examples/exam_2015_2.py#6c786aeeaaae | 31 pts, NODES 3 | converged (7) | match | 1.5e-09 (v1[5]) | rust solves, reference fails |  |
+| examples/pend3.py#72cb992f37e6 | 100 pts, NODES 3 | converged (5) | match | 2.1e-08 (v5[91]) | match | 2.1e-08 (v5[91]) |
+| examples/mpc_closedloop.py#873347a47b64 | 2 pts, NODES 4 | converged (1) | match | 4.6e-10 (v1[1]) | match | 4.6e-10 (v1[1]) |
+| examples/mhe_example.py#88938a0c1f0d | 2 pts, NODES 3 | blocked: mv.meas | | | | |
+| examples/hw_skydive.py#8baba57d66a8 | 91 pts, NODES 2 | converged (11) | match | 1.4e-09 (v6[90]) | match | 1.4e-09 (v6[90]) |
+| docs/gekko_examples.ipynb#9a18f857e8e1 | 51 pts, NODES 2 | converged (1) | match | 1.8e-11 (v1[47]) | match | 1.8e-11 (v1[47]) |
+| examples/gekko_18examples.ipynb#b899dd353c06 | 51 pts, NODES 2 | converged (1) | match | 1.8e-11 (v1[47]) | match | 1.8e-11 (v1[47]) |
+| examples/pend0.py#c4d2cab3f1f2 | 100 pts, NODES 3 | converged (25) | match | 5.1e-07 (v3[89]) | match | 5.1e-07 (v3[89]) |
+| examples/gekko_18examples.ipynb#c4f8c2a33e3f | 100 pts, NODES 2 | converged (1) | match | 2.0e-11 (v1[26]) | match | 2.0e-11 (v1[26]) |
+| examples/hw_collocation.py#c69c98c53e27 | 2 pts, NODES 2 | converged (4) | match | 2.1e-12 (v1[1]) | match | 2.1e-12 (v1[1]) |
+| examples/test_2nd_order_ODE.py#d7f312c22583 | 41 pts, NODES 3 | converged (2) | match | 2.1e-11 (v1[9]) | match | 2.1e-11 (v1[9]) |
+| examples/hw_MHEandMPC.py#d9072f870025 | 2 pts, NODES 2 | blocked: mv.meas | | | | |
+| docs/gekko_examples.ipynb#e141ec16a20e | 81 pts, NODES 2 | converged (1) | match | 4.3e-11 (v1[77]) | match | 4.3e-11 (v1[77]) |
+| e2e/hw_reservoirs_test.py#e77c34beda20 | 13 pts, NODES 2 | converged (7) | rust more accurate | 4.2e-04 (v12[12]); violation rust 3.0e-07, ref 8.1e-07 | rust more accurate | 4.3e-04 (v12[1]); violation rust 3.0e-07, ref 5.6e-07 |
+| examples/hw_reservoirs.py#e77c34beda20 | 13 pts, NODES 2 | converged (7) | rust more accurate | 4.2e-04 (v12[12]); violation rust 3.0e-07, ref 8.1e-07 | rust more accurate | 4.3e-04 (v12[1]); violation rust 3.0e-07, ref 5.6e-07 |
 
 ## Corpus models blocked in Rust
 
@@ -175,10 +216,10 @@ Corpus models that solve the same problem from several starting points (everythi
 | corpus | examples/rosenbrock_ndim.py#062b74cedec3 | match | 6.60954e-09 | APOPT (v1.0) | match | 5.78934e-09 | APOPT (v1.0) | 1.76123e-27 | 5.8e-09 | 1.5e-06 |
 | corpus | examples/rosenbrock_ndim.py#067f9fc1d63a | match | 1.29219e-09 | APOPT (v1.0) | match | 1.29219e-09 | APOPT (v1.0) | 7.1363e-18 | 1.3e-09 | 2.4e-05 |
 | corpus | examples/rosenbrock_ndim.py#0c20a6eb199e | match | 1.13604e-13 | APOPT (v1.0) | match | 1.13604e-13 | APOPT (v1.0) | 5.02948e-28 | 1.1e-13 | 3.4e-07 |
-| corpus | examples/rosenbrock_ndim.py#108ec96ed11b | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 4.17357e-28 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#108ec96ed11b | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 4.17357e-28 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#1465cd57d020 | match | 9.36897e-09 | APOPT (v1.0) | match | 9.36897e-09 | APOPT (v1.0) | 9.56616e-22 | 9.4e-09 | 2.0e-05 |
 | corpus | examples/rosenbrock_ndim.py#1b5444373d44 | match | 4.80817e-08 | APOPT (v1.0) | match | 1.06902e-09 | APOPT (v1.0) | 7.01071e-25 | 1.1e-09 | 8.5e-06 |
-| corpus | examples/rosenbrock_ndim.py#1d0b586af67a | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 1.43173e-15 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#1d0b586af67a | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 1.43173e-15 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#1e0fef6c0ae6 | match | 4.79521e-10 | APOPT (v1.0) | match | 4.79551e-10 | APOPT (v1.0) | 1.29965e-19 | 4.8e-10 | 3.7e-06 |
 | corpus | examples/rosenbrock_ndim.py#286e84c4f0c0 | match | 1.30635e-11 | APOPT (v1.0) | match | 1.30635e-11 | APOPT (v1.0) | 2.05488e-24 | 1.3e-11 | 4.2e-07 |
 | corpus | examples/rosenbrock_ndim.py#2878b1a286b4 | match | 1.05832e-15 | APOPT (v1.0) | match | 1.05832e-15 | APOPT (v1.0) | 4.72735e-23 | 1.1e-15 | 1.6e-08 |
@@ -188,14 +229,14 @@ Corpus models that solve the same problem from several starting points (everythi
 | corpus | examples/rosenbrock_ndim.py#2e7b46710222 | match | 1.46262e-09 | APOPT (v1.0) | match | 1.46262e-09 | APOPT (v1.0) | 7.18588e-17 | 1.5e-09 | 1.1e-05 |
 | corpus | examples/rosenbrock_ndim.py#2f5fea969ef5 | match | 9.27317e-09 | APOPT (v1.0) | match | 6.22998e-08 | APOPT (v1.0) | 6.96367e-28 | 6.2e-08 | 4.5e-05 |
 | corpus | examples/rosenbrock_ndim.py#311772f3fb2d | match | 3.81417e-10 | APOPT (v1.0) | match | 3.81417e-10 | APOPT (v1.0) | 1.12855e-16 | 3.8e-10 | 9.4e-07 |
-| corpus | examples/rosenbrock_ndim.py#316485cd387c | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 5.22922e-17 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#316485cd387c | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 5.22922e-17 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#31fbbcee2a33 | match | 1.6208e-16 | APOPT (v1.0) | match | 1.6208e-16 | APOPT (v1.0) | 1.30667e-21 | 1.6e-16 | 4.3e-09 |
 | corpus | examples/rosenbrock_ndim.py#322f3f887820 | match | 2.12342e-08 | APOPT (v1.0) | match | 7.63272e-09 | APOPT (v1.0) | 5.10005e-15 | 7.6e-09 | 6.2e-06 |
 | corpus | examples/rosenbrock_ndim.py#32967adad6f9 | match | 1.20939e-11 | APOPT (v1.0) | match | 1.20939e-11 | APOPT (v1.0) | 3.92716e-24 | 1.2e-11 | 2.7e-07 |
 | corpus | examples/rosenbrock_ndim.py#3903987a9383 | match | 5.18049e-14 | APOPT (v1.0) | match | 5.18049e-14 | APOPT (v1.0) | 8.78802e-19 | 5.2e-14 | 2.0e-07 |
-| corpus | examples/rosenbrock_ndim.py#3e85ba732de1 | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 8.74897e-24 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#3e85ba732de1 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 8.74897e-24 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#4721cf470dd0 | match | 1.41029e-09 | APOPT (v1.0) | match | 1.41029e-09 | APOPT (v1.0) | 7.57165e-23 | 1.4e-09 | 1.5e-05 |
-| corpus | examples/rosenbrock_ndim.py#49221d6a44d2 | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 7.30436e-28 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#49221d6a44d2 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 7.30436e-28 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#4dc7eb0ba672 | match | 2.4817e-08 | APOPT (v1.0) | match | 1.30843e-08 | APOPT (v1.0) | 2.38709e-20 | 1.3e-08 | 4.8e-05 |
 | corpus | examples/rosenbrock_ndim.py#505c14b25acb | match | 5.06687e-10 | APOPT (v1.0) | match | 5.06687e-10 | APOPT (v1.0) | 1.34185e-17 | 5.1e-10 | 8.0e-07 |
 | corpus | examples/rosenbrock_ndim.py#54bb4c93807a | match | 1.95637e-08 | APOPT (v1.0) | match | 2.65847e-08 | APOPT (v1.0) | 1.28944e-27 | 2.7e-08 | 2.4e-05 |
@@ -206,7 +247,7 @@ Corpus models that solve the same problem from several starting points (everythi
 | corpus | examples/rosenbrock_ndim.py#6e9eab80577d | match | 4.75037e-08 | APOPT (v1.0) | match | 6.11511e-08 | APOPT (v1.0) | 8.20063e-19 | 6.1e-08 | 8.9e-06 |
 | corpus | examples/rosenbrock_ndim.py#6f30c5d789b1 | match | 1.98241e-08 | APOPT (v1.0) | match | 1.98241e-08 | APOPT (v1.0) | 1.16571e-19 | 2.0e-08 | 7.3e-05 |
 | corpus | examples/rosenbrock_ndim.py#7777da825cb0 | match | 1.01178e-08 | APOPT (v1.0) | match | 1.01178e-08 | APOPT (v1.0) | 3.57266e-18 | 1.0e-08 | 1.1e-05 |
-| corpus | examples/rosenbrock_ndim.py#78d950050673 | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 8.26216e-19 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#78d950050673 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 8.26216e-19 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#7b0c50b53497 | match | 1.67035e-08 | APOPT (v1.0) | match | 1.8895e-09 | APOPT (v1.0) | 4.02404e-25 | 1.9e-09 | 2.6e-05 |
 | corpus | examples/rosenbrock_ndim.py#7c4c98e46e65 | match | 1.47575e-08 | APOPT (v1.0) | match | 1.47551e-08 | APOPT (v1.0) | 2.09555e-25 | 1.5e-08 | 1.8e-05 |
 | corpus | examples/rosenbrock_ndim.py#7cc8a15b4258 | match | 1.23982e-08 | APOPT (v1.0) | match | 1.11166e-08 | APOPT (v1.0) | 2.0692e-21 | 1.1e-08 | 2.5e-05 |
@@ -226,28 +267,28 @@ Corpus models that solve the same problem from several starting points (everythi
 | corpus | examples/rosenbrock_ndim.py#98a8fbfcffe2 | same objective, other point | 5.24201e-08 | APOPT (v1.0) | same objective, other point | 5.24202e-08 | APOPT (v1.0) | 3.42236e-16 | 5.2e-08 | 1.2e-04 |
 | corpus | examples/rosenbrock_ndim.py#9cb7bbc8acad | match | 3.15642e-07 | APOPT (v1.0) | match | 1.85679e-08 | APOPT (v1.0) | 1.19625e-26 | 1.9e-08 | 3.9e-05 |
 | corpus | examples/rosenbrock_ndim.py#a24ec64cf39b | match | 4.32406e-16 | APOPT (v1.0) | match | 4.32406e-16 | APOPT (v1.0) | 6.76213e-18 | 4.3e-16 | 2.2e-08 |
-| corpus | examples/rosenbrock_ndim.py#a4e34f811023 | reference point fails KKT | 3.98662 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 6.25247e-21 | 6.3e-21 | 1.6e-12 |
+| corpus | examples/rosenbrock_ndim.py#a4e34f811023 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 6.25247e-21 | 6.3e-21 | 1.6e-12 |
 | corpus | examples/rosenbrock_ndim.py#aca2ad9009b1 | match | 6.93896e-13 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | 9.44681e-26 | 9.4e-26 | 3.0e-13 |
 | corpus | examples/rosenbrock_ndim.py#ae7cdeaeb31f | same objective, other point | 1.39104e-07 | APOPT (v1.0) | match | 3.61172e-08 | APOPT (v1.0) | 8.20057e-25 | 3.6e-08 | 9.0e-06 |
 | corpus | examples/rosenbrock_ndim.py#b4aae39f6b48 | match | 1.16995e-09 | APOPT (v1.0) | match | 1.52525e-08 | APOPT (v1.0) | 2.2368e-16 | 1.5e-08 | 5.3e-06 |
 | corpus | examples/rosenbrock_ndim.py#b7affa98e58e | match | 4.86829e-11 | APOPT (v1.0) | match | 4.86829e-11 | APOPT (v1.0) | 6.6215e-29 | 4.9e-11 | 1.2e-06 |
 | corpus | examples/rosenbrock_ndim.py#b88955b43922 | match | 2.42986e-08 | APOPT (v1.0) | match | 1.58016e-12 | APOPT (v1.0) | 2.1743e-29 | 1.6e-12 | 4.5e-07 |
 | corpus | examples/rosenbrock_ndim.py#bc2d7d86eeed | match | 4.48369e-09 | APOPT (v1.0) | match | 4.48369e-09 | APOPT (v1.0) | 2.15292e-17 | 4.5e-09 | 4.5e-05 |
-| corpus | examples/rosenbrock_ndim.py#bc358889a038 | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 1.08971e-23 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#bc358889a038 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 1.08971e-23 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#bc716e7ec7ff | match | 1.16837e-08 | APOPT (v1.0) | match | 1.16795e-08 | APOPT (v1.0) | 4.57697e-15 | 1.2e-08 | 9.1e-06 |
 | corpus | examples/rosenbrock_ndim.py#bcf8d5b34c1d | match | 2.0759e-09 | APOPT (v1.0) | match | 2.0759e-09 | APOPT (v1.0) | 3.00468e-17 | 2.1e-09 | 6.3e-06 |
 | corpus | examples/rosenbrock_ndim.py#c4ee38871677 | match | 7.99881e-09 | APOPT (v1.0) | match | 7.99881e-09 | APOPT (v1.0) | 2.26618e-16 | 8.0e-09 | 4.0e-05 |
 | corpus | examples/rosenbrock_ndim.py#c814a3e3c054 | match | 4.50309e-09 | APOPT (v1.0) | match | 8.72511e-09 | APOPT (v1.0) | 9.77684e-19 | 8.7e-09 | 7.3e-05 |
-| corpus | examples/rosenbrock_ndim.py#cb31756ed59c | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 1.51942e-24 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#cb31756ed59c | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 1.51942e-24 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#cb536f17d39b | different local optimum (rust lower) | 3.9836 | APOPT (v1.0) | different local optimum (rust lower) | 3.9836 | APOPT (v1.0) | 1.86776e-19 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#cccbeab63425 | match | 2.87377e-10 | APOPT (v1.0) | match | 2.87377e-10 | APOPT (v1.0) | 4.48499e-20 | 2.9e-10 | 8.0e-06 |
 | corpus | examples/rosenbrock_ndim.py#cfe12a58d285 | match | 1.06259e-13 | APOPT (v1.0) | match | 1.06259e-13 | APOPT (v1.0) | 1.65709e-15 | 1.0e-13 | 1.6e-07 |
 | corpus | examples/rosenbrock_ndim.py#d164fae7660e | match | 1.70537e-09 | APOPT (v1.0) | match | 1.11592e-07 | APOPT (v1.0) | 5.29819e-28 | 1.1e-07 | 2.0e-05 |
 | corpus | examples/rosenbrock_ndim.py#d3a46cf499b9 | match | 1.08635e-10 | APOPT (v1.0) | match | 1.08635e-10 | APOPT (v1.0) | 1.28524e-16 | 1.1e-10 | 1.2e-06 |
 | corpus | examples/rosenbrock_ndim.py#d6792f0225ee | match | 1.79189e-08 | APOPT (v1.0) | same objective, other point | 1.44585e-07 | APOPT (v1.0) | 1.33389e-20 | 1.4e-07 | 2.1e-04 |
-| corpus | examples/rosenbrock_ndim.py#d89cb66313ea | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 1.58541e-17 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#d89cb66313ea | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 1.58541e-17 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#d89d69c785b6 | match | 6.24948e-09 | APOPT (v1.0) | match | 2.67177e-09 | APOPT (v1.0) | 1.0323e-20 | 2.7e-09 | 2.3e-05 |
-| corpus | examples/rosenbrock_ndim.py#da9aca85de17 | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 1.20083e-25 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#da9aca85de17 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 1.20083e-25 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#db71c9d2f0b8 | match | 9.70782e-09 | APOPT (v1.0) | match | 9.70782e-09 | APOPT (v1.0) | 4.51183e-18 | 9.7e-09 | 6.2e-05 |
 | corpus | examples/rosenbrock_ndim.py#dc1dea6e96ef | match | 1.0658e-10 | APOPT (v1.0) | match | 1.0658e-10 | APOPT (v1.0) | 3.06546e-19 | 1.1e-10 | 1.0e-05 |
 | corpus | examples/rosenbrock_ndim.py#dc797b4ca1e3 | match | 5.51788e-11 | APOPT (v1.0) | match | 5.51788e-11 | APOPT (v1.0) | 2.00533e-26 | 5.5e-11 | 7.2e-06 |
@@ -255,7 +296,7 @@ Corpus models that solve the same problem from several starting points (everythi
 | corpus | examples/rosenbrock_ndim.py#e1275fb00b37 | match | 5.07802e-08 | APOPT (v1.0) | match | 3.74757e-08 | APOPT (v1.0) | 6.22304e-24 | 3.7e-08 | 1.2e-05 |
 | corpus | examples/rosenbrock_ndim.py#e24f25a5cad1 | match | 3.64061e-16 | APOPT (v1.0) | match | 3.64061e-16 | APOPT (v1.0) | 1.38352e-18 | 3.6e-16 | 1.7e-08 |
 | corpus | examples/rosenbrock_ndim.py#e398465fe92e | match | 7.2133e-09 | APOPT (v1.0) | match | 2.67338e-08 | APOPT (v1.0) | 5.80418e-23 | 2.7e-08 | 3.0e-05 |
-| corpus | examples/rosenbrock_ndim.py#e6c19ecf99e4 | reference point fails KKT | 3.98662 | APOPT (v1.0) | reference point fails KKT | 3.98662 | APOPT (v1.0) | 1.29886e-23 | 8.0e-01 | 1.0e+00 |
+| corpus | examples/rosenbrock_ndim.py#e6c19ecf99e4 | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | reference point fails KKT (rust lower) | 3.98662 | APOPT (v1.0) | 1.29886e-23 | 8.0e-01 | 1.0e+00 |
 | corpus | examples/rosenbrock_ndim.py#ecab2f2b09c2 | match | 1.50628e-14 | APOPT (v1.0) | match | 1.50628e-14 | APOPT (v1.0) | 2.42122e-24 | 1.5e-14 | 6.3e-08 |
 | corpus | examples/rosenbrock_ndim.py#ecc4ac6323ac | match | 9.86913e-09 | APOPT (v1.0) | match | 2.35399e-08 | APOPT (v1.0) | 8.49971e-18 | 2.4e-08 | 3.2e-05 |
 | corpus | examples/rosenbrock_ndim.py#eec273883cb5 | match | 1.45632e-08 | APOPT (v1.0) | match | 1.88345e-08 | APOPT (v1.0) | 2.66238e-17 | 1.9e-08 | 5.6e-05 |
@@ -285,7 +326,7 @@ Corpus models that solve the same problem from several starting points (everythi
 | corpus | examples/test_sum.py#d755cfa0e1b2 | blocked: entity.integer | | | | | | | | |
 | corpus | examples/test_summations.py#0afbf0c02fb3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 0.0e+00 |
 | corpus | examples/test_summations.py#c8e16ee37b8b | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 0.0e+00 |
-| corpus | examples/test_summations.py#ca6ef2fd2a8c | rust fails, reference solves | 0 | IPOPT (v3.14) | rust fails, reference solves | 0 | IPOPT (v3.14.20) |  |  |  |
+| corpus | examples/test_summations.py#ca6ef2fd2a8c | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 2.9e-12 |
 | corpus | examples/test_thermo.py#a6c275fbe0c4 | blocked: model.compounds, obj.unknown | | | | | | | | |
 | tests | fv_status0_imode3_s1 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 0.0e+00 |
 | tests | fv_status0_imode3_s3 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 0.0e+00 |

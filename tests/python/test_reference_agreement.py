@@ -88,3 +88,21 @@ def test_corpus_agreement_does_not_regress():
             if b == backend and e["file"] != compare_rust.TEST_FILE and _verdict(e)[0] in good
         )
         assert now >= recorded, f"{backend}: {now} agree now vs {recorded} recorded"
+
+
+def test_as_good_or_better_does_not_regress():
+    """Owner's rule (2026-11-24): a better answer than APMonitor's is fine, a worse one is not."""
+    for backend in BACKENDS:
+        recorded = sum(
+            1
+            for r in RECORDED
+            if r["group"] == "corpus" and r.get(backend, {}).get("as_good_or_better")
+        )
+        now = sum(
+            1
+            for b, e in MODELS
+            if b == backend
+            and e["file"] != compare_rust.TEST_FILE
+            and compare_rust.as_good_or_better(*_verdict(e))
+        )
+        assert now >= recorded, f"{backend}: {now} as good or better now vs {recorded} recorded"

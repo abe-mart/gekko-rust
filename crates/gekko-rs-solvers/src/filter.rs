@@ -9,7 +9,8 @@
 //! (§3.6). The method runs over any [`Nlp`]; the restoration phase is the same method applied to
 //! [`RestorationNlp`]. Deviations and constants: `docs/numerical/filter-line-search.md`.
 //!
-//! The KKT system is still factored densely (`gekko_rs_linalg::Ldlt`, n + m ≤ 2000).
+//! The KKT system is factored densely up to n + m = 2000 and by the sparse `LDLᵀ` above
+//! (`crate::kkt`, `SolveOptions::linear_solver`).
 
 #![allow(clippy::needless_range_loop)]
 
@@ -17,7 +18,9 @@ use std::time::Instant;
 
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::ModelError;
-use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError};
+use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError, SparseLdlt, MAX_DENSE_N};
+
+use crate::kkt::Kkt;
 
 use crate::ipm::{IterationRecord, SolveOptions, SolveReport, SolveStatus};
 use crate::nlp::{ModelNlp, Nlp, RestorationNlp, RESTORATION_RHO};
@@ -44,6 +47,8 @@ const GAMMA_ALPHA: f64 = 0.05;
 const SOC_MAX: usize = 4;
 const KAPPA_SOC: f64 = 0.99;
 const KAPPA_RESTO: f64 = 0.9;
+/// Relative primal step below which a rejected step at a feasible point is taken anyway.
+const STALL_STEP: f64 = 1e-12;
 // Watchdog (IPOPT `watchdog_shortened_iter_trigger`, `watchdog_trial_iter_max`; Chamberlain,
 // Powell, Lemarechal & Pedersen, Math. Prog. Study 16 (1982) 1–17).
 const WATCHDOG_TRIGGER: usize = 10;
@@ -233,95 +238,39 @@ fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
 /// Least-squares constraint multipliers (W&B §3.6, eq. 36).
 fn ls_multipliers(nlp: &dyn Nlp, e: &Ev, vl: &[f64], vu: &[f64]) -> Option<Vec<f64>> {
     let (n, m) = (nlp.n(), nlp.m());
-    let mut a = DenseMatrix::zeros(n + m);
-    for k in 0..n {
-        a.add(k, k, 1.0);
-    }
-    for (&(r, c), v) in nlp.jacobian_structure().iter().zip(&e.jac) {
-        a.add(n + r, c, *v);
-    }
-    for r in 0..m {
-        a.add(n + r, n + r, -LS_REG);
-    }
-    let f = Ldlt::factor(&a).ok()?;
     let mut rhs: Vec<f64> = (0..n)
         .map(|k| -(e.grad[k] - vl[k] + vu[k]))
         .chain(std::iter::repeat(0.0).take(m))
         .collect();
-    f.solve(&mut rhs).ok()?;
+    if n + m <= MAX_DENSE_N {
+        let mut a = DenseMatrix::zeros(n + m);
+        for k in 0..n {
+            a.add(k, k, 1.0);
+        }
+        for (&(r, c), v) in nlp.jacobian_structure().iter().zip(&e.jac) {
+            a.add(n + r, c, *v);
+        }
+        for r in 0..m {
+            a.add(n + r, n + r, -LS_REG);
+        }
+        Ldlt::factor(&a).ok()?.solve(&mut rhs).ok()?;
+    } else {
+        let coords: Vec<(usize, usize)> = (0..n)
+            .map(|k| (k, k))
+            .chain(nlp.jacobian_structure().iter().map(|&(r, c)| (n + r, c)))
+            .chain((0..m).map(|r| (n + r, n + r)))
+            .collect();
+        let vals: Vec<f64> = std::iter::repeat(1.0)
+            .take(n)
+            .chain(e.jac.iter().copied())
+            .chain(std::iter::repeat(-LS_REG).take(m))
+            .collect();
+        let mut f = SparseLdlt::analyze(n + m, &coords).ok()?;
+        f.factor(&vals).ok()?;
+        f.solve(&mut rhs, 3).ok()?;
+    }
     let lam = rhs.split_off(n);
     lam.iter().all(|v| v.is_finite()).then_some(lam)
-}
-
-/// A factored KKT matrix `K = D⁻¹ (D K D) D⁻¹` with symmetric Ruiz equilibration `D`.
-///
-/// Deviation (filter-line-search.md §3): the dense Bunch–Kaufman factorization judges a pivot
-/// zero relative to `max|K|`. Barrier terms `Σ = v/s` near a bound reach 1e10 and more, so valid
-/// pivots elsewhere looked singular and δw/δc grew without end. When the unscaled matrix shows
-/// zero pivots it is refactored after scaling. Scaling by a positive diagonal is a congruence,
-/// so it leaves the inertia unchanged (Sylvester's law of inertia).
-struct Kkt {
-    f: Ldlt,
-    d: Vec<f64>,
-}
-
-impl Kkt {
-    fn factor(k: &mut DenseMatrix) -> Result<Self, LinalgError> {
-        const PASSES: usize = 6;
-        let n = k.n();
-        let mut d = vec![1.0; n];
-        // Unscaled first: scaling changes Bunch–Kaufman's pivot order and can destroy the
-        // band structure the dense factorization exploits (measured: 25× slower on chained
-        // Rosenbrock n = 1000), so it is only used when zero pivots appear.
-        let f = Ldlt::factor(k)?;
-        if f.inertia().zero == 0 {
-            return Ok(Self { f, d });
-        }
-        let mut r = vec![0.0f64; n];
-        for _ in 0..PASSES {
-            r.iter_mut().for_each(|v| *v = 0.0);
-            for i in 0..n {
-                for j in 0..=i {
-                    let a = k.get(i, j).abs();
-                    r[i] = r[i].max(a);
-                    r[j] = r[j].max(a);
-                }
-            }
-            let s: Vec<f64> = r
-                .iter()
-                .map(|&v| {
-                    if v > 0.0 && v.is_finite() {
-                        1.0 / v.sqrt()
-                    } else {
-                        1.0
-                    }
-                })
-                .collect();
-            for i in 0..n {
-                for j in 0..=i {
-                    k.set(i, j, k.get(i, j) * s[i] * s[j]);
-                }
-                d[i] *= s[i];
-            }
-        }
-        Ok(Self {
-            f: Ldlt::factor(k)?,
-            d,
-        })
-    }
-    fn inertia(&self) -> gekko_rs_linalg::Inertia {
-        self.f.inertia()
-    }
-    fn solve(&self, b: &mut [f64]) -> Result<(), LinalgError> {
-        for (v, d) in b.iter_mut().zip(&self.d) {
-            *v *= d;
-        }
-        self.f.solve(b)?;
-        for (v, d) in b.iter_mut().zip(&self.d) {
-            *v *= d;
-        }
-        Ok(())
-    }
 }
 
 /// Push a point strictly inside its bounds (W&B §3.6, eq. 34–35).
@@ -388,7 +337,34 @@ fn run(
     };
     let mut delta_w_last = 0.0;
     let mut hv = vec![0.0; nlp.hessian_structure().len()];
-    let mut kkt = DenseMatrix::zeros(n + m);
+    let mut kkt = match Kkt::new(
+        n,
+        m,
+        nlp.hessian_structure(),
+        nlp.jacobian_structure(),
+        opts.linear_solver,
+    ) {
+        Ok(k) => k,
+        Err(err) => {
+            let msg = match err {
+                LinalgError::ProblemTooLarge { n, limit } => {
+                    format!("KKT system of size {n} exceeds the dense limit {limit}")
+                }
+                other => other.to_string(),
+            };
+            return Ok(Out {
+                z,
+                lambda,
+                vl,
+                vu,
+                mu,
+                exit: Exit::LinearSolverFailed(msg),
+                scaled_error: f64::INFINITY,
+                inf_du: f64::INFINITY,
+                compl: f64::INFINITY,
+            });
+        }
+    };
     let mut last = (0.0, 0.0, 0usize, 0.0);
     let mut local_iter = 0usize;
     let mut shortened = 0usize;
@@ -547,51 +523,26 @@ fn run(
             })
             .collect();
         let rhs_z: Vec<f64> = (0..n).map(|k| -(grad_phi[k] + jt_l[k])).collect();
-        let hs = nlp.hessian_structure().to_vec();
-        let js = nlp.jacobian_structure().to_vec();
-        let fill = |kkt: &mut DenseMatrix, dw: f64, dc: f64| {
-            kkt.fill_zero();
-            for (&(i, j), v) in hs.iter().zip(&hv) {
-                kkt.add(i, j, *v);
-            }
-            for k in 0..n {
-                kkt.add(k, k, sigma[k] + dw);
-            }
-            for (&(r, c), v) in js.iter().zip(&e.jac) {
-                kkt.add(n + r, c, *v);
-            }
-            for r in 0..m {
-                kkt.add(n + r, n + r, -dc);
-            }
-        };
-
         // ---- inertia correction (W&B §3.1) ----
         let mut dw = 0.0;
         let mut dc = 0.0;
         let mut attempt = 0;
-        let factor = loop {
-            fill(&mut kkt, dw, dc);
+        let factored = loop {
             let t0 = std::time::Instant::now();
-            let fr = Kkt::factor(&mut kkt);
+            let fr = kkt.factor(&hv, &sigma, &e.jac, dw, dc);
             if std::env::var("GKDBG").is_ok() {
                 eprintln!(
-                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {:?}",
+                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {fr:?} ({})",
                     t0.elapsed().as_secs_f64(),
-                    fr.as_ref().map(|f| f.inertia())
+                    kkt.backend_name()
                 );
             }
-            let f = match fr {
-                Ok(f) => f,
-                Err(LinalgError::ProblemTooLarge { n, limit }) => {
-                    let msg =
-                        format!("KKT system of size {n} exceeds the dense interim limit {limit}");
-                    return Ok(out!(Exit::LinearSolverFailed(msg)));
-                }
+            let inr = match fr {
+                Ok(i) => i,
                 Err(err) => return Ok(out!(Exit::LinearSolverFailed(err.to_string()))),
             };
-            let inr = f.inertia();
             if inr.positive == n && inr.negative == m && inr.zero == 0 {
-                break Some(f);
+                break true;
             }
             if inr.zero > 0 && m > 0 && dc == 0.0 {
                 // W&B §3.1: a singular KKT matrix first gets δc alone (δw unchanged).
@@ -619,12 +570,12 @@ fn run(
             }
             attempt += 1;
             if dw > DELTA_W_MAX {
-                break None;
+                break false;
             }
         };
-        let Some(factor) = factor else {
+        if !factored {
             return Ok(out!(Exit::RegularizationFailed));
-        };
+        }
         if dw > 0.0 {
             delta_w_last = dw;
         }
@@ -633,7 +584,7 @@ fn run(
             .copied()
             .chain(e.g.iter().map(|v| -v))
             .collect();
-        if factor.solve(&mut sol).is_err() || sol.iter().any(|v| !v.is_finite()) {
+        if kkt.solve(&mut sol).is_err() || sol.iter().any(|v| !v.is_finite()) {
             let msg = "KKT solve failed".to_string();
             return Ok(out!(Exit::LinearSolverFailed(msg)));
         }
@@ -707,7 +658,10 @@ fn run(
                 GAMMA_THETA
             };
         // Tiny step (IPOPT's `tiny_step_tol`): take it without a line search.
-        let tiny = (0..n).all(|k| dz[k].abs() <= 10.0 * f64::EPSILON * (1.0 + z[k].abs()));
+        let rel_step = (0..n)
+            .map(|k| dz[k].abs() / (1.0 + z[k].abs()))
+            .fold(0.0, f64::max);
+        let tiny = rel_step <= 10.0 * f64::EPSILON;
         let mut alpha = a_max;
         let mut trials = 0;
         let full: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
@@ -751,7 +705,7 @@ fn run(
                                 .copied()
                                 .chain(c_soc.iter().map(|v| -v))
                                 .collect();
-                            if factor.solve(&mut s2).is_err() {
+                            if kkt.solve(&mut s2).is_err() {
                                 break;
                             }
                             let dsoc = &s2[..n];
@@ -778,6 +732,12 @@ fn run(
                 trials += 1;
                 alpha *= 0.5;
                 if alpha < alpha_min {
+                    // Roundoff stall (deviation 4): x is feasible and the primal step is at the
+                    // level of the linear solve's rounding, so θ and φ only show noise; take the
+                    // step for the sake of its multiplier and barrier progress.
+                    if !resto && inf_pr <= opts.tol && rel_step <= STALL_STEP {
+                        break 'ls Some((full.clone(), true));
+                    }
                     break 'ls None;
                 }
             }

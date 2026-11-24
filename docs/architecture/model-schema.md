@@ -20,7 +20,7 @@ Both carry `schema_version` and are rejected on mismatch with a clear error.
 RawModel
 ├── schema_version: "raw-gekko/0"
 ├── source: { gekko_version: "1.3.3", adapter_version, model_name }
-├── constants:     [ RawConst { name, value: f64 } ]
+├── constants:     [ RawConst { name, value: f64, expr?: string } ]   # expr: symbolic value (A-17), value = NaN
 ├── parameters:    [ RawEntity ]          # Param / FV / MV, declaration order
 ├── variables:     [ RawEntity ]          # Var / SV / CV, declaration order
 ├── intermediates: [ RawIntermediate { name, expr: String } ]
@@ -86,6 +86,13 @@ Parameter
 Position = Index(usize) | End,  Node = Index(u8) | End
 Origin   = { kind: Equation|Intermediate|Objective|Connection|Object, index: u32 }
 ```
+
+**As implemented (Phase 5):** the dynamic model keeps no `time_grid`. Lowering builds the
+GEKKO-independent model once (derivatives as `$x` expressions, trajectories as
+`Values::Trajectory`), and `gekko_rs_core::transcribe::transcribe(model, time, nodes)` turns it
+into a static `Model` with one copy of each variable, parameter and intermediate per collocation
+node (names `x[k]`, `x[k.j]`, derivative copies `$x[k.j]`). The returned `Transcription` maps each
+original entity to its copies at the grid points (docs/numerical/collocation.md).
 
 ### 2.1 Required distinctions (spec §4.3)
 
