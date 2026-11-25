@@ -256,6 +256,10 @@ fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
         compounds: str_list(&item(d, "compounds")?)?,
         global_options: options(&item(d, "global_options")?)?,
         solver_options: str_list(&item(d, "solver_options")?)?,
+        object_files: match d.get_item("object_files")? {
+            Some(f) if !f.is_none() => f.extract()?,
+            _ => BTreeMap::new(),
+        },
     })
 }
 
@@ -287,6 +291,7 @@ struct Dynamic {
     variables: Vec<(String, Vec<usize>)>,
     parameters: Vec<(String, Vec<usize>)>,
     intermediates: Vec<(String, Vec<usize>)>,
+    decisions: Vec<(String, Vec<usize>)>,
 }
 
 impl PyCompiledModel {
@@ -387,6 +392,15 @@ impl PyCompiledModel {
         self.dynamic
             .as_ref()
             .map_or_else(Vec::new, |d| d.intermediates.clone())
+    }
+
+    /// IMODE 6: `(GEKKO name, static variable index per time point)` for each FV/MV the
+    /// optimizer chooses (their `trajectory_parameters` entries are then unused).
+    #[getter]
+    fn trajectory_decisions(&self) -> Vec<(String, Vec<usize>)> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.decisions.clone())
     }
 
     /// Variable names in Rust order (= GEKKO declaration order).
@@ -805,11 +819,21 @@ fn compile_raw(
                     (base(&src.intermediates[v[0]].name), ix)
                 })
                 .collect();
+            let decisions: Vec<(String, Vec<usize>)> = t
+                .decisions
+                .iter()
+                .zip(&pars)
+                .filter_map(|(d, (name, _))| {
+                    d.as_ref()
+                        .map(|ids| (name.clone(), ids.iter().map(|i| i.index()).collect()))
+                })
+                .collect();
             let d = Dynamic {
                 time: raw.time.clone().unwrap_or_default(),
                 variables: vars,
                 parameters: pars,
                 intermediates: ints,
+                decisions,
             };
             (t.model, Some(d))
         };

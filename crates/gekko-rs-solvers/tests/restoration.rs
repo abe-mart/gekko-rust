@@ -100,3 +100,17 @@ fn locally_infeasible_vertex_is_reported_as_such() {
     assert!(close(&r.x, [0.0, 4.0, 0.0]), "{:?}", r.x);
     assert!((r.primal_infeasibility - 9.0).abs() < 1e-4);
 }
+
+#[test]
+fn soft_restoration_keeps_the_start_at_the_origin_out_of_the_infeasible_vertex() {
+    // Start (0, 0, 0), from GEKKO's notebook. The inequality's gradient vanishes there, so the
+    // first steps are cut to ~1e-5 by the fraction-to-boundary rule. Without the soft
+    // restoration step (deviation 5) the restoration phase started at once, moved mostly along
+    // x2 (the largest coefficient of the equality) and the method ended `locally_infeasible`
+    // at (0, 4, 0). IPOPT 3.14 (independent oracle, run outside the project) reaches (0, 0, 8)
+    // in 20 iterations; so must we.
+    let r = run([0.0, 0.0, 0.0], Algorithm::Filter);
+    assert_eq!(r.status, SolveStatus::Converged, "{}", r.message);
+    assert!(close(&r.x, [0.0, 0.0, 8.0]), "{:?}", r.x);
+    assert!((r.objective - 936.0).abs() < 1e-4, "{}", r.objective);
+}

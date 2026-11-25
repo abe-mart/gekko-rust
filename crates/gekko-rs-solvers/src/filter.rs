@@ -49,6 +49,11 @@ const KAPPA_SOC: f64 = 0.99;
 const KAPPA_RESTO: f64 = 0.9;
 /// Relative primal step below which a rejected step at a feasible point is taken anyway.
 const STALL_STEP: f64 = 1e-12;
+// Soft restoration (IPOPT options `soft_resto_pderror_reduction_factor`, `max_soft_resto_iters`,
+// documented defaults): before the restoration phase, try the fraction-to-boundary step if it
+// reduces the primal-dual error of the barrier problem.
+const SOFT_RESTO_FACTOR: f64 = 0.9999;
+const SOFT_RESTO_MAX: usize = 10;
 // Watchdog (IPOPT `watchdog_shortened_iter_trigger`, `watchdog_trial_iter_max`; Chamberlain,
 // Powell, Lemarechal & Pedersen, Math. Prog. Study 16 (1982) 1–17).
 const WATCHDOG_TRIGGER: usize = 10;
@@ -69,6 +74,8 @@ const LAMBDA_MAX: f64 = 1e3;
 const LAMBDA_RESET: f64 = 1e6;
 const LS_REG: f64 = 1e-10;
 const BOUND_MULT_RESET: f64 = 1e3;
+/// Largest objective gradient at the start before the objective is scaled down (W&B §3.8).
+const OBJ_SCALE_MAX_GRADIENT: f64 = 100.0;
 
 /// The filter: forbidden regions `{θ ≥ θⱼ and φ ≥ φⱼ}` plus `θ ≥ θ_max` (W&B eq. 18–21).
 #[derive(Clone, Debug)]
@@ -208,6 +215,34 @@ fn trial(nlp: &mut dyn Nlp, z: &[f64]) -> Option<(f64, Vec<f64>)> {
     let mut g = vec![0.0; nlp.m()];
     nlp.constraints(z, &mut g).ok()?;
     (f.is_finite() && g.iter().all(|v| v.is_finite())).then_some((f, g))
+}
+
+/// Primal-dual error of the barrier problem, 1-norms of the Lagrangian gradient, the residuals
+/// and the perturbed complementarity (for the soft restoration test).
+#[allow(clippy::too_many_arguments)]
+fn pd_error(
+    nlp: &dyn Nlp,
+    e: &Ev,
+    z: &[f64],
+    lambda: &[f64],
+    vl: &[f64],
+    vu: &[f64],
+    lo: &[f64],
+    hi: &[f64],
+    mu: f64,
+) -> f64 {
+    let jt_l = jt_mul(nlp, &e.jac, lambda);
+    let mut err = one_norm(&e.g);
+    for k in 0..z.len() {
+        err += (e.grad[k] + jt_l[k] - vl[k] + vu[k]).abs();
+        if lo[k].is_finite() {
+            err += ((z[k] - lo[k]) * vl[k] - mu).abs();
+        }
+        if hi[k].is_finite() {
+            err += ((hi[k] - z[k]) * vu[k] - mu).abs();
+        }
+    }
+    err
 }
 
 fn jt_mul(nlp: &dyn Nlp, jac: &[f64], y: &[f64]) -> Vec<f64> {
@@ -370,6 +405,7 @@ fn run(
     let mut shortened = 0usize;
     let mut watchdog: Option<Watchdog> = None;
     let mut force_ls = false;
+    let mut soft = 0usize;
 
     loop {
         // ---- optimality measures (W&B eq. 5) ----
@@ -396,7 +432,10 @@ fn run(
         let s_d = S_MAX.max((lsum + vsum) / ((m + nb).max(1) as f64)) / S_MAX;
         let s_c = S_MAX.max(vsum / (nb.max(1) as f64)) / S_MAX;
         let err = |mu: f64| (inf_du / s_d).max(inf_pr).max(compl(mu) / s_c);
-        let e0 = err(0.0);
+        // Termination is judged on the unscaled problem (objective scaling only shapes the path):
+        // the dual quantities scale with the objective.
+        let os = nlp.objective_scale();
+        let e0 = (inf_du / os / s_d).max(inf_pr).max(compl(0.0) / os / s_c);
         if opts.log {
             ctx.log.push(IterationRecord {
                 iter: ctx.iter,
@@ -453,8 +492,11 @@ fn run(
         }
         // ---- barrier update (monotone, W&B eq. 7); the filter is reset when μ changes ----
         let mu_old = mu;
-        while err(mu) <= KAPPA_EPS * mu && mu > opts.tol / 10.0 {
-            mu = (opts.tol / 10.0).max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
+        // The barrier parameter may go as low as the tolerance in scaled units, so that the
+        // unscaled complementarity can reach `tol`.
+        let mu_min = opts.tol * os.min(1.0) / 10.0;
+        while err(mu) <= KAPPA_EPS * mu && mu > mu_min {
+            mu = mu_min.max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
         }
         if mu != mu_old {
             filter.entries.clear();
@@ -752,6 +794,43 @@ fn run(
                 // Feasible already: restoration cannot help (roundoff stall).
                 return Ok(out!(Exit::LineSearchFailed));
             }
+            // ---- soft restoration (deviation 5, filter-line-search.md §4) ----
+            if soft < SOFT_RESTO_MAX {
+                let a = a_max.min(a_du);
+                let zt: Vec<f64> = z.iter().zip(dz).map(|(p, d)| p + a * d).collect();
+                let lt: Vec<f64> = lambda.iter().zip(dl).map(|(p, d)| p + a * d).collect();
+                let mut vlt = vl.clone();
+                let mut vut = vu.clone();
+                for k in 0..n {
+                    if has_lo[k] {
+                        let s = zt[k] - lo[k];
+                        vlt[k] = (vl[k] + a * dvl[k])
+                            .clamp(mu / (KAPPA_SIGMA * s), KAPPA_SIGMA * mu / s);
+                    }
+                    if has_hi[k] {
+                        let s = hi[k] - zt[k];
+                        vut[k] = (vu[k] + a * dvu[k])
+                            .clamp(mu / (KAPPA_SIGMA * s), KAPPA_SIGMA * mu / s);
+                    }
+                }
+                if let Ok(et) = eval(nlp, &zt) {
+                    let now = pd_error(nlp, &e, &z, &lambda, &vl, &vu, &lo, &hi, mu);
+                    let then = pd_error(nlp, &et, &zt, &lt, &vlt, &vut, &lo, &hi, mu);
+                    if then.is_finite() && then <= SOFT_RESTO_FACTOR * now {
+                        z = zt;
+                        lambda = lt;
+                        vl = vlt;
+                        vu = vut;
+                        e = et;
+                        soft += 1;
+                        last = (a, a, trials, dw);
+                        ctx.iter += 1;
+                        local_iter += 1;
+                        continue;
+                    }
+                }
+            }
+            soft = 0;
             filter.add((1.0 - GAMMA_THETA) * theta, phi - GAMMA_PHI * theta);
             ctx.restorations += 1;
             let mu_r = mu.max(inf_pr);
@@ -834,6 +913,7 @@ fn run(
             local_iter += 1;
             continue;
         };
+        soft = 0;
         if !ftype {
             filter.add((1.0 - GAMMA_THETA) * theta, phi - GAMMA_PHI * theta);
         }
@@ -886,6 +966,16 @@ pub fn solve(
     let mut nlp = ModelNlp::new(d, p, x0)?;
     let mut z = nlp.initial();
     push_inside(&mut z, nlp.lower(), nlp.upper());
+    // Gradient-based objective scaling (W&B §3.8; IPOPT `nlp_scaling_max_gradient` = 100).
+    if std::env::var("GK_NOSCALE").is_err() {
+        let mut g0 = vec![0.0; z.len()];
+        if nlp.gradient(&z, &mut g0).is_ok() {
+            let gmax = inf_norm(&g0);
+            if gmax.is_finite() && gmax > OBJ_SCALE_MAX_GRADIENT {
+                nlp.obj_scale = OBJ_SCALE_MAX_GRADIENT / gmax;
+            }
+        }
+    }
     let vl: Vec<f64> = nlp
         .lower()
         .iter()
@@ -959,12 +1049,12 @@ pub fn solve(
         x,
         objective: f,
         constraints: c,
-        lambda: o.lambda,
-        z_lower,
-        z_upper,
+        lambda: o.lambda.iter().map(|v| v / nlp.obj_scale).collect(),
+        z_lower: z_lower.iter().map(|v| v / nlp.obj_scale).collect(),
+        z_upper: z_upper.iter().map(|v| v / nlp.obj_scale).collect(),
         iterations: iter,
         primal_infeasibility: inf_pr.max(0.0),
-        dual_infeasibility: o.inf_du,
+        dual_infeasibility: o.inf_du / nlp.obj_scale,
         complementarity: o.compl,
         scaled_error: o.scaled_error,
         mu: o.mu,

@@ -192,6 +192,35 @@ def _values(m):
     return out
 
 
+def _entity_outputs(m):
+    """MV/CV/FV/SV output options after a dynamic solve (NEWVAL, PRED, MODEL, BIAS, ...), from
+    GEKKO's own options table, by GEKKO name. Only numbers and lists of numbers are kept."""
+    from gekko.properties import parameter_options, variable_options
+
+    def num(v):
+        try:
+            if isinstance(v, (list, tuple)) or hasattr(v, "tolist"):
+                return [float(t) for t in list(v)]
+            return float(v)
+        except Exception:  # noqa: BLE001
+            return None
+
+    out = {}
+    for e, table in [(e, parameter_options) for e in m._parameters] + [
+        (e, variable_options) for e in m._variables
+    ]:
+        d = e.__dict__
+        gtype = d.get("type")
+        if gtype not in table:
+            continue
+        names = table[gtype].get("outputs", []) + table[gtype].get("inout", [])
+        vals = {o: num(d.get(o)) for o in dict.fromkeys(names) if o != "VALUE"}
+        vals = {k: v for k, v in vals.items() if v is not None}
+        if vals:
+            out[d["NAME"]] = vals
+    return out
+
+
 OUTPUTS = (
     "APPSTATUS",
     "SOLVESTATUS",
@@ -213,6 +242,12 @@ RESULT_OUTPUTS = ("APPSTATUS", "SOLVESTATUS", "APPINFO", "OBJFCNVAL", "ITERATION
 def _solve_with_retries(model, orig_solve, rec, debug, a, k):
     """Run GEKKO's own solve; on the remote backend retry server/transport failures only."""
     name = model._model_name
+    # GUI=True (the only positional argument after debug) opens a web display and needs flask;
+    # it does not change the model or the solve, so the harness always turns it off.
+    if a or k.get("GUI"):
+        rec["gui_disabled"] = True
+    a = ()
+    k = {kk: vv for kk, vv in k.items() if kk != "GUI"}
     for attempt in range(1, REMOTE_RETRIES + 1):
         if BACKEND == "remote":
             # A fresh server session per attempt (the server keys sessions by IP + name), so no
@@ -323,6 +358,7 @@ def _patch_gekko():
             rec["values"] = _values(self)
             if imode not in (1, 3):
                 rec["time"] = [float(t) for t in self.time]
+                rec["entity_outputs"] = _entity_outputs(self)
         with _LOCK:
             SOLVES.append(rec)
         if err is not None:

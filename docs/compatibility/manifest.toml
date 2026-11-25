@@ -78,8 +78,9 @@ status = "supported-limited"
 target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+  "tests/python/test_dynamic.py::test_imode6_mv_reaches_target",
 ]
-limitations = "IMODE 4 only: an input trajectory held over each interval (A-15, A-16); STATUS/tuning options have no effect, MEAS rejected; optimization in IMODE 6 later"
+limitations = "IMODE 4: input trajectory (A-15, A-16); IMODE 6: decision with STATUS=1 (A-18); MEAS rejected"
 
 [[feature]]
 id = "entity.sv"
@@ -99,10 +100,10 @@ gekko_api = "m.CV"
 status = "supported-limited"
 target_phase = 6
 tests = [
-  "crates/gekko-rs-solvers/tests/collocation.rs::stiff_cstr_simulation",
-  "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+  "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+  "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
 ]
-limitations = "IMODE 4 only: a state variable; set point and tuning options have no effect, MEAS rejected (A-16); control objectives in IMODE 6 later"
+limitations = "IMODE 4: state variable (A-16); IMODE 6: set-point objective with STATUS=1 (A-18); MEAS rejected"
 
 [[feature]]
 id = "entity.intermediate"
@@ -584,41 +585,63 @@ notes = "Semantic merge, not just an equality (spec §13.2)"
 id = "conn.fixed_value"
 category = "connection"
 gekko_api = "Connection(a, value) / fix"
-status = "unsupported"
 target_phase = 3
-tests = []
+status = "supported"
+tests = [
+  "tests/python/test_dynamic.py::test_fix_at_position_zero_sets_the_initial_value",
+  "tests/python/test_dynamic.py::test_steady_state_fix_and_free",
+]
+notes = "A-20"
 
 [[feature]]
 id = "conn.position"
 category = "connection"
 gekko_api = "p(i).n(j).x connections"
-status = "unsupported"
 target_phase = 5
-tests = []
+status = "supported-limited"
+tests = [
+  "tests/python/test_dynamic.py::test_fix_at_position_zero_sets_the_initial_value",
+  "tests/python/test_dynamic.py::test_fv_tied_to_final_value",
+  "crates/gekko-rs-gekko/src/lower.rs::horizon_points_follow_gekko_positions",
+]
+limitations = "dynamic modes only; a tie without a position on one side needs an FV there; parameters cannot be fixed or freed at interior nodes"
+notes = "A-20"
 
 [[feature]]
 id = "conn.fix_initial"
 category = "connection"
 gekko_api = "fix_initial / free_initial / fixed_initial=False"
-status = "unsupported"
 target_phase = 5
-tests = []
+status = "supported"
+tests = [
+  "tests/python/test_dynamic.py::test_free_initial_and_fix_final",
+]
+notes = "A-20"
 
 [[feature]]
 id = "conn.fix_final"
 category = "connection"
 gekko_api = "fix_final / free_final"
-status = "unsupported"
 target_phase = 5
-tests = []
+status = "supported"
+tests = [
+  "tests/python/test_dynamic.py::test_free_initial_and_fix_final",
+]
+notes = "A-20"
 
 [[feature]]
 id = "conn.free"
 category = "connection"
 gekko_api = "free"
-status = "unsupported"
 target_phase = 3
-tests = []
+status = "supported-limited"
+tests = [
+  "tests/python/test_dynamic.py::test_freed_parameter_becomes_a_decision",
+  "tests/python/test_dynamic.py::test_steady_state_fix_and_free",
+  "tests/python/test_dynamic.py::test_free_of_an_mv_over_the_horizon_is_rejected",
+]
+limitations = "m.free over the horizon on an FV or MV is rejected"
+notes = "A-20"
 
 # ======================================================================
 # Objects (contracts §8)
@@ -657,9 +680,13 @@ notes = "Sugar for y.dt()==x"
 id = "obj.periodic"
 category = "object"
 gekko_api = "m.periodic"
-status = "unsupported"
 target_phase = 5
-tests = []
+status = "supported"
+tests = [
+  "tests/python/test_dynamic.py::test_periodic_fv_rate_is_zero",
+  "tests/python/test_dynamic.py::test_periodic_mv_returns_to_its_start",
+]
+notes = "A-21; dynamic modes only"
 
 [[feature]]
 id = "obj.abs2"
@@ -683,10 +710,13 @@ notes = "MPCC"
 id = "obj.sign2_if2"
 category = "object"
 gekko_api = "m.sign2 / m.if2"
-status = "unsupported"
 target_phase = 4
-tests = []
-notes = "MPCC"
+status = "supported-limited"
+tests = [
+  "tests/python/test_dynamic.py::test_sign2_switches_at_zero",
+]
+limitations = "APMonitor's sign object adds an objective term that is not reproduced (test_if2.py: same trajectory, objective -0.0022 vs about 0)"
+notes = "A-21, MPCC"
 
 [[feature]]
 id = "obj.pwl"
@@ -737,10 +767,14 @@ notes = "Data in files (ADR-0009)"
 id = "obj.state_space"
 category = "object"
 gekko_api = "m.state_space"
-status = "unsupported"
 target_phase = 9
-tests = []
-notes = "Data in files (ADR-0009)"
+status = "supported-limited"
+tests = [
+  "tests/python/test_dynamic.py::test_state_space_with_e_matrix",
+  "tests/python/test_dynamic.py::test_state_space_flight_control_matches_reference",
+]
+limitations = "continuous time only (discrete=True is rejected); dynamic modes only"
+notes = "Data files read per ADR-0009"
 
 [[feature]]
 id = "obj.arx"
@@ -852,9 +886,18 @@ limitations = "Simultaneous simulation by Gauss–Lobatto collocation (docs/nume
 id = "imode.6"
 category = "mode"
 gekko_api = "IMODE=6"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_mv_reaches_target",
+  "tests/python/test_dynamic.py::test_imode6_fv_is_one_value",
+  "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+  "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+  "tests/python/test_dynamic.py::test_imode6_cv_reference_trajectory",
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::bang_then_hold_implicit_euler",
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "One solve of the horizon (no cycling, MEAS/FSTATUS, TIME_SHIFT); objective terms per contracts A-18; 20/21 solvable upstream IMODE 6 models agree with local APMonitor references (reference-agreement.md); time-dependent objects rejected"
 
 [[feature]]
 id = "imode.5"
@@ -960,9 +1003,13 @@ tests = []
 id = "opt.cv_type"
 category = "global-option"
 gekko_api = "m.options.CV_TYPE"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+  "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+]
+limitations = "IMODE 6 (A-18); EV_TYPE / IMODE 5 not supported"
 
 [[feature]]
 id = "opt.ev_type"
@@ -1068,17 +1115,23 @@ tests = []
 id = "opt.mv_step_hor"
 category = "global-option"
 gekko_api = "m.options.MV_STEP_HOR"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::move_blocking_holds_every_other_step",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "opt.mv_type"
 category = "global-option"
 gekko_api = "m.options.MV_TYPE"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "IMODE 6 decisions (A-18; benchmark2 reference, NODES 4)"
 
 [[feature]]
 id = "opt.cv_wgt_slope"
@@ -1086,15 +1139,21 @@ category = "global-option"
 gekko_api = "m.options.CV_WGT_SLOPE"
 status = "unsupported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_weight_slope_rejected",
+]
+limitations = "Rejected before solving (opt.cv_wgt_slope) when a CV objective is present: the formula is undocumented and no reference sets it"
 
 [[feature]]
 id = "opt.cv_wgt_start"
 category = "global-option"
 gekko_api = "m.options.CV_WGT_START"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_weight_start",
+]
+limitations = "IMODE 6 (A-18); no reference model sets it, closed-form test only"
 
 [[feature]]
 id = "opt.ev_wgt_slope"
@@ -1108,9 +1167,12 @@ tests = []
 id = "opt.mv_dcost_slope"
 category = "global-option"
 gekko_api = "m.options.MV_DCOST_SLOPE"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "A-18, from hw_cruisecontrol reference (objective to 1e-8)"
 
 [[feature]]
 id = "opt.sensitivity"
@@ -1325,9 +1387,12 @@ limitations = "Incremented on success; no runtime-session semantics until Phase 
 id = "mv.status"
 category = "mv-option"
 gekko_api = "MV.STATUS"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_mv_reaches_target",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "mv.fstatus"
@@ -1368,49 +1433,69 @@ tests = []
 id = "mv.dmax"
 category = "mv-option"
 gekko_api = "MV.DMAX"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::move_limit_and_absolute_move_cost",
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "mv.dmaxhi"
 category = "mv-option"
 gekko_api = "MV.DMAXHI"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::move_limit_and_absolute_move_cost",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "mv.dmaxlo"
 category = "mv-option"
 gekko_api = "MV.DMAXLO"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::move_limit_and_absolute_move_cost",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "mv.dcost"
 category = "mv-option"
 gekko_api = "MV.DCOST"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::move_limit_and_absolute_move_cost",
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "IMODE 6: weight DCOST·(1 + MV_DCOST_SLOPE·(k−1)), norm CV_TYPE (A-18)"
 
 [[feature]]
 id = "mv.cost"
 category = "mv-option"
 gekko_api = "MV.COST"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "mv.mv_step_hor"
 category = "mv-option"
 gekko_api = "MV.MV_STEP_HOR"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "crates/gekko-rs-solvers/tests/optimal_control.rs::move_blocking_holds_every_other_step",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "mv.newval"
@@ -1444,9 +1529,12 @@ tests = []
 id = "cv.status"
 category = "cv-option"
 gekko_api = "CV.STATUS"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.fstatus"
@@ -1460,9 +1548,13 @@ tests = []
 id = "cv.meas"
 category = "cv-option"
 gekko_api = "CV.MEAS"
-status = "unsupported"
 target_phase = 7
-tests = []
+status = "supported-limited"
+tests = [
+  "tests/python/test_dynamic.py::test_cv_measurement_before_first_solve_has_no_effect",
+]
+limitations = "accepted only before the first IMODE 6 solve, where it has no effect (A-22); later cycles need Phase 7"
+notes = "A-22"
 
 [[feature]]
 id = "sv.meas"
@@ -1476,49 +1568,68 @@ tests = []
 id = "cv.sp"
 category = "cv-option"
 gekko_api = "CV.SP"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.sphi"
 category = "cv-option"
 gekko_api = "CV.SPHI"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.splo"
 category = "cv-option"
 gekko_api = "CV.SPLO"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.tau"
 category = "cv-option"
 gekko_api = "CV.TAU"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_reference_trajectory",
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "IMODE 6: τ r' + r = SP discretized like the model (A-18)"
 
 [[feature]]
 id = "cv.tr_init"
 category = "cv-option"
 gekko_api = "CV.TR_INIT"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_reference_trajectory",
+]
+limitations = "IMODE 6, single solve: 1 and 2 both start at y(t_0) (A-18)"
 
 [[feature]]
 id = "cv.tr_open"
 category = "cv-option"
 gekko_api = "CV.TR_OPEN"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_trajectory_opening",
+]
+limitations = "IMODE 6 with TR_INIT ≥ 1 (A-18); no reference model sets it, closed-form test only"
 
 [[feature]]
 id = "cv.meas_gap"
@@ -1532,25 +1643,34 @@ tests = []
 id = "cv.wsp"
 category = "cv-option"
 gekko_api = "CV.WSP"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.wsphi"
 category = "cv-option"
 gekko_api = "CV.WSPHI"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.wsplo"
 category = "cv-option"
 gekko_api = "CV.WSPLO"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+]
+limitations = "IMODE 6 (A-18)"
 
 [[feature]]
 id = "cv.wmeas"
@@ -1611,10 +1731,9 @@ gekko_api = "FV.STATUS"
 status = "supported-limited"
 target_phase = 3
 tests = [
-  "tests/python/test_solve.py::test_fv_status_1_is_a_decision_in_imode3",
-  "tests/python/test_solve.py::test_fv_status_0_and_imode1_status_stay_fixed",
+  "tests/python/test_dynamic.py::test_imode6_fv_is_one_value",
 ]
-limitations = "IMODE 3: STATUS=1 makes the FV a decision variable; IMODE 1 and 4: STATUS has no effect (assumptions A-11, A-16); IMODE 5-9 later"
+limitations = "IMODE 3: one decision value (A-11); IMODE 6: one value over the horizon (A-18); no effect in IMODE 1/4"
 
 [[feature]]
 id = "fv.fstatus"

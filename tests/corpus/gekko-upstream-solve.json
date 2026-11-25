@@ -72,6 +72,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((v1)*(v4)))*(((v1+v2)+v3)))+v3)"
     ],
@@ -203,6 +204,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -311,6 +313,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -410,6 +413,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -519,6 +523,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((v1)*(v4)))*(((v1+v2)+v3)))+v3)"
     ],
@@ -592,9 +597,9 @@
   },
   {
    "file": "examples/Global_Optimization.ipynb",
-   "iterations": 13,
-   "objective": 968.0000000001185,
-   "outcome": "not converged",
+   "iterations": 20,
+   "objective": 936.0000002000002,
+   "outcome": "verified",
    "raw": {
     "compounds": [],
     "connections": [],
@@ -661,6 +666,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -709,7 +715,7 @@
      }
     ]
    },
-   "status": "locally_infeasible"
+   "status": "converged"
   },
   {
    "file": "examples/Global_Optimization.ipynb",
@@ -782,6 +788,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -903,6 +910,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1024,6 +1032,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1145,6 +1154,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1266,6 +1276,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1318,7 +1329,7 @@
   },
   {
    "file": "examples/Global_Optimization.ipynb",
-   "iterations": 30,
+   "iterations": 31,
    "objective": 936.0000002000002,
    "outcome": "verified",
    "raw": {
@@ -1387,6 +1398,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1508,6 +1520,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1629,6 +1642,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1750,6 +1764,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1871,6 +1886,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -1992,6 +2008,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2113,6 +2130,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2234,6 +2252,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2355,6 +2374,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2476,6 +2496,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2597,6 +2618,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2718,6 +2740,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2839,6 +2862,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -2960,6 +2984,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3081,6 +3106,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3202,6 +3228,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3323,6 +3350,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3444,6 +3472,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3565,6 +3594,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3686,6 +3716,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3807,6 +3838,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -3928,6 +3960,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4049,6 +4082,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4170,6 +4204,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4291,6 +4326,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4412,6 +4448,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4533,6 +4570,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4654,6 +4692,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4775,6 +4814,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -4896,6 +4936,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5017,6 +5058,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5138,6 +5180,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5259,6 +5302,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5380,6 +5424,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5501,6 +5546,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5622,6 +5668,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5743,6 +5790,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5864,6 +5912,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -5985,6 +6034,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6106,6 +6156,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6227,6 +6278,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6348,6 +6400,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6469,6 +6522,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6590,6 +6644,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6711,6 +6766,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6832,6 +6888,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -6953,6 +7010,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7074,6 +7132,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7195,6 +7254,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7316,6 +7376,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7437,6 +7498,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7558,6 +7620,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7610,7 +7673,7 @@
   },
   {
    "file": "examples/Global_Optimization.ipynb",
-   "iterations": 18,
+   "iterations": 20,
    "objective": 951.0000002000004,
    "outcome": "verified",
    "raw": {
@@ -7679,6 +7742,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7800,6 +7864,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -7921,6 +7986,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -8042,6 +8108,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -8163,6 +8230,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -8284,6 +8352,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -8336,9 +8405,9 @@
   },
   {
    "file": "examples/Global_Optimization.ipynb",
-   "iterations": 13,
-   "objective": 968.0000000001185,
-   "outcome": "not converged",
+   "iterations": 20,
+   "objective": 936.0000002000002,
+   "outcome": "verified",
    "raw": {
     "compounds": [],
     "connections": [],
@@ -8405,6 +8474,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((1000-((v1)^(2)))-((2)*(((v2)^(2)))))-((v3)^(2)))-((v1)*(v2)))-((v1)*(v3)))"
     ],
@@ -8453,7 +8523,7 @@
      }
     ]
    },
-   "status": "locally_infeasible"
+   "status": "converged"
   },
   {
    "file": "examples/Optimization_Introduction.ipynb",
@@ -8526,6 +8596,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((v1)*(v4)))*(((v1+v2)+v3)))+v3)"
     ],
@@ -8658,6 +8729,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((((((0.5)*(v1)))*(1))+((((0.5)*(v2)))*(0))))*(v1))+(((((((0.5)*(v1)))*(0))+((((0.5)*(v2)))*(2))))*(v2)))+(((1)*(v1))+((2)*(v2))))"
     ],
@@ -8769,6 +8841,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "maximize (((100)*(v1))+((125)*(v2)))"
     ],
@@ -8882,6 +8955,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "maximize ((((0.5)*((((v1)^(2))+((v2)^(2)))))-((2)*(v1)))+((2)*(v2)))"
     ],
@@ -8995,6 +9069,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "maximize (v1+v2)"
     ],
@@ -9037,8 +9112,8 @@
   },
   {
    "file": "examples/Optimization_Introduction.ipynb",
-   "iterations": 8,
-   "objective": -0.9999997000014265,
+   "iterations": 9,
+   "objective": -0.9999997000015153,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -9106,6 +9181,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((v1)*(((v2)^(2))))-((v1)^(2)))-((v2)^(2)))"
     ],
@@ -9235,6 +9311,7 @@
       "name": "i4"
      }
     ],
+    "object_files": {},
     "objectives": [
      "maximize i4"
     ],
@@ -9336,6 +9413,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((v1)*(v4)))*(((v1+v2)+v3)))+v3)"
     ],
@@ -9467,6 +9545,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -9575,6 +9654,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -9674,6 +9754,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -9783,6 +9864,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "maximize (((100)*(v1))+((125)*(v2)))"
     ],
@@ -9894,6 +9976,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((v1)*(v4)))*(((v1+v2)+v3)))+v3)"
     ],
@@ -10033,6 +10116,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((1-v1))^(2))+((100)*((((v2-((v1)^(2))))^(2)))))"
     ],
@@ -10075,8 +10159,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 9.481437887819646e-19,
+   "iterations": 21,
+   "objective": 4.1474895682934406e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -10141,6 +10225,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -10383,8 +10468,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 4.18889479407336e-25,
+   "iterations": 22,
+   "objective": 3.1745514396892756e-19,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -10449,6 +10534,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -10691,8 +10777,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 18,
-   "objective": 2.6632115408045417e-19,
+   "iterations": 16,
+   "objective": 1.2411865499189798e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -10757,6 +10843,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -10999,8 +11086,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 9.934100727544914e-26,
+   "iterations": 19,
+   "objective": 2.214628383794838e-27,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -11065,6 +11152,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -11308,7 +11396,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 22,
-   "objective": 1.388888231254744e-28,
+   "objective": 1.6888032866584573e-27,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -11373,6 +11461,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -11615,8 +11704,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 17,
-   "objective": 8.200573957941082e-25,
+   "iterations": 23,
+   "objective": 1.1196288514906771e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -11681,6 +11770,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -11923,8 +12013,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 24,
-   "objective": 2.2889472282248712e-21,
+   "iterations": 22,
+   "objective": 1.5946823199042754e-24,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -11989,6 +12079,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -12231,8 +12322,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 8.907370368699842e-20,
+   "iterations": 21,
+   "objective": 1.1160261745194536e-26,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -12297,6 +12388,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -12539,8 +12631,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 2.23680011148292e-16,
+   "iterations": 18,
+   "objective": 3.1320801183716277e-14,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -12605,6 +12697,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -12847,8 +12940,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 15,
-   "objective": 8.748969548867194e-24,
+   "iterations": 18,
+   "objective": 2.0133348452172056e-24,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -12913,6 +13006,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))+((100)*((((vlocal_17-((vlocal_16)^(2))))^(2)))))+(((vlocal_16-1))^(2)))+((100)*((((vlocal_18-((vlocal_17)^(2))))^(2)))))+(((vlocal_17-1))^(2)))+((100)*((((vlocal_19-((vlocal_18)^(2))))^(2)))))+(((vlocal_18-1))^(2)))+((100)*((((vlocal_20-((vlocal_19)^(2))))^(2)))))+(((vlocal_19-1))^(2)))+((100)*((((vlocal_21-((vlocal_20)^(2))))^(2)))))+(((vlocal_20-1))^(2)))"
     ],
@@ -13155,8 +13249,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 7.010706458388416e-25,
+   "iterations": 21,
+   "objective": 2.073104094714156e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -13221,6 +13315,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -13463,8 +13558,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 18,
-   "objective": 2.1266053118380145e-25,
+   "iterations": 19,
+   "objective": 1.3717081685999958e-19,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -13529,6 +13624,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -13771,8 +13867,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 17,
-   "objective": 5.2981870546906205e-28,
+   "iterations": 19,
+   "objective": 8.388987754165372e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -13837,6 +13933,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -14079,8 +14176,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 6.503226933653798e-18,
+   "iterations": 23,
+   "objective": 3.8619223237801475e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -14145,6 +14242,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -14387,8 +14485,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 4.173567226684916e-28,
+   "iterations": 23,
+   "objective": 3.81170239023503e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -14453,6 +14551,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -14695,8 +14794,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 1.4317311607471157e-15,
+   "iterations": 21,
+   "objective": 3.720485891754091e-14,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -14761,6 +14860,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -15003,8 +15103,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 6.963669640838482e-28,
+   "iterations": 21,
+   "objective": 6.381495609646274e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -15069,6 +15169,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -15311,8 +15412,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 7.304358944280806e-28,
+   "iterations": 18,
+   "objective": 1.806521291756739e-15,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -15377,6 +15478,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -15620,7 +15722,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 17,
-   "objective": 1.2894424533903201e-27,
+   "objective": 6.405608152623485e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -15685,6 +15787,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -15927,8 +16030,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 8.499705399382225e-18,
+   "iterations": 24,
+   "objective": 2.082857048325959e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -15993,6 +16096,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))+((100)*((((vremote_17-((vremote_16)^(2))))^(2)))))+(((vremote_16-1))^(2)))+((100)*((((vremote_18-((vremote_17)^(2))))^(2)))))+(((vremote_17-1))^(2)))+((100)*((((vremote_19-((vremote_18)^(2))))^(2)))))+(((vremote_18-1))^(2)))+((100)*((((vremote_20-((vremote_19)^(2))))^(2)))))+(((vremote_19-1))^(2)))+((100)*((((vremote_21-((vremote_20)^(2))))^(2)))))+(((vremote_20-1))^(2)))"
     ],
@@ -16235,8 +16339,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 8.262163265240896e-19,
+   "iterations": 20,
+   "objective": 6.532550778239153e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -16301,6 +16405,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -16493,8 +16598,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 23,
-   "objective": 5.79903971216634e-22,
+   "iterations": 22,
+   "objective": 2.833840387961189e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -16559,6 +16664,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -16751,8 +16857,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 1.089705002112804e-23,
+   "iterations": 20,
+   "objective": 1.9275929744146004e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -16817,6 +16923,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -17009,8 +17116,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 27,
-   "objective": 1.5854131125724576e-17,
+   "iterations": 26,
+   "objective": 2.0678217413044945e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -17075,6 +17182,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -17267,8 +17375,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 1.3338872354756648e-20,
+   "iterations": 22,
+   "objective": 1.499415991210661e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -17333,6 +17441,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -17525,8 +17634,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 23,
-   "objective": 4.877186093914114e-22,
+   "iterations": 22,
+   "objective": 1.724934712358738e-17,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -17591,6 +17700,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -17783,8 +17893,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 17,
-   "objective": 6.223039839274102e-24,
+   "iterations": 15,
+   "objective": 1.0959676199418578e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -17849,6 +17959,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -18041,8 +18152,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 29,
-   "objective": 1.4082763487330637e-18,
+   "iterations": 22,
+   "objective": 1.2070356529823904e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -18107,6 +18218,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -18299,8 +18411,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 6.621501223198868e-29,
+   "iterations": 15,
+   "objective": 3.423852498240506e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -18365,6 +18477,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -18557,8 +18670,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 18,
-   "objective": 2.1742978700154138e-29,
+   "iterations": 14,
+   "objective": 3.4186638252052738e-25,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -18623,6 +18736,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))+((100)*((((vlocal_12-((vlocal_11)^(2))))^(2)))))+(((vlocal_11-1))^(2)))+((100)*((((vlocal_13-((vlocal_12)^(2))))^(2)))))+(((vlocal_12-1))^(2)))+((100)*((((vlocal_14-((vlocal_13)^(2))))^(2)))))+(((vlocal_13-1))^(2)))+((100)*((((vlocal_15-((vlocal_14)^(2))))^(2)))))+(((vlocal_14-1))^(2)))+((100)*((((vlocal_16-((vlocal_15)^(2))))^(2)))))+(((vlocal_15-1))^(2)))"
     ],
@@ -18815,8 +18929,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 5.2292211628771715e-17,
+   "iterations": 22,
+   "objective": 8.373625487774628e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -18881,6 +18995,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -19073,8 +19188,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 2.266178967510723e-16,
+   "iterations": 33,
+   "objective": 4.616949914380016e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -19139,6 +19254,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -19331,8 +19447,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 24,
-   "objective": 1.5194229187863146e-24,
+   "iterations": 20,
+   "objective": 4.470376142274321e-28,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -19397,6 +19513,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -19589,8 +19706,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 1.2988632867002636e-23,
+   "iterations": 17,
+   "objective": 7.810437341304795e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -19655,6 +19772,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -19913,6 +20031,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -20106,7 +20225,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 24,
-   "objective": 5.5204321947137485e-18,
+   "objective": 8.103530583634825e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -20171,6 +20290,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -20363,8 +20483,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 16,
-   "objective": 2.3870881543918303e-20,
+   "iterations": 20,
+   "objective": 1.2866037867266889e-24,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -20429,6 +20549,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -20621,8 +20742,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 1.20083365221137e-25,
+   "iterations": 20,
+   "objective": 2.5690151883097166e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -20687,6 +20808,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -20879,8 +21001,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 1.7612305785190615e-27,
+   "iterations": 22,
+   "objective": 4.817268988072981e-17,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -20945,6 +21067,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -21137,8 +21260,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 17,
-   "objective": 6.252468023334271e-21,
+   "iterations": 20,
+   "objective": 1.6555038555446906e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -21203,6 +21326,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))+((100)*((((vremote_12-((vremote_11)^(2))))^(2)))))+(((vremote_11-1))^(2)))+((100)*((((vremote_13-((vremote_12)^(2))))^(2)))))+(((vremote_12-1))^(2)))+((100)*((((vremote_14-((vremote_13)^(2))))^(2)))))+(((vremote_13-1))^(2)))+((100)*((((vremote_15-((vremote_14)^(2))))^(2)))))+(((vremote_14-1))^(2)))+((100)*((((vremote_16-((vremote_15)^(2))))^(2)))))+(((vremote_15-1))^(2)))"
     ],
@@ -21395,8 +21519,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 23,
-   "objective": 7.136301583721669e-18,
+   "iterations": 21,
+   "objective": 2.1214062115505903e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -21461,6 +21585,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -21603,8 +21728,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 16,
-   "objective": 3.927156070532138e-24,
+   "iterations": 15,
+   "objective": 2.3804593962202275e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -21669,6 +21794,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -21811,8 +21937,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 33,
-   "objective": 3.4223588213991474e-16,
+   "iterations": 27,
+   "objective": 2.2409866903494866e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -21877,6 +22003,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -22019,8 +22146,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 9.776835270703646e-19,
+   "iterations": 17,
+   "objective": 1.396392743179124e-14,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -22085,6 +22212,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -22227,8 +22355,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 23,
-   "objective": 1.1962483981997728e-26,
+   "iterations": 20,
+   "objective": 3.709752740768543e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -22293,6 +22421,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -22435,8 +22564,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 27,
-   "objective": 4.5118329448572655e-18,
+   "iterations": 32,
+   "objective": 2.0094500298999065e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -22501,6 +22630,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -22643,8 +22773,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 28,
-   "objective": 3.0249618843341886e-20,
+   "iterations": 29,
+   "objective": 2.127707744953061e-25,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -22709,6 +22839,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -22852,7 +22983,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 21,
-   "objective": 4.024044065518996e-25,
+   "objective": 3.8422988600905284e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -22917,6 +23048,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -23059,8 +23191,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 5.804177338909725e-23,
+   "iterations": 18,
+   "objective": 5.107874361306051e-29,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -23125,6 +23257,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -23268,7 +23401,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 16,
-   "objective": 2.6623812706021902e-17,
+   "objective": 5.469100577444637e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -23333,6 +23466,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))+((100)*((((vlocal_7-((vlocal_6)^(2))))^(2)))))+(((vlocal_6-1))^(2)))+((100)*((((vlocal_8-((vlocal_7)^(2))))^(2)))))+(((vlocal_7-1))^(2)))+((100)*((((vlocal_9-((vlocal_8)^(2))))^(2)))))+(((vlocal_8-1))^(2)))+((100)*((((vlocal_10-((vlocal_9)^(2))))^(2)))))+(((vlocal_9-1))^(2)))+((100)*((((vlocal_11-((vlocal_10)^(2))))^(2)))))+(((vlocal_10-1))^(2)))"
     ],
@@ -23475,8 +23609,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 8.200625653204638e-19,
+   "iterations": 22,
+   "objective": 1.2046201845564308e-26,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -23541,6 +23675,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -23683,8 +23818,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 18,
-   "objective": 2.6122448483863053e-25,
+   "iterations": 19,
+   "objective": 1.2960658938708685e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -23749,6 +23884,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -23891,8 +24027,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 2.645693404512391e-21,
+   "iterations": 20,
+   "objective": 7.431711381218819e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -23957,6 +24093,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -24099,8 +24236,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 38,
-   "objective": 7.185879607019258e-17,
+   "iterations": 36,
+   "objective": 4.868188964698897e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -24165,6 +24302,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -24307,8 +24445,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 18,
-   "objective": 9.022338554500615e-20,
+   "iterations": 19,
+   "objective": 5.424441296923208e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -24373,6 +24511,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -24515,8 +24654,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 2.351620480889769e-15,
+   "iterations": 21,
+   "objective": 1.855972050460543e-19,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -24581,6 +24720,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -24723,8 +24863,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 24,
-   "objective": 1.1285485210616269e-16,
+   "iterations": 25,
+   "objective": 2.5899289594537344e-27,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -24789,6 +24929,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -24931,8 +25072,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 2.1529196504889117e-17,
+   "iterations": 23,
+   "objective": 8.667887747489814e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -24997,6 +25138,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -25139,8 +25281,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 1.0676120502024292e-23,
+   "iterations": 24,
+   "objective": 4.58633356922504e-22,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -25205,6 +25347,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -25347,8 +25490,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 1.2996521323622268e-19,
+   "iterations": 23,
+   "objective": 2.4158865222393487e-28,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -25413,6 +25556,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))+((100)*((((vremote_7-((vremote_6)^(2))))^(2)))))+(((vremote_6-1))^(2)))+((100)*((((vremote_8-((vremote_7)^(2))))^(2)))))+(((vremote_7-1))^(2)))+((100)*((((vremote_9-((vremote_8)^(2))))^(2)))))+(((vremote_8-1))^(2)))+((100)*((((vremote_10-((vremote_9)^(2))))^(2)))))+(((vremote_9-1))^(2)))+((100)*((((vremote_11-((vremote_10)^(2))))^(2)))))+(((vremote_10-1))^(2)))"
     ],
@@ -25555,8 +25699,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 28,
-   "objective": 2.054882423461966e-24,
+   "iterations": 26,
+   "objective": 1.2333937923971347e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -25621,6 +25765,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -25714,7 +25859,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 35,
-   "objective": 4.484986771015723e-20,
+   "objective": 4.484931982160665e-20,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -25779,6 +25924,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -25871,8 +26017,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 3.004675850995062e-17,
+   "iterations": 20,
+   "objective": 2.959732762185812e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -25937,6 +26083,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26029,8 +26176,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 28,
-   "objective": 4.704649965822535e-16,
+   "iterations": 29,
+   "objective": 7.247547570064572e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -26095,6 +26242,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26188,7 +26336,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 36,
-   "objective": 2.4297516198335077e-16,
+   "objective": 2.429770250425406e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -26253,6 +26401,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26345,8 +26494,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 23,
-   "objective": 1.0322962126467653e-20,
+   "iterations": 24,
+   "objective": 1.2567899085654309e-19,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -26411,6 +26560,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26503,8 +26653,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 26,
-   "objective": 9.566161322127502e-22,
+   "iterations": 25,
+   "objective": 2.24648765981102e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -26569,6 +26719,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26661,8 +26812,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 25,
-   "objective": 4.824771903944861e-27,
+   "iterations": 26,
+   "objective": 3.646312319157822e-27,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -26727,6 +26878,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26819,8 +26971,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 15,
-   "objective": 1.9172901685084147e-18,
+   "iterations": 13,
+   "objective": 2.596421024593561e-15,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -26885,6 +27037,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -26977,8 +27130,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 17,
-   "objective": 1.1657080788030835e-19,
+   "iterations": 18,
+   "objective": 7.524149313214752e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27043,6 +27196,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))+((100)*((((vlocal_2-((vlocal_1)^(2))))^(2)))))+(((vlocal_1-1))^(2)))+((100)*((((vlocal_3-((vlocal_2)^(2))))^(2)))))+(((vlocal_2-1))^(2)))+((100)*((((vlocal_4-((vlocal_3)^(2))))^(2)))))+(((vlocal_3-1))^(2)))+((100)*((((vlocal_5-((vlocal_4)^(2))))^(2)))))+(((vlocal_4-1))^(2)))+((100)*((((vlocal_6-((vlocal_5)^(2))))^(2)))))+(((vlocal_5-1))^(2)))"
     ],
@@ -27135,8 +27289,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 25,
-   "objective": 3.572663676884861e-18,
+   "iterations": 21,
+   "objective": 1.3890348773488828e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27201,6 +27355,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -27293,8 +27448,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 1.3418460835689868e-17,
+   "iterations": 24,
+   "objective": 5.509374610078266e-17,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27359,6 +27514,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -27452,7 +27608,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 17,
-   "objective": 2.0955518023039893e-25,
+   "objective": 1.0163073176615455e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27517,6 +27673,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -27609,8 +27766,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 15,
-   "objective": 4.576967045582597e-15,
+   "iterations": 16,
+   "objective": 2.125738200035636e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27675,6 +27832,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -27767,8 +27925,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 27,
-   "objective": 7.571651085892222e-23,
+   "iterations": 29,
+   "objective": 3.0297189141144485e-28,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27833,6 +27991,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -27925,8 +28084,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 11,
-   "objective": 3.977762340336935e-17,
+   "iterations": 12,
+   "objective": 1.805226418039004e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -27991,6 +28150,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -28083,8 +28243,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 1.2099102364830363e-24,
+   "iterations": 18,
+   "objective": 1.1913434305402065e-15,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -28149,6 +28309,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -28241,8 +28402,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 5.1000480777913654e-15,
+   "iterations": 20,
+   "objective": 1.6434401812333826e-18,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -28307,6 +28468,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -28399,8 +28561,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 20,
-   "objective": 2.979473007177606e-19,
+   "iterations": 21,
+   "objective": 9.169564988352327e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -28465,6 +28627,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -28557,8 +28720,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 1.8677571862082682e-19,
+   "iterations": 25,
+   "objective": 1.2854831312075661e-16,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -28623,6 +28786,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((((((((((((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))+((100)*((((vremote_2-((vremote_1)^(2))))^(2)))))+(((vremote_1-1))^(2)))+((100)*((((vremote_3-((vremote_2)^(2))))^(2)))))+(((vremote_2-1))^(2)))+((100)*((((vremote_4-((vremote_3)^(2))))^(2)))))+(((vremote_3-1))^(2)))+((100)*((((vremote_5-((vremote_4)^(2))))^(2)))))+(((vremote_4-1))^(2)))+((100)*((((vremote_6-((vremote_5)^(2))))^(2)))))+(((vremote_5-1))^(2)))"
     ],
@@ -28781,6 +28945,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -28889,6 +29054,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -28931,8 +29097,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 14,
-   "objective": 1.0471525649305866e-16,
+   "iterations": 18,
+   "objective": 3.8020654304366336e-23,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -28997,6 +29163,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29039,8 +29206,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 19,
-   "objective": 9.446811485628579e-26,
+   "iterations": 21,
+   "objective": 4.0925485179559416e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -29105,6 +29272,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29213,6 +29381,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29255,8 +29424,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 18,
-   "objective": 3.0654587740130223e-19,
+   "iterations": 15,
+   "objective": 6.506793227232692e-21,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -29321,6 +29490,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29429,6 +29599,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29471,8 +29642,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 21,
-   "objective": 6.762129918670409e-18,
+   "iterations": 20,
+   "objective": 8.433559095917451e-26,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -29537,6 +29708,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29645,6 +29817,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29753,6 +29926,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vlocal_1-((vlocal_0)^(2))))^(2)))))+(((vlocal_0-1))^(2)))"
     ],
@@ -29861,6 +30035,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -29969,6 +30144,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30077,6 +30253,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30185,6 +30362,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30228,7 +30406,7 @@
   {
    "file": "examples/rosenbrock_ndim.py",
    "iterations": 27,
-   "objective": 1.3061495023415417e-15,
+   "objective": 1.3061494542122885e-15,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -30293,6 +30471,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30401,6 +30580,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30509,6 +30689,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30617,6 +30798,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30659,8 +30841,8 @@
   },
   {
    "file": "examples/rosenbrock_ndim.py",
-   "iterations": 22,
-   "objective": 1.1557988613886539e-17,
+   "iterations": 23,
+   "objective": 2.3546561248522252e-26,
    "outcome": "verified",
    "raw": {
     "compounds": [],
@@ -30725,6 +30907,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30833,6 +31016,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize ((0+((100)*((((vremote_1-((vremote_0)^(2))))^(2)))))+(((vremote_0-1))^(2)))"
     ],
@@ -30945,6 +31129,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],
@@ -31063,6 +31248,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((v2-2))^(2))"
     ],
@@ -31196,6 +31382,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize v11"
     ],
@@ -31460,6 +31647,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((((v1)*(v4)))*(((v1+v2)+v3)))+v3)"
     ],
@@ -31653,6 +31841,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize v39"
     ],
@@ -32147,6 +32336,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [
      "minimize (((v2-0.2))^(2))"
     ],
@@ -32257,6 +32447,7 @@
      "WSL_EXE": 1
     },
     "intermediates": [],
+    "object_files": {},
     "objectives": [],
     "objects": [],
     "parameters": [],

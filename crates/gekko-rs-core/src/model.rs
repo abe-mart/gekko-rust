@@ -55,11 +55,159 @@ pub struct Variable {
 }
 
 /// Role of a parameter.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ParameterRole {
     /// Value supplied by the user; not changed by the solver.
     Fixed,
+    /// Dynamic optimization: the solver chooses the value (docs/numerical/mpc-option-semantics.md).
+    /// Only [`crate::transcribe`] gives it meaning; a static model never contains one.
+    Decision(DecisionSpec),
+}
+
+/// How a decision parameter varies over the horizon and what its moves cost.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct DecisionSpec {
+    /// `Constant`: one value over the whole horizon (GEKKO FV); `Piecewise`: one value per time
+    /// step, held over the interval it ends (GEKKO MV).
+    pub kind: DecisionKind,
+    /// A new value is allowed every `step` grid steps, starting at `t_1` (MV_STEP_HOR, ≥ 1).
+    pub step: usize,
+    /// Objective weight on the size of each move `|u_k − u_{k−1}|` (DCOST).
+    pub move_cost: f64,
+    /// The weight of the move at grid step `k` is `move_cost · (1 + move_cost_slope · (k − 1))`
+    /// (MV_DCOST_SLOPE, A-18).
+    pub move_cost_slope: f64,
+    /// Norm of the move penalty: 1 (absolute value, via slacks) or 2 (squared).
+    pub move_norm: u8,
+    /// Hard limits `−max_down ≤ u_k − u_{k−1} ≤ max_up` (DMAX, DMAXHI, DMAXLO).
+    pub max_up: f64,
+    /// See `max_up`.
+    pub max_down: f64,
+    /// Linear objective weight `cost · u_k` at each grid point `t_1 … t_N` (COST).
+    pub cost: f64,
+    /// `false`: held like a parameter, `u_{k−1}` at the interior nodes of step `k` and `u_k` at
+    /// `t_k` (A-15, A-18); `true`: the value moves linearly from `u_{k−1}` to `u_k` inside it
+    /// (MV_TYPE = 1, A-18).
+    pub linear: bool,
+}
+
+/// See [`DecisionSpec::kind`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum DecisionKind {
+    /// One value over the horizon.
+    Constant,
+    /// One value per time step.
+    Piecewise,
+}
+
+/// Dynamic optimization: the set-point objective of a controlled variable (GEKKO CV with
+/// `STATUS=1`, docs/numerical/mpc-option-semantics.md). Only [`crate::transcribe`] gives it
+/// meaning; a static model ignores it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct ControlSpec {
+    /// 1: ℓ₁ penalty outside the dead band `[splo, sphi]`; 2: squared error to `sp` (CV_TYPE).
+    pub norm: u8,
+    /// Set point for `norm = 2` (SP).
+    pub sp: f64,
+    /// Upper end of the dead band for `norm = 1` (SPHI; `+inf` for none).
+    pub sphi: f64,
+    /// Lower end of the dead band for `norm = 1` (SPLO; `-inf` for none).
+    pub splo: f64,
+    /// Weight of the squared error (WSP).
+    pub wsp: f64,
+    /// Weight of the excursion above the band (WSPHI).
+    pub wsphi: f64,
+    /// Weight of the excursion below the band (WSPLO).
+    pub wsplo: f64,
+    /// Time constant of the reference trajectory `τ r' + r = target` (TAU), discretized like
+    /// the model (A-18); `≤ 0` means the target itself.
+    pub tau: f64,
+    /// 0: the targets are the set points themselves; 1, 2: the reference trajectory starts at
+    /// the value at `t_0` (TR_INIT).
+    pub tr_init: u8,
+    /// Width of the dead band at `t_0` relative to `sphi − splo` when `tr_init > 0` (TR_OPEN).
+    pub tr_open: f64,
+    /// Linear objective weight `cost · y_k` (COST).
+    pub cost: f64,
+    /// First grid step `k` whose error is penalized (CV_WGT_START; steps before it are free).
+    pub weight_start: usize,
+}
+
+/// A controlled variable: a variable with a set-point objective.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Control {
+    /// The controlled variable.
+    pub var: VariableId,
+    /// Its objective.
+    pub spec: ControlSpec,
+}
+
+/// A point of the time horizon `t_0 < … < t_N` of a transcribed model (GEKKO's `p(i).n(j)`
+/// positions, resolved by the frontend).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum HorizonPoint {
+    /// Every copy of the entity.
+    All,
+    /// The grid point `t_k`, `k = 0 … N`.
+    Grid(usize),
+    /// Interior collocation node `node` (`1 … NODES−2`, in time order) of the interval
+    /// `[t_{interval−1}, t_interval]`, `interval = 1 … N`.
+    Interior {
+        /// Interval `1 … N`.
+        interval: usize,
+        /// Interior node `1 … NODES−2`.
+        node: usize,
+    },
+}
+
+/// The entity a [`Pin`] acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum PinTarget {
+    /// A variable.
+    Variable(VariableId),
+    /// A parameter (fixed or a decision).
+    Parameter(ParameterId),
+}
+
+/// A value fixed, released or tied at points of the horizon (GEKKO `fix`, `free` and
+/// `Connection` with positions, contracts A-20). Pins are applied in order, so a later pin
+/// overrides an earlier one at the same point. Only [`crate::transcribe`] gives them meaning.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub enum Pin {
+    /// Fix the copies at `at` to `value`, or to their current values when `None`.
+    Fix {
+        /// Entity.
+        target: PinTarget,
+        /// Where.
+        at: HorizonPoint,
+        /// Value.
+        value: Option<f64>,
+    },
+    /// Give the copies at `at` the entity's own bounds (frees a fixed initial value).
+    Free {
+        /// Entity.
+        target: PinTarget,
+        /// Where.
+        at: HorizonPoint,
+    },
+    /// `a = b` between two single copies; an [`HorizonPoint::All`] side is taken at the other
+    /// side's point.
+    Equal {
+        /// Left side.
+        a: (PinTarget, HorizonPoint),
+        /// Right side.
+        b: (PinTarget, HorizonPoint),
+        /// Provenance.
+        origin: Origin,
+    },
 }
 
 /// A parameter.
@@ -168,6 +316,10 @@ pub struct Model {
     pub constraints: IdVec<EquationId, Constraint>,
     /// Objective terms in declaration order.
     pub objectives: IdVec<ObjectiveId, Objective>,
+    /// Controlled variables (dynamic optimization only).
+    pub controls: Vec<Control>,
+    /// Values fixed, released or tied at points of the horizon (dynamic models only).
+    pub pins: Vec<Pin>,
 }
 
 impl Model {

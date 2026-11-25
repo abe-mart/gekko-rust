@@ -11,10 +11,13 @@ use crate::raw::{EntityClass, OptionValue, RawEntity, RawModel, RawValue, RAW_SC
 use gekko_rs_core::builder::origin;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
 use gekko_rs_core::ids::ExprId;
-use gekko_rs_core::model::{Sense, Values};
+use gekko_rs_core::model::{
+    ControlSpec, DecisionKind, DecisionSpec, HorizonPoint, ParameterRole, Pin, PinTarget, Sense,
+    Values,
+};
 use gekko_rs_core::transcribe::{transcribe, Transcription};
 use gekko_rs_core::{Model, ModelBuilder};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Why the model is being lowered; some checks only matter for solving.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,9 +28,10 @@ pub enum LowerPurpose {
     Solve,
 }
 
-/// IMODEs whose lowering is implemented so far: steady-state simulation and optimization, and
-/// simultaneous dynamic simulation (collocation, docs/numerical/collocation.md).
-const SUPPORTED_IMODES: [i64; 3] = [1, 3, 4];
+/// IMODEs whose lowering is implemented so far: steady-state simulation and optimization,
+/// simultaneous dynamic simulation (collocation, docs/numerical/collocation.md) and simultaneous
+/// dynamic optimization (docs/numerical/mpc-option-semantics.md).
+const SUPPORTED_IMODES: [i64; 4] = [1, 3, 4, 6];
 /// Steady-state IMODEs (scalar values only).
 const STEADY_IMODES: [i64; 2] = [1, 3];
 
@@ -66,6 +70,27 @@ fn object_feature(ty: &str) -> &'static str {
     }
 }
 
+/// One index of GEKKO's `p(i).n(j)` position: a number or `end`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PosIdx {
+    End,
+    At(usize),
+}
+
+/// A position `p(i).n(j)`: step `i` of the horizon, node `j` inside it.
+type Pos = (PosIdx, PosIdx);
+
+/// What `fix`, `free` and `Connection(x, value)` ask for (contracts A-20).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PinAction {
+    /// `x=value`: the value at that position.
+    Value(f64),
+    /// `x=fixed`: the solver may not change it.
+    Fixed,
+    /// `x=calculated`: the solver computes it.
+    Calculated,
+}
+
 /// One string of `m._connections` (contracts §7).
 #[derive(Clone, Debug, PartialEq)]
 enum Conn {
@@ -78,8 +103,17 @@ enum Conn {
         objects: Vec<String>,
         port: Option<(String, String, String)>,
     },
-    /// Forms that need a time horizon or value pinning, with their manifest feature id.
-    Other(&'static str),
+    /// `[p(i).n(j).]x = value | fixed | calculated` (`fix`, `free`, `Connection(x, value)`).
+    Pin {
+        name: String,
+        pos: Option<Pos>,
+        action: PinAction,
+    },
+    /// `a = b` with a position on at least one side (`Connection(a, b, pos1, pos2)`).
+    Tie {
+        a: (String, Option<Pos>),
+        b: (String, Option<Pos>),
+    },
     /// Not a form GEKKO 1.3.3 emits.
     Malformed,
 }
@@ -90,17 +124,51 @@ fn is_name(t: &str) -> bool {
         && !t.starts_with(|c: char| c.is_ascii_digit())
 }
 
+fn pos_idx(t: &str) -> Option<PosIdx> {
+    match t.trim() {
+        "end" => Some(PosIdx::End),
+        n => n.parse::<usize>().ok().map(PosIdx::At),
+    }
+}
+
+/// `name` or `p(i).n(j).name` (gekko.py `Connection`).
+fn parse_side(t: &str) -> Option<(String, Option<Pos>)> {
+    let t = t.trim();
+    if is_name(t) {
+        return Some((t.to_string(), None));
+    }
+    let rest = t.strip_prefix("p(")?;
+    let (i, rest) = rest.split_once(")")?;
+    let rest = rest.strip_prefix(".n(")?;
+    let (j, rest) = rest.split_once(")")?;
+    let name = rest.strip_prefix('.')?;
+    let pos = (pos_idx(i)?, pos_idx(j)?);
+    is_name(name).then(|| (name.to_string(), Some(pos)))
+}
+
 fn parse_connection(s: &str) -> Conn {
     let Some((l, r)) = s.split_once('=') else {
         return Conn::Malformed;
     };
     let (l, r) = (l.trim(), r.trim());
+    let action = match r {
+        "fixed" => Some(PinAction::Fixed),
+        "calculated" => Some(PinAction::Calculated),
+        _ => r.parse::<f64>().ok().map(PinAction::Value),
+    };
     if l.starts_with("p(") || r.starts_with("p(") {
-        return Conn::Other("conn.position");
+        return match (parse_side(l), action) {
+            (Some((name, pos)), Some(action)) => Conn::Pin { name, pos, action },
+            (Some(a), None) => match parse_side(r) {
+                Some(b) => Conn::Tie { a, b },
+                None => Conn::Malformed,
+            },
+            _ => Conn::Malformed,
+        };
     }
     let object_of = |t: &str| t.split_once('.').map(|(o, _)| o.to_string());
     let objects: Vec<String> = [l, r].iter().filter_map(|t| object_of(t)).collect();
-    if !objects.is_empty() {
+    if !objects.is_empty() && !(action.is_some() && object_of(l).is_none()) {
         if objects.iter().any(|o| !is_name(o)) {
             return Conn::Malformed;
         }
@@ -110,17 +178,93 @@ fn parse_connection(s: &str) -> Conn {
         };
         return Conn::Object { objects, port };
     }
-    if r == "fixed" || r.parse::<f64>().is_ok() {
-        return Conn::Other("conn.fixed_value");
-    }
-    if r == "calculated" {
-        return Conn::Other("conn.free");
+    if let Some(action) = action {
+        return if is_name(l) {
+            Conn::Pin {
+                name: l.to_string(),
+                pos: None,
+                action,
+            }
+        } else {
+            Conn::Malformed
+        };
     }
     if is_name(l) && is_name(r) {
         Conn::Alias(l.to_string(), r.to_string())
     } else {
         Conn::Malformed
     }
+}
+
+/// The horizon point of `p(i).n(j)` on a grid of `n + 1` points with `nodes` collocation points
+/// per step: node 1 of step `i` is `t_{i−1}`, node `nodes` (`end`) is `t_i`, and `p(0).n(end)` is
+/// `t_0` (e2e/benchmark_jennings_test.py, A-20).
+fn horizon_point(pos: Pos, n: usize, nodes: usize) -> Result<HorizonPoint, String> {
+    let i = match pos.0 {
+        PosIdx::End => n,
+        PosIdx::At(i) => i,
+    };
+    let j = match pos.1 {
+        PosIdx::End => nodes,
+        PosIdx::At(j) => j,
+    };
+    if i > n {
+        return Err(format!(
+            "step {i} is past the last step of the horizon ({n})"
+        ));
+    }
+    if j == 0 || j > nodes {
+        return Err(format!("node {j} is outside 1..={nodes} (NODES)"));
+    }
+    if j == nodes {
+        Ok(HorizonPoint::Grid(i))
+    } else if i == 0 {
+        Err(format!("step 0 has only its end node (got node {j})"))
+    } else if j == 1 {
+        Ok(HorizonPoint::Grid(i - 1))
+    } else {
+        Ok(HorizonPoint::Interior {
+            interval: i,
+            node: j - 1,
+        })
+    }
+}
+
+/// The value array index that `Connection(x, value, pos1)` writes into GEKKO's csv
+/// (`_override_csv` in gekko.py: `None` → 0, `end` → the last time point, `i` → `i`).
+fn override_index(pos: Option<Pos>, n_time: usize) -> usize {
+    match pos {
+        None => 0,
+        Some((PosIdx::End, _)) => n_time.saturating_sub(1),
+        Some((PosIdx::At(i), _)) => i,
+    }
+}
+
+/// `e` with the values that numeric connections write into GEKKO's csv (A-20).
+fn with_overrides(e: &RawEntity, ov: &[(usize, f64)], dynamic: bool, n_time: usize) -> RawEntity {
+    let mut e = e.clone();
+    if ov.is_empty() {
+        return e;
+    }
+    if !dynamic {
+        if let Some(&(_, v)) = ov.iter().rev().find(|(i, _)| *i == 0) {
+            e.value = RawValue::Scalar(v);
+        }
+        return e;
+    }
+    let mut a = match &e.value {
+        RawValue::Scalar(v) => vec![*v; n_time],
+        RawValue::Array(a) if a.len() == 1 => vec![a[0]; n_time],
+        RawValue::Array(a) => a.clone(),
+        RawValue::Symbolic(_) => return e,
+    };
+    for &(i, v) in ov {
+        if let Some(x) = a.get_mut(i) {
+            *x = v;
+        }
+    }
+    e.value = RawValue::Array(a);
+    e
 }
 
 /// Merged variables from `Connection(a, b)` between two `m.Var`s, as `(alias, target)` with
@@ -201,6 +345,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         .and_then(OptionValue::as_f64)
         .unwrap_or(3.0) as i64;
     let dynamic = !STEADY_IMODES.contains(&imode);
+    let first_solve = global(raw, "CYCLECOUNT").unwrap_or(0.0) == 0.0;
     let n_time = raw.time.as_ref().map_or(0, Vec::len);
     if dynamic && SUPPORTED_IMODES.contains(&imode) && n_time < 2 {
         diags.push(
@@ -214,15 +359,38 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     if !SUPPORTED_IMODES.contains(&imode) {
         diags.push(
             unsupported(
-                format!("IMODE={imode} is not supported yet (supported: 1, 3)"),
+                format!("IMODE={imode} is not supported yet (supported: 1, 3, 4, 6)"),
                 &format!("imode.{imode}"),
             )
             .entity("m.options.IMODE"),
         );
     }
+    // CV_WGT_SLOPE changes the CV weights over the horizon by an undocumented formula and no
+    // reference sets it, so it is rejected rather than guessed (mpc-option-semantics.md part 3).
+    let has_control = raw
+        .variables
+        .iter()
+        .any(|v| dynamic_control(raw, v, imode).is_some());
+    if has_control && global(raw, "CV_WGT_SLOPE").unwrap_or(0.0) != 0.0 {
+        diags.push(
+            unsupported(
+                "CV_WGT_SLOPE other than 0 is not supported (its formula is undocumented)",
+                "opt.cv_wgt_slope",
+            )
+            .entity("m.options.CV_WGT_SLOPE"),
+        );
+    }
     // ---- objects and connections (contracts §7–§8) ------------------------------------------
     // Supported: `sum` objects (y = Σ xᵢ) and `Connection(a, b)` between two m.Var (A-14).
     let mut sums: Vec<(String, usize)> = Vec::new();
+    // `periodic` objects (x(t_N) = x(t_0), dynamic only) and the variables connected to them.
+    let mut periodic: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    // `lti` objects (m.state_space) with their (port, index, variable) connections.
+    let mut lti: std::collections::BTreeMap<String, Vec<(char, usize, String)>> =
+        Default::default();
+    // `sign` objects (m.sign2: y = sign(x) by complementarity) with their x and y connections.
+    let mut signs: std::collections::BTreeMap<String, (Vec<String>, Vec<String>)> =
+        Default::default();
     let mut unsupported_objects: Vec<String> = Vec::new();
     for o in &raw.objects {
         let (name, ty) = o
@@ -238,6 +406,15 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             .and_then(|t| t.trim().parse::<usize>().ok());
         match (ty_base, arg) {
             ("sum", Some(n)) => sums.push((name.to_string(), n)),
+            ("lti", None) if dynamic => {
+                lti.insert(name.to_string(), Vec::new());
+            }
+            ("sign", None) => {
+                signs.insert(name.to_string(), (Vec::new(), Vec::new()));
+            }
+            ("periodic", None) if dynamic => {
+                periodic.insert(name.to_string(), Vec::new());
+            }
             _ => {
                 unsupported_objects.push(name.to_string());
                 diags.push(
@@ -262,13 +439,39 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         .iter()
         .map(|(name, n)| (name.as_str(), (vec![Vec::new(); *n], Vec::new())))
         .collect();
-    for c in &raw.connections {
+    let conns: Vec<Conn> = raw
+        .connections
+        .iter()
+        .map(|c| parse_connection(c))
+        .collect();
+    // Values that `Connection(x, value)` writes into GEKKO's csv, and parameters freed over the
+    // whole horizon (`m.free(p)`), which become variables (A-20).
+    let mut overrides: HashMap<&str, Vec<(usize, f64)>> = HashMap::new();
+    let mut freed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for conn in &conns {
+        if let Conn::Pin { name, pos, action } = conn {
+            match action {
+                PinAction::Value(v) => overrides
+                    .entry(name.as_str())
+                    .or_default()
+                    .push((override_index(*pos, n_time), *v)),
+                PinAction::Calculated
+                    if pos.is_none()
+                        && var_class.get(name.as_str()) == Some(&EntityClass::Param) =>
+                {
+                    freed.insert(name.as_str());
+                }
+                _ => {}
+            }
+        }
+    }
+    for (c, conn) in raw.connections.iter().zip(&conns) {
         let bad = |msg: String| {
             Diagnostic::new(ErrorKind::InvalidModel, msg)
                 .entity("connection")
                 .at(c.clone(), None)
         };
-        match parse_connection(c) {
+        match conn.clone() {
             Conn::Alias(a, b) => {
                 let ca = var_class.get(a.as_str()).copied();
                 let cb = var_class.get(b.as_str()).copied();
@@ -298,6 +501,47 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             Conn::Object { objects, port } => {
                 if objects.iter().any(|o| unsupported_objects.contains(o)) {
                     continue; // the object itself is already reported as unsupported
+                }
+                if let [o] = objects.as_slice() {
+                    if let Some(binds) = lti.get_mut(o) {
+                        let parsed = port.as_ref().and_then(|(var, _, attr)| {
+                            let (kind, rest) = attr.split_once('[')?;
+                            let i = rest.strip_suffix(']')?.parse::<usize>().ok()?;
+                            let kind = match kind {
+                                "x" => 'x',
+                                "u" => 'u',
+                                "y" => 'y',
+                                _ => return None,
+                            };
+                            Some((kind, i, var.clone()))
+                        });
+                        match parsed {
+                            Some(b) => binds.push(b),
+                            None => diags.push(bad(format!(
+                                "state-space objects are connected only as 'v = {o}.x[i]', '{o}.u[i]' or '{o}.y[i]'"
+                            ))),
+                        }
+                        continue;
+                    }
+                    if let Some((xs, ys)) = signs.get_mut(o) {
+                        match port {
+                            Some((var, _, attr)) if attr == "x" => xs.push(var),
+                            Some((var, _, attr)) if attr == "y" => ys.push(var),
+                            _ => diags.push(bad(format!(
+                                "sign objects are connected only as 'v = {o}.x' or 'v = {o}.y'"
+                            ))),
+                        }
+                        continue;
+                    }
+                    if let Some(xs) = periodic.get_mut(o) {
+                        match port {
+                            Some((var, _, attr)) if attr == "x" => xs.push(var),
+                            _ => diags.push(bad(format!(
+                                "periodic objects are connected only as 'v = {o}.x'"
+                            ))),
+                        }
+                        continue;
+                    }
                 }
                 if let Some(o) = objects.iter().find(|o| !ports.contains_key(o.as_str())) {
                     diags.push(bad(format!("connection to unknown object '{o}'")));
@@ -336,14 +580,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                     _ => diags.push(bad(format!("sum object '{obj}' has no attribute '{attr}'"))),
                 }
             }
-            Conn::Other(feature) => diags.push(
-                unsupported(
-                    "this connection form is not supported yet (it needs a time horizon or pins a value)",
-                    feature,
-                )
-                .entity("connection")
-                .at(c.clone(), None),
-            ),
+            Conn::Pin { .. } | Conn::Tie { .. } => {} // after the symbol table
             Conn::Malformed => diags.push(bad("unrecognized connection string".into())),
         }
     }
@@ -412,10 +649,30 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             "constant",
         );
     }
+    let no_overrides = Vec::new();
     for p in &raw.parameters {
+        let ov = overrides.get(p.name.as_str()).unwrap_or(&no_overrides);
+        let p = &with_overrides(p, ov, dynamic, n_time);
         let value = entity_scalar(p, imode, &mut diags);
-        check_entity(p, imode, &mut diags);
-        if is_decision_fv(p, imode) {
+        check_entity(p, imode, first_solve, &mut diags);
+        if freed.contains(p.name.as_str()) {
+            // m.free(p): the solver computes the parameter at every point (A-20).
+            check_bounds(p, &mut diags);
+            let id = b.variable(&p.name, value, p.lower, p.upper);
+            if let Some(t) = trajectory(p, dynamic, n_time, &mut diags) {
+                b.set_variable_values(id, t);
+            }
+            define(&mut syms, &mut diags, &p.name, Sym::Var(id), "parameter");
+        } else if let Some(spec) = dynamic_decision(raw, p, imode) {
+            // IMODE 6: an FV or MV with STATUS=1 is chosen by the optimizer.
+            check_bounds(p, &mut diags);
+            let id = b.parameter(&p.name, value, p.lower, p.upper);
+            if let Some(t) = trajectory(p, dynamic, n_time, &mut diags) {
+                b.set_parameter_values(id, t);
+            }
+            b.set_parameter_role(id, ParameterRole::Decision(spec));
+            define(&mut syms, &mut diags, &p.name, Sym::Param(id), "parameter");
+        } else if is_decision_fv(p, imode) {
             // IMODE 3: an FV with STATUS=1 is a single decision value (contracts §13 A-11).
             check_bounds(p, &mut diags);
             let id = b.variable(&p.name, value, p.lower, p.upper);
@@ -429,8 +686,10 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         }
     }
     for v in &raw.variables {
+        let ov = overrides.get(v.name.as_str()).unwrap_or(&no_overrides);
+        let v = &with_overrides(v, ov, dynamic, n_time);
         let value = entity_scalar(v, imode, &mut diags);
-        check_entity(v, imode, &mut diags);
+        check_entity(v, imode, first_solve, &mut diags);
         if aliases.contains_key(&v.name) {
             // Merged into its target by Connection (A-14): no variable of its own.
             continue;
@@ -450,11 +709,165 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         if let Some(t) = trajectory(v, dynamic, n_time, &mut diags) {
             b.set_variable_values(id, t);
         }
+        if let Some(spec) = dynamic_control(raw, v, imode) {
+            // IMODE 6: a CV with STATUS=1 adds set-point objective terms.
+            b.set_control(id, spec);
+        }
         define(&mut syms, &mut diags, &v.name, Sym::Var(id), "variable");
     }
     for (alias, target) in &aliases {
         if let Some(t) = syms.get(target).copied() {
             define(&mut syms, &mut diags, alias, t, "variable");
+        }
+    }
+
+    // ---- fix / free / position connections (A-20) ---------------------------------------------
+    let nodes = global(raw, "NODES").unwrap_or(2.0).max(0.0) as usize;
+    let raw_entity: HashMap<&str, &RawEntity> = raw
+        .variables
+        .iter()
+        .chain(&raw.parameters)
+        .map(|e| (e.name.as_str(), e))
+        .collect();
+    for (c, conn) in raw.connections.iter().zip(&conns) {
+        let here = |d: Diagnostic| d.entity("connection").at(c.clone(), None);
+        // The entity a connection names and the horizon point of its position.
+        let side = |name: &str,
+                    pos: Option<Pos>,
+                    diags: &mut Vec<Diagnostic>|
+         -> Option<(PinTarget, HorizonPoint)> {
+            let t = match syms.get(name) {
+                Some(Sym::Var(id)) => PinTarget::Variable(*id),
+                Some(Sym::Param(id)) => PinTarget::Parameter(*id),
+                Some(_) => {
+                    diags.push(here(Diagnostic::new(
+                        ErrorKind::InvalidModel,
+                        format!("'{name}' is not a parameter or variable"),
+                    )));
+                    return None;
+                }
+                None => {
+                    diags.push(here(Diagnostic::new(
+                        ErrorKind::UnknownName,
+                        format!("connection refers to unknown variable '{name}'"),
+                    )));
+                    return None;
+                }
+            };
+            let at = match pos {
+                None => HorizonPoint::All,
+                Some(_) if !dynamic => {
+                    diags.push(here(unsupported(
+                        format!("a position on '{name}' needs a time horizon (a dynamic IMODE)"),
+                        "conn.position",
+                    )));
+                    return None;
+                }
+                Some(p) => match horizon_point(p, n_time.saturating_sub(1), nodes) {
+                    Ok(h) => h,
+                    Err(msg) => {
+                        diags.push(here(Diagnostic::new(
+                            ErrorKind::InvalidModel,
+                            format!("'{name}': {msg}"),
+                        )));
+                        return None;
+                    }
+                },
+            };
+            Some((t, at))
+        };
+        match conn {
+            Conn::Pin { name, pos, action } => {
+                let class = var_class.get(name.as_str()).copied();
+                if *action == PinAction::Calculated
+                    && pos.is_none()
+                    && matches!(class, Some(EntityClass::FV | EntityClass::MV))
+                {
+                    diags.push(here(
+                        unsupported(
+                            format!("m.free on the FV/MV '{name}' over the whole horizon is not supported"),
+                            "conn.free",
+                        )
+                        .remedy("set STATUS=1 to let the optimizer choose it"),
+                    ));
+                    continue;
+                }
+                let Some((target, at)) = side(name, *pos, &mut diags) else {
+                    continue;
+                };
+                let pin = match action {
+                    PinAction::Value(v) => Pin::Fix {
+                        target,
+                        at,
+                        value: Some(*v),
+                    },
+                    PinAction::Fixed => Pin::Fix {
+                        target,
+                        at,
+                        value: None,
+                    },
+                    PinAction::Calculated => Pin::Free { target, at },
+                };
+                if dynamic {
+                    b.pin(pin);
+                } else {
+                    static_pin(&mut b, &pin, raw_entity.get(name.as_str()).copied());
+                }
+            }
+            Conn::Tie { a, b: rhs } => {
+                let mut ok = true;
+                for (name, pos) in [a, rhs] {
+                    let class = var_class.get(name.as_str()).copied();
+                    if pos.is_none() && class.is_some() && class != Some(EntityClass::FV) {
+                        diags.push(here(unsupported(
+                            format!("'{name}' is tied to one point of the horizon without a position of its own; only an FV can be (gekko.py Connection)"),
+                            "conn.position",
+                        )));
+                        ok = false;
+                    }
+                }
+                let sa = side(&a.0, a.1, &mut diags);
+                let sb = side(&rhs.0, rhs.1, &mut diags);
+                if let (true, Some(sa), Some(sb)) = (ok, sa, sb) {
+                    b.pin(Pin::Equal {
+                        a: sa,
+                        b: sb,
+                        origin: origin(format!("connection {c}"), Some(c)),
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ---- periodic objects: x(t_N) = x(t_0), the initial value staying as it is (gekko.py
+    // `periodic`; periodic_test.py and Energy_Dispatch.ipynb end where they start) -------------
+    for (name, xs) in &periodic {
+        let label = format!("object {name}");
+        let target = match xs.as_slice() {
+            [v] => match syms.get(v.as_str()) {
+                Some(Sym::Var(id)) => Some(PinTarget::Variable(*id)),
+                Some(Sym::Param(id)) => Some(PinTarget::Parameter(*id)),
+                _ => None,
+            },
+            _ => None,
+        };
+        match target {
+            Some(t) => b.pin(Pin::Equal {
+                a: (t, HorizonPoint::Grid(n_time.saturating_sub(1))),
+                b: (t, HorizonPoint::Grid(0)),
+                origin: origin(label, Some(&format!("{}(end) = {}(0)", xs[0], xs[0]))),
+            }),
+            None => diags.push(
+                Diagnostic::new(
+                    ErrorKind::InvalidModel,
+                    format!(
+                        "periodic object '{name}' must be connected to exactly one parameter or variable, found {}",
+                        xs.len()
+                    ),
+                )
+                .entity(label),
+            ),
         }
     }
 
@@ -568,6 +981,165 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         }
     }
 
+    // ---- state-space objects (m.state_space): E x' = A x + B u, y = C x + D u (ADR-0009) -----
+    for (name, binds) in &lti {
+        let label = format!("object {name}");
+        let err = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg).entity(label.clone());
+        let ss = match StateSpace::read(name, &raw.object_files) {
+            Ok(ss) => ss,
+            Err(d) => {
+                diags.push(d.entity(label.clone()));
+                continue;
+            }
+        };
+        if ss.discrete {
+            diags.push(
+                unsupported(
+                    "discrete state-space objects (m.state_space(..., discrete=True)) are not supported yet",
+                    "obj.state_space",
+                )
+                .entity(label.clone()),
+            );
+            continue;
+        }
+        // One connected entity per port.
+        let mut port: HashMap<(char, usize), &str> = HashMap::new();
+        let mut ok = true;
+        for (kind, i, var) in binds {
+            let size = match kind {
+                'x' => ss.n,
+                'u' => ss.m,
+                _ => ss.p,
+            };
+            if *i == 0 || *i > size || port.insert((*kind, *i), var.as_str()).is_some() {
+                diags.push(err(format!(
+                    "port {kind}[{i}] is out of range 1..={size} or connected twice"
+                )));
+                ok = false;
+            }
+        }
+        let expr_of = |b: &mut ModelBuilder, kind: char, i: usize| -> Option<ExprId> {
+            match port.get(&(kind, i)).and_then(|v| syms.get(*v)) {
+                Some(Sym::Var(id)) => Some(b.var(*id)),
+                Some(Sym::Param(id)) if kind == 'u' => Some(b.param(*id)),
+                Some(Sym::Const(v)) if kind == 'u' => Some(b.num(*v)),
+                _ => None,
+            }
+        };
+        let mut xs = Vec::new();
+        let mut dxs = Vec::new();
+        for i in 1..=ss.n {
+            match port.get(&('x', i)).and_then(|v| syms.get(*v)) {
+                Some(Sym::Var(id)) => {
+                    xs.push(b.var(*id));
+                    dxs.push(b.deriv(*id));
+                }
+                _ => ok = false,
+            }
+        }
+        let us: Vec<Option<ExprId>> = (1..=ss.m).map(|i| expr_of(&mut b, 'u', i)).collect();
+        let ys: Vec<Option<ExprId>> = (1..=ss.p).map(|i| expr_of(&mut b, 'y', i)).collect();
+        let (Some(us), Some(ys), true) = (
+            us.into_iter().collect::<Option<Vec<_>>>(),
+            ys.into_iter().collect::<Option<Vec<_>>>(),
+            ok,
+        ) else {
+            diags.push(err(format!(
+                "state-space object '{name}' needs every x[i] connected to a variable, every u[i] to a parameter or variable and every y[i] to a variable"
+            )));
+            continue;
+        };
+        let lin = |b: &mut ModelBuilder, row: &[(usize, f64)], v: &[ExprId]| {
+            let mut acc = b.num(0.0);
+            for &(j, c) in row {
+                let cj = b.num(c);
+                let t = b.mul(cj, v[j]);
+                acc = b.add(acc, t);
+            }
+            acc
+        };
+        for i in 0..ss.n {
+            let lhs = match &ss.e {
+                Some(e) => lin(&mut b, &e[i], &dxs),
+                None => dxs[i],
+            };
+            let ax = lin(&mut b, &ss.a[i], &xs);
+            let bu = lin(&mut b, &ss.b[i], &us);
+            let rhs = b.add(ax, bu);
+            b.equal(
+                lhs,
+                rhs,
+                origin(format!("{label} state {}", i + 1), Some("E x' = A x + B u")),
+            );
+        }
+        for (l, &yl) in ys.iter().enumerate() {
+            let cx = lin(&mut b, &ss.c[l], &xs);
+            let du = lin(&mut b, &ss.d[l], &us);
+            let rhs = b.add(cx, du);
+            b.equal(
+                yl,
+                rhs,
+                origin(format!("{label} output {}", l + 1), Some("y = C x + D u")),
+            );
+        }
+    }
+
+    // ---- sign objects (m.sign2): x = s_b − s_a, s_a, s_b ≥ 0, −1 ≤ y ≤ 1 and the complementarity
+    // objective s_a (1 + y) + s_b (1 − y) (APMonitor's MPEC sign model, A-21) ---------------------
+    for (name, (xs, ys)) in &signs {
+        let label = format!("object {name}");
+        let one = |v: &[String]| match v {
+            [n] => syms.get(n.as_str()).copied(),
+            _ => None,
+        };
+        let (x, y) = match (one(xs), one(ys)) {
+            (Some(x), Some(Sym::Var(y))) => (x, y),
+            _ => {
+                diags.push(
+                    Diagnostic::new(
+                        ErrorKind::InvalidModel,
+                        format!("sign object '{name}' needs exactly one x (parameter or variable) and one y (variable)"),
+                    )
+                    .entity(label),
+                );
+                continue;
+            }
+        };
+        let xe = match x {
+            Sym::Var(id) => b.var(id),
+            Sym::Param(id) => b.param(id),
+            Sym::Const(v) => b.num(v),
+            Sym::Inter(e) => e,
+        };
+        let yv = &b.model().variables[y];
+        let (lo, hi) = (yv.lower.max(-1.0), yv.upper.min(1.0));
+        b.set_variable_bounds(y, Some(lo), Some(hi));
+        let sa = b.variable(format!("{name}.s_a"), 0.0, Some(0.0), None);
+        let sb = b.variable(format!("{name}.s_b"), 0.0, Some(0.0), None);
+        if dynamic {
+            b.set_variable_values(sa, Values::Trajectory(vec![0.0; n_time]));
+            b.set_variable_values(sb, Values::Trajectory(vec![0.0; n_time]));
+        }
+        let (ea, eb, ye) = (b.var(sa), b.var(sb), b.var(y));
+        let diff = b.sub(eb, ea);
+        b.equal(
+            xe,
+            diff,
+            origin(label.clone(), Some(&format!("{} = s_b - s_a", xs[0]))),
+        );
+        let one_e = b.num(1.0);
+        let up = b.add(one_e, ye);
+        let dn = b.sub(one_e, ye);
+        let ta = b.mul(ea, up);
+        let tb = b.mul(eb, dn);
+        let obj = b.add(ta, tb);
+        b.objective(
+            obj,
+            Sense::Minimize,
+            origin(label, Some("s_a*(1+y) + s_b*(1-y)")),
+        );
+    }
+
     // ---- objectives -----------------------------------------------------------------------------
     for (k, src) in raw.objectives.iter().enumerate() {
         let label = format!("objective {}", k + 1);
@@ -592,6 +1164,164 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         Ok(b.finish())
     } else {
         Err(ModelError { diagnostics: diags })
+    }
+}
+
+/// A state-space object read from the files `m.state_space` writes (gekko.py 1.3.3): the header
+/// `<name>.txt` (`sparse|dense, continuous|discrete`, then the numbers of inputs, states and
+/// outputs) and `<name>.a/.b/.c[/.d/.e].txt`, dense rows or sparse `row col value` lines (1-based).
+/// Matrices are stored as rows of `(column, value)` pairs.
+#[derive(Debug, PartialEq)]
+struct StateSpace {
+    discrete: bool,
+    m: usize,
+    n: usize,
+    p: usize,
+    a: Vec<Vec<(usize, f64)>>,
+    b: Vec<Vec<(usize, f64)>>,
+    c: Vec<Vec<(usize, f64)>>,
+    d: Vec<Vec<(usize, f64)>>,
+    e: Option<Vec<Vec<(usize, f64)>>>,
+}
+
+impl StateSpace {
+    fn read(name: &str, files: &BTreeMap<String, String>) -> Result<Self, Diagnostic> {
+        let bad = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg);
+        let file = |suffix: &str| files.get(&format!("{name}{suffix}"));
+        let header = file(".txt").ok_or_else(|| {
+            bad(format!(
+                "the matrices of state-space object '{name}' were not captured ({name}.txt is missing)"
+            ))
+        })?;
+        let mut lines = header.lines().map(str::trim).filter(|l| !l.is_empty());
+        let kind = lines.next().unwrap_or_default().to_ascii_lowercase();
+        let dense = kind.starts_with("dense");
+        let discrete = kind.contains("discrete");
+        let mut size = || -> Result<usize, Diagnostic> {
+            lines
+                .next()
+                .and_then(|l| l.split('!').next())
+                .and_then(|t| t.trim().parse::<usize>().ok())
+                .ok_or_else(|| {
+                    bad(format!(
+                        "{name}.txt: expected the numbers of inputs, states and outputs"
+                    ))
+                })
+        };
+        let (m, n, p) = (size()?, size()?, size()?);
+        let matrix = |suffix: &str, rows: usize, cols: usize, required: bool| {
+            let Some(text) = file(suffix) else {
+                return if required {
+                    Err(bad(format!("{name}{suffix} is missing")))
+                } else {
+                    Ok(None)
+                };
+            };
+            let mut out: Vec<Vec<(usize, f64)>> = vec![Vec::new(); rows];
+            let nums = |l: &str| -> Result<Vec<f64>, Diagnostic> {
+                l.split_whitespace()
+                    .map(|t| {
+                        t.parse::<f64>()
+                            .map_err(|_| bad(format!("{name}{suffix}: '{t}' is not a number")))
+                    })
+                    .collect()
+            };
+            let body: Vec<&str> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            if dense {
+                // np.savetxt writes one line per row (a single row or column may come out as one
+                // value per line).
+                let vals: Vec<f64> = body
+                    .iter()
+                    .map(|l| nums(l))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .concat();
+                if vals.len() != rows * cols {
+                    return Err(bad(format!(
+                        "{name}{suffix}: expected {rows}x{cols} values, got {}",
+                        vals.len()
+                    )));
+                }
+                for (k, v) in vals.into_iter().enumerate() {
+                    if v != 0.0 {
+                        out[k / cols].push((k % cols, v));
+                    }
+                }
+            } else {
+                // One `row col value` triple per line; a single nonzero may come out as one value
+                // per line, so read the numbers as a flat list of triples.
+                let vals: Vec<f64> = body
+                    .iter()
+                    .map(|l| nums(l))
+                    .collect::<Result<Vec<_>, _>>()?
+                    .concat();
+                if vals.len() % 3 != 0 {
+                    return Err(bad(format!(
+                        "{name}{suffix}: sparse entries are 'row col value' triples"
+                    )));
+                }
+                for t in vals.chunks(3) {
+                    let (i, j) = (t[0], t[1]);
+                    if i.fract() != 0.0
+                        || j.fract() != 0.0
+                        || i < 1.0
+                        || j < 1.0
+                        || i as usize > rows
+                        || j as usize > cols
+                    {
+                        return Err(bad(format!(
+                            "{name}{suffix}: entry ({i}, {j}) is outside {rows}x{cols}"
+                        )));
+                    }
+                    out[i as usize - 1].push((j as usize - 1, t[2]));
+                }
+            }
+            Ok(Some(out))
+        };
+        Ok(StateSpace {
+            discrete,
+            m,
+            n,
+            p,
+            a: matrix(".a.txt", n, n, true)?.unwrap_or_default(),
+            b: matrix(".b.txt", n, m, true)?.unwrap_or_default(),
+            c: matrix(".c.txt", p, n, true)?.unwrap_or_default(),
+            d: matrix(".d.txt", p, m, false)?.unwrap_or_else(|| vec![Vec::new(); p]),
+            e: matrix(".e.txt", n, n, false)?,
+        })
+    }
+}
+
+/// Steady state: a pin over "all points" is the one value (A-20).
+fn static_pin(b: &mut ModelBuilder, pin: &Pin, raw: Option<&RawEntity>) {
+    match *pin {
+        Pin::Fix {
+            target: PinTarget::Variable(v),
+            value,
+            ..
+        } => {
+            let x = value.unwrap_or_else(|| {
+                b.model().variables[v]
+                    .initial
+                    .scalar()
+                    .expect("steady-state values are scalar")
+            });
+            b.set_variable_bounds(v, Some(x), Some(x));
+            b.set_variable_values(v, Values::Scalar(x));
+        }
+        Pin::Fix {
+            target: PinTarget::Parameter(p),
+            value: Some(x),
+            ..
+        } => b.set_parameter_values(p, Values::Scalar(x)),
+        Pin::Free {
+            target: PinTarget::Variable(v),
+            ..
+        } => b.set_variable_bounds(v, raw.and_then(|e| e.lower), raw.and_then(|e| e.upper)),
+        _ => {}
     }
 }
 
@@ -646,6 +1376,103 @@ fn fv_status(e: &RawEntity) -> f64 {
         .unwrap_or(0.0)
 }
 
+fn opt(e: &RawEntity, name: &str) -> Option<f64> {
+    e.options.get(name).and_then(OptionValue::as_f64)
+}
+
+fn global(raw: &RawModel, name: &str) -> Option<f64> {
+    raw.global_options.get(name).and_then(OptionValue::as_f64)
+}
+
+/// IMODE 6: the decision an FV/MV with `STATUS=1` becomes, with its documented option effects
+/// (mpc-option-semantics.md part 2, assumption A-18). `None` for anything else.
+fn dynamic_decision(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<DecisionSpec> {
+    if imode != 6 || opt(e, "STATUS").unwrap_or(0.0) == 0.0 {
+        return None;
+    }
+    let kind = match e.class {
+        EntityClass::FV => DecisionKind::Constant,
+        EntityClass::MV => DecisionKind::Piecewise,
+        _ => return None,
+    };
+    let big = |v: f64| {
+        if v.abs() >= 1e20 {
+            f64::INFINITY
+        } else {
+            v.abs()
+        }
+    };
+    let dmax = opt(e, "DMAX").map_or(f64::INFINITY, big);
+    let step = opt(e, "MV_STEP_HOR")
+        .filter(|&v| v >= 1.0)
+        .or_else(|| global(raw, "MV_STEP_HOR"))
+        .unwrap_or(1.0)
+        .max(1.0) as usize;
+    Some(DecisionSpec {
+        kind,
+        step,
+        move_cost: if kind == DecisionKind::Piecewise {
+            opt(e, "DCOST").unwrap_or(DEFAULT_DCOST)
+        } else {
+            0.0
+        },
+        move_cost_slope: global(raw, "MV_DCOST_SLOPE").unwrap_or(0.1),
+        move_norm: if global(raw, "CV_TYPE").unwrap_or(1.0) == 2.0 {
+            2
+        } else {
+            1
+        },
+        max_up: opt(e, "DMAXHI").map_or(dmax, big).min(dmax),
+        max_down: opt(e, "DMAXLO").map_or(dmax, big).min(dmax),
+        cost: opt(e, "COST").unwrap_or(0.0),
+        linear: kind == DecisionKind::Piecewise
+            && opt(e, "MV_TYPE")
+                .or_else(|| global(raw, "MV_TYPE"))
+                .unwrap_or(0.0)
+                == 1.0,
+    })
+}
+
+/// IMODE 6: the set-point objective of a CV with `STATUS=1`, from its options with the documented
+/// defaults (tuning_params.rst; mpc-option-semantics.md part 2). `None` for anything else.
+fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlSpec> {
+    if imode != 6 || e.class != EntityClass::CV || opt(e, "STATUS").unwrap_or(0.0) == 0.0 {
+        return None;
+    }
+    let inf = |v: f64| {
+        if v >= 1e20 {
+            f64::INFINITY
+        } else if v <= -1e20 {
+            f64::NEG_INFINITY
+        } else {
+            v
+        }
+    };
+    Some(ControlSpec {
+        norm: if global(raw, "CV_TYPE").unwrap_or(1.0) == 2.0 {
+            2
+        } else {
+            1
+        },
+        sp: opt(e, "SP").unwrap_or(0.0),
+        sphi: inf(opt(e, "SPHI").unwrap_or(1e20)),
+        splo: inf(opt(e, "SPLO").unwrap_or(-1e20)),
+        wsp: opt(e, "WSP").unwrap_or(20.0),
+        wsphi: opt(e, "WSPHI").unwrap_or(20.0),
+        wsplo: opt(e, "WSPLO").unwrap_or(20.0),
+        // tuning_params.rst documents 60, but APMonitor uses 1: hw_NMPC.py (TR_INIT = 1, TAU not
+        // set) reproduces its objective 68.30637 with 1 (68.30640) and gives 8.19 with 60 (A-18).
+        tau: opt(e, "TAU").unwrap_or(1.0),
+        tr_init: opt(e, "TR_INIT").unwrap_or(0.0).clamp(0.0, 2.0) as u8,
+        tr_open: opt(e, "TR_OPEN").unwrap_or(1.0),
+        cost: opt(e, "COST").unwrap_or(0.0),
+        weight_start: global(raw, "CV_WGT_START").unwrap_or(0.0).max(0.0) as usize,
+    })
+}
+
+/// APMonitor's default MV DCOST (tuning_params: "Default Value: 0.00001").
+const DEFAULT_DCOST: f64 = 1e-5;
+
 /// An FV with `STATUS=1` in IMODE 3 is a decision variable. In IMODE 1 (simulation) GEKKO/
 /// APMonitor leave STATUS without effect, so the FV stays a fixed value (A-11).
 fn is_decision_fv(e: &RawEntity, imode: i64) -> bool {
@@ -666,7 +1493,7 @@ fn check_bounds(e: &RawEntity, diags: &mut Vec<Diagnostic>) {
     }
 }
 
-fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
+fn check_entity(e: &RawEntity, imode: i64, first_solve: bool, diags: &mut Vec<Diagnostic>) {
     let what = match e.class {
         EntityClass::Param | EntityClass::FV | EntityClass::MV => "parameter",
         _ => "variable",
@@ -690,9 +1517,16 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         EntityClass::CV => Some("cv.meas"),
         EntityClass::Param | EntityClass::Var => None,
     };
-    if let (Some(feature), true) = (meas_feature, e.options.contains_key("MEAS")) {
+    // A-22: before the first solve (CYCLECOUNT = 0) a CV measurement has no effect in APMonitor:
+    // BIAS stays 0 and the CV starts from its value (hw_LMPC.py, hw_NMPC.py, mpc_closedloop.py,
+    // mpc_nonlinear.py, IMODE 6). Later cycles feed it back (Phase 7), so it is rejected there.
+    let ignored = e.class == EntityClass::CV && imode == 6 && first_solve;
+    if let (Some(feature), true, false) = (meas_feature, e.options.contains_key("MEAS"), ignored) {
         diags.push(
-            unsupported("MEAS (measurement feedback) is not supported yet", feature)
+            unsupported(
+                "MEAS (measurement feedback) is not supported yet (a CV's MEAS is accepted only before the first IMODE 6 solve, where it has no effect)",
+                feature,
+            )
                 .entity(format!("{what} {}", e.name))
                 .remedy(format!("set {}.VALUE instead of MEAS", e.name)),
         );
@@ -701,7 +1535,7 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         EntityClass::Param | EntityClass::Var => {}
         EntityClass::FV => {
             // Simulation (IMODE 1 and 4) has no degrees of freedom: STATUS has no effect (A-11).
-            if fv_status(e) != 0.0 && ![1, 3, 4].contains(&imode) {
+            if fv_status(e) != 0.0 && ![1, 3, 4, 6].contains(&imode) {
                 diags.push(
                     unsupported(
                         "FV with STATUS=1 is supported only in IMODE 3 (steady-state optimization)",
@@ -713,8 +1547,11 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         }
         // IMODE 4 is simulation: an MV is an input trajectory, SV and CV are state variables, and
         // their tuning options have no effect (A-16).
-        EntityClass::MV if imode == 4 => {}
+        EntityClass::MV if imode == 4 || imode == 6 => {}
         EntityClass::SV | EntityClass::CV if imode == 4 => {}
+        EntityClass::SV if imode == 6 => {}
+        // A CV in IMODE 6 is a state variable; with STATUS=1 it also adds set-point terms.
+        EntityClass::CV if imode == 6 => {}
         EntityClass::MV => diags.push(
             unsupported(
                 "MV is supported only in IMODE 4 (simulation) so far",
@@ -751,7 +1588,7 @@ fn trajectory(
     match (&e.value, dynamic) {
         (RawValue::Array(a), true) if a.len() > 1 => {
             if a.len() == n_time {
-                Some(Values::Trajectory(a.clone()))
+                Some(Values::Trajectory(a.iter().map(|&v| clip(e, v)).collect()))
             } else {
                 diags.push(
                     Diagnostic::new(
@@ -770,7 +1607,23 @@ fn trajectory(
     }
 }
 
+/// A value outside `[LOWER, UPPER]` is moved to the nearer limit before solving (tuning_params.rst,
+/// UPPER/LOWER: "If the variable guess value is above the upper limit, it is adjusted to the upper
+/// limit"; A-19, checked on hw_MHEandMPC.py, where an FV given 10 with limits [1, 3] acts as 3).
+fn clip(e: &RawEntity, v: f64) -> f64 {
+    match (e.lower, e.upper) {
+        (Some(l), Some(u)) if l > u => v, // reported as InvalidModel elsewhere
+        (l, u) => v
+            .max(l.unwrap_or(f64::NEG_INFINITY))
+            .min(u.unwrap_or(f64::INFINITY)),
+    }
+}
+
 fn entity_scalar(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) -> f64 {
+    clip(e, entity_scalar_raw(e, imode, diags))
+}
+
+fn entity_scalar_raw(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) -> f64 {
     let what = format!("entity {}", e.name);
     match &e.value {
         RawValue::Scalar(v) => *v,
@@ -997,7 +1850,7 @@ mod tests {
         // Attribute connections of an unsupported object are covered by the object's own
         // diagnostic (test_mixer.py, test_pwl.py in the corpus).
         r.connections = vec![
-            "x = fixed".into(),
+            "p(1).n(end).x = fixed".into(),
             "x = pwl_1.x".into(),
             "pwl_1.y=0".into(),
             "pwl_1.*=pwl_1.inlet[1].*".into(),
@@ -1018,7 +1871,7 @@ mod tests {
         ));
         assert!(has(ErrorKind::UnsupportedFeature, Some("entity.integer")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("obj.pwl")));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("conn.fixed_value")));
+        assert!(has(ErrorKind::UnsupportedFeature, Some("conn.position")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("model.raw")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("expr.derivative")));
         assert!(has(ErrorKind::DuplicateName, None));
@@ -1076,6 +1929,67 @@ mod tests {
     }
 
     #[test]
+    fn position_connections_parse() {
+        use PinAction::*;
+        let pin = |name: &str, pos: Option<Pos>, action| Conn::Pin {
+            name: name.into(),
+            pos,
+            action,
+        };
+        let at = |i: usize, j: usize| Some((PosIdx::At(i), PosIdx::At(j)));
+        assert_eq!(
+            parse_connection("p1=calculated"),
+            pin("p1", None, Calculated)
+        );
+        assert_eq!(
+            parse_connection("p(1).n(1).p1=0.9"),
+            pin("p1", at(1, 1), Value(0.9))
+        );
+        assert_eq!(
+            parse_connection("p(1).n(1).p1=fixed"),
+            pin("p1", at(1, 1), Fixed)
+        );
+        assert_eq!(
+            parse_connection("p(end).n(end).p1=1.0"),
+            pin("p1", Some((PosIdx::End, PosIdx::End)), Value(1.0))
+        );
+        assert_eq!(parse_connection("x = 3"), pin("x", None, Value(3.0)));
+        assert_eq!(
+            parse_connection("p2=p(end).n(end).v2"),
+            Conn::Tie {
+                a: ("p2".into(), None),
+                b: ("v2".into(), Some((PosIdx::End, PosIdx::End)))
+            }
+        );
+        assert_eq!(parse_connection("p(x).n(1).v=1"), Conn::Malformed);
+        assert_eq!(parse_connection("p(1).n(1).a.b=1"), Conn::Malformed);
+    }
+
+    #[test]
+    fn horizon_points_follow_gekko_positions() {
+        // N = 4 steps, NODES = 3: node 1 of step i is t_{i-1}, node 3 (end) is t_i.
+        let hp = |i, j| horizon_point((i, j), 4, 3);
+        let (e, at) = (PosIdx::End, PosIdx::At);
+        assert_eq!(hp(at(1), at(1)), Ok(HorizonPoint::Grid(0)));
+        assert_eq!(hp(at(0), e), Ok(HorizonPoint::Grid(0)));
+        assert_eq!(hp(e, e), Ok(HorizonPoint::Grid(4)));
+        assert_eq!(hp(at(2), e), Ok(HorizonPoint::Grid(2)));
+        assert_eq!(
+            hp(at(2), at(2)),
+            Ok(HorizonPoint::Interior {
+                interval: 2,
+                node: 1
+            })
+        );
+        assert!(hp(at(5), e).is_err());
+        assert!(hp(at(0), at(1)).is_err());
+        assert!(hp(at(1), at(4)).is_err());
+        assert_eq!(override_index(None, 5), 0);
+        assert_eq!(override_index(Some((e, e)), 5), 4);
+        assert_eq!(override_index(Some((at(1), at(1))), 5), 1);
+    }
+
+    #[test]
     fn bad_connections_are_reported() {
         let mut r = base();
         let mut p = var("p", 0.0);
@@ -1107,7 +2021,7 @@ mod tests {
     #[test]
     fn imode_and_arrays() {
         let mut r = base();
-        r.global_options.insert("IMODE".into(), OptionValue::Int(6));
+        r.global_options.insert("IMODE".into(), OptionValue::Int(5));
         let mut v = var("x", 0.0);
         v.value = RawValue::Array(vec![1.0, 2.0]);
         r.variables = vec![v];
@@ -1115,7 +2029,7 @@ mod tests {
         assert!(e
             .diagnostics
             .iter()
-            .any(|d| d.feature.as_deref() == Some("imode.6")));
+            .any(|d| d.feature.as_deref() == Some("imode.5")));
         r.global_options.insert("IMODE".into(), OptionValue::Int(1));
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);

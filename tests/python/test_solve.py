@@ -260,7 +260,7 @@ def test_max_iter_is_a_failure(no_apmonitor):
 @pytest.mark.parametrize(
     "build, feature",
     [
-        (lambda m: setattr(m.options, "IMODE", 6), "imode.6"),
+        (lambda m: setattr(m.options, "IMODE", 5), "imode.5"),
         (lambda m: m.Var(1, integer=True), "entity.integer"),
         (lambda m: m.MV(1), "entity.mv"),
         (lambda m: setattr(m, "solver_options", ["max_iter 10"]), "model.solver_options"),
@@ -411,7 +411,7 @@ def test_connection_merges_two_vars(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
-@pytest.mark.parametrize("form", ["param", "fixed"])
+@pytest.mark.parametrize("form", ["param", "position"])
 def test_unsupported_connections_raise_before_solving(no_apmonitor, ext, form):
     m = _m()
     a = m.Var(1)
@@ -419,8 +419,9 @@ def test_unsupported_connections_raise_before_solving(no_apmonitor, ext, form):
         m.Connection(a, m.Param(2))
         feature = "conn.alias"
     else:
-        m.Connection(a, "fixed")
-        feature = "conn.fixed_value"
+        # A position needs a time horizon; steady state rejects it (A-20).
+        m.fix(a, val=1, pos=1)
+        feature = "conn.position"
     m.Minimize(a**2)
     m.options.SOLVER_EXTENSION = "RUST"
     with pytest.raises(gekko_rust.ModelError) as e:

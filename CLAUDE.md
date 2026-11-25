@@ -10,17 +10,18 @@ A Rust-native numerical backend for Python GEKKO (pinned reference: **gekko 1.3.
 runs APMonitor or talks to an APMonitor server. Python adapter → Rust frontend (GEKKO string
 parser + semantics) → GEKKO-independent IR → compiler → numerical crates → results back to GEKKO.
 
-**Current phase:** Phase 5 done: steady-state models (IMODE 1/3) and dynamic simulation (IMODE 4,
-Gauss–Lobatto collocation, [collocation.md](docs/numerical/collocation.md)) solve in Rust through
-`m.solve()` with `SOLVER_EXTENSION="RUST"` using the filter line-search IPM with feasibility
-restoration ([filter-line-search.md](docs/numerical/filter-line-search.md)) and a dense or in-house
-sparse LDLᵀ (ADR-0007); the Phase 3 interim IPM is an oracle only (`algorithm="interim"`).
-Drop-in rate 179/210 KKT-verified ([drop-in.md](docs/compatibility/drop-in.md)). Against frozen
-APMonitor references ([reference-agreement.md](docs/compatibility/reference-agreement.md)):
-180/212 steady-state and 18/22 IMODE 4 models are as good or better (owner's rule: a better
-answer than APMonitor's is fine, only a worse one is a failure); 159/212 and 15/22 agree within
-tolerance (local). Open: P0-15,
-P2-S, P4-C, P4-R, P5-M. Next: Phase 6 (MPC). See roadmap §0.
+**Current phase:** Phase 6 in progress. Done: steady-state models (IMODE 1/3), dynamic simulation
+(IMODE 4, Gauss–Lobatto collocation, [collocation.md](docs/numerical/collocation.md)) and one
+IMODE 6 solve (MV/FV decisions, CV set-point objectives, contracts A-18 to A-22,
+[mpc-option-semantics.md](docs/numerical/mpc-option-semantics.md) part 3) through `m.solve()` with
+`SOLVER_EXTENSION="RUST"`, using the filter line-search IPM with feasibility restoration, soft
+restoration and objective scaling ([filter-line-search.md](docs/numerical/filter-line-search.md))
+and a dense or in-house sparse LDLᵀ (ADR-0007); the Phase 3 interim IPM is an oracle only
+(`algorithm="interim"`). Drop-in rate 181/210 KKT-verified ([drop-in.md](docs/compatibility/drop-in.md)).
+Against frozen APMonitor references ([reference-agreement.md](docs/compatibility/reference-agreement.md)):
+182/212 steady-state, 18/22 IMODE 4 and 33/37 IMODE 6 models are as good
+or better (owner's rule: a better answer than APMonitor's is fine, only a worse one is a failure).
+Open: P0-15 (remaining parsers), P4-C, P5-M, CV_WGT_SLOPE. See roadmap §0.
 Keep build output small (CONTRIBUTING.md "Keeping the project folder small").
 
 ## Read before working

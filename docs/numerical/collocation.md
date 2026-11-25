@@ -44,7 +44,8 @@ KKT factorization (ADR-0007).
 * A parameter is held over each interval: interior nodes of interval `k` use its value at
   `t_{k−1}`, the end node `t_k` uses its value at `t_k` (zero-order hold, A-15; confirmed by
   `exam_2015_2.py`, which matches the APMonitor reference to 1.5e-9 only with this rule).
-* Objectives are summed over `t_1 … t_N` (A-3).
+* Objectives are summed over every node after `t_0`, interior nodes included (A-3, revised in
+  Phase 6 from "grid points `t_1 … t_N`"; the two differ only for NODES > 2).
 * IMODE 4 classes (A-16): MV is an input trajectory; SV and CV are state variables; FV `STATUS`
   and MV/CV tuning options have no effect. `MEAS` is rejected before solving in every mode.
 * Constants assigned through `c.value = …` after `m.Const` are read from the lowercase `value`

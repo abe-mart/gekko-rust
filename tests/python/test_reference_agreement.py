@@ -106,3 +106,35 @@ def test_as_good_or_better_does_not_regress():
             and compare_rust.as_good_or_better(*_verdict(e))
         )
         assert now >= recorded, f"{backend}: {now} as good or better now vs {recorded} recorded"
+
+
+# ---- IMODE 6 (dynamic optimization) -----------------------------------------------------------
+# A fast subset of the local IMODE 6 references, one per rule of contracts A-18/A-19 and the
+# objective scaling of filter-line-search.md §4 (the full set is in reference-agreement.md).
+IMODE6_CASES = {
+    "examples/hw_cruisecontrol.py": "CV_TYPE 2, TAU reference trajectory, DCOST slope",
+    "examples/hw_MHEandMPC.py": "dead band; FV value clipped to its limits (A-19)",
+    "examples/exam_2016_2.py": "NODES 3: objective summed over interior nodes (A-3)",
+    "e2e/benchmark2_test.py": "MV_TYPE 1, NODES 4",
+    "examples/gekko_18examples.ipynb#ea89e61e8762": "501 points; needs objective scaling",
+    "examples/test_fix_free.py": "free, fix_initial, fix_final, free_initial (A-20)",
+    "e2e/fishing_optimization_test.py": "FV tied to the final value of a state (A-20)",
+    "examples/Energy_Dispatch.ipynb#a4847b70160f": "periodic object, NODES 3",
+    "examples/Energy_Dispatch.ipynb#42627d00b1ad": "periodic; MV move slacks capped by the MV range",
+    "examples/hw_LMPC.py": "CV MEAS before the first solve has no effect (A-22)",
+}
+IMODE6 = []
+if "local" in BACKENDS:
+    for _k, _e in sorted(compare_rust.load("local", "imode6")[0].items()):
+        if _e.get("raw") and any(
+            _e["label"] == c or (_e["file"] == c and "#" not in c) for c in IMODE6_CASES
+        ):
+            IMODE6.append(_e)
+
+
+@pytest.mark.parametrize("entry", IMODE6, ids=[e["label"] for e in IMODE6])
+def test_imode6_reaches_the_reference_objective(entry):
+    compiled, r = compare_rust.rust_solve(entry["raw"])
+    assert compiled is not None, r
+    verdict, det = compare_rust.compare_control(compiled, r, entry)
+    assert verdict in compare_rust.AGREE, (verdict, det)

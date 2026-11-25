@@ -218,6 +218,7 @@ def model_entry(r, s):
         "log_tail": parsed["log_tail"],
         "values": s.get("values"),
         "time": s.get("time"),
+        "entity_outputs": s.get("entity_outputs"),
         "independent_check_of_reference_point": (
             independent_check(raw, s["values"]) if ok and steady else None
         ),

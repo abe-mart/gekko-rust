@@ -103,3 +103,448 @@ def test_wrong_length_trajectory_is_invalid(no_apmonitor, ext):
     with pytest.raises(gekko_rust.ModelError):
         gekko_rust.solve(m, disp=False)
     no_apmonitor.assert_clean(m)
+
+
+# ---- IMODE 6 (dynamic optimization) -----------------------------------------------------------
+
+
+def test_imode6_mv_reaches_target(no_apmonitor, ext):
+    # x' = u, x(0) = 0, |u| <= 1, minimize sum over t_1..t_N of (x - 1)^2 (A-3), NODES = 2:
+    # u = 1 until x = 1 at t = 1, then 0; objective 0.75^2 + 0.5^2 + 0.25^2 = 0.875.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 9)
+    u = m.MV(value=0, lb=-1, ub=1)
+    u.STATUS = 1
+    u.DCOST = 0
+    x = m.Var(value=0)
+    m.Equation(x.dt() == u)
+    m.Minimize((x - 1) ** 2)
+    m.options.IMODE = 6
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    # u_4 = 1 sits on its bound where the objective is only quadratically flat, so at GEKKO's
+    # default tolerance (1e-6) the barrier leaves it ~3e-3 inside; u_5 makes up the difference.
+    assert list(u.value) == pytest.approx([0, 1, 1, 1, 1, 0, 0, 0, 0], abs=5e-3)
+    assert list(x.value)[5:] == pytest.approx([1.0] * 4, abs=1e-6)
+    assert m.options.OBJFCNVAL == pytest.approx(0.875, abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_fv_is_one_value(no_apmonitor, ext):
+    # x' = -a x, x(0) = 1, fit x_k = 0.5^k on h = 1 with implicit Euler: a = 1 exactly.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2, 3, 4]
+    a = m.FV(value=0.2, lb=0, ub=5)
+    a.STATUS = 1
+    target = m.Param(value=[0.5**k for k in range(5)])
+    x = m.Var(value=1)
+    m.Equation(x.dt() == -a * x)
+    m.Minimize((x - target) ** 2)
+    m.options.IMODE = 6
+    m.options.NODES = 2
+    gekko_rust.solve(m, disp=False)
+    assert list(a.value) == pytest.approx([1.0] * 5, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_cv_squared_error(no_apmonitor, ext):
+    # CV_TYPE = 2, SP = 1, WSP = 1, TR_INIT = 0: the same problem as the MV test above written as
+    # a set-point objective, sum over t_1..t_N of (x - 1)^2 = 0.875.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 9)
+    u = m.MV(value=0, lb=-1, ub=1)
+    u.STATUS = 1
+    u.DCOST = 0
+    x = m.CV(value=0)
+    x.STATUS = 1
+    x.SP = 1
+    x.WSP = 1
+    m.Equation(x.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 2
+    gekko_rust.solve(m, disp=False)
+    assert list(x.value)[5:] == pytest.approx([1.0] * 4, abs=1e-6)
+    assert m.options.OBJFCNVAL == pytest.approx(0.875, abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_cv_dead_band(no_apmonitor, ext):
+    # CV_TYPE = 1, band [0.5, 1], default WSPLO = 20, x' = u, u <= 1, h = 0.25: x_1 <= 0.25 is the
+    # only point that must miss the band, by 0.25, so the objective is 20 * 0.25 = 5.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 1, 5)
+    u = m.MV(value=0, lb=-1, ub=1)
+    u.STATUS = 1
+    u.DCOST = 0
+    x = m.CV(value=0)
+    x.STATUS = 1
+    x.SPHI = 1
+    x.SPLO = 0.5
+    m.Equation(x.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 1
+    gekko_rust.solve(m, disp=False)
+    xs = list(x.value)
+    assert xs[1] == pytest.approx(0.25, abs=1e-5)
+    assert all(0.5 - 1e-5 <= v <= 1 + 1e-5 for v in xs[2:])
+    assert m.options.OBJFCNVAL == pytest.approx(5.0, abs=1e-4)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_cv_reference_trajectory(no_apmonitor, ext):
+    # CV_TYPE = 2, TR_INIT = 1, TAU = 0.5: the target is TAU r' + r = SP from r(0) = x(0) = 0,
+    # discretized like the model (A-18): implicit Euler at NODES = 2, r_k = (r_{k-1} + h/TAU) /
+    # (1 + h/TAU). x' = u with u free can follow it exactly at every grid point.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 9)
+    u = m.MV(value=0)
+    u.STATUS = 1
+    u.DCOST = 0
+    x = m.CV(value=0)
+    x.STATUS = 1
+    x.SP = 1
+    x.TAU = 0.5
+    x.TR_INIT = 1
+    m.Equation(x.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 2
+    gekko_rust.solve(m, disp=False)
+    r, z = [0.0], 0.25 / 0.5
+    for _ in range(8):
+        r.append((r[-1] + z) / (1 + z))
+    assert list(x.value) == pytest.approx(r, abs=1e-5)
+    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-8)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_cv_weight_slope_rejected(no_apmonitor, ext):
+    # CV_WGT_SLOPE has no documented formula and no reference sets it: rejected, not guessed.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    u = m.MV(value=0)
+    u.STATUS = 1
+    y = m.CV(value=0)
+    y.STATUS = 1
+    m.Equation(y.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_WGT_SLOPE = 0.5
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert "opt.cv_wgt_slope" in [d["feature"] for d in ei.value.diagnostics]
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_cv_weight_start(no_apmonitor, ext):
+    # CV_WGT_START = 4: errors before step 4 are free. x' = u, |u| <= 1, h = 0.25 reaches x = 1 at
+    # t_4, so every penalized point can sit on SP = 1 and the objective is 0 (it is 0.875 * 4 = 3.5
+    # with WSP = 4 and no start, test_imode6_cv_squared_error).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 9)
+    u = m.MV(value=0, lb=-1, ub=1)
+    u.STATUS = 1
+    u.DCOST = 0
+    x = m.CV(value=0)
+    x.STATUS = 1
+    x.SP = 1
+    x.WSP = 4
+    m.Equation(x.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 2
+    m.options.CV_WGT_START = 4
+    gekko_rust.solve(m, disp=False)
+    # x_4 = 1 needs u = 1 (its bound) on steps 1..4, where the objective is only quadratically
+    # flat, so at the default tolerance the barrier leaves x_4 about 5e-4 short (as in
+    # test_imode6_mv_reaches_target).
+    assert list(x.value)[4:] == pytest.approx([1.0] * 5, abs=1e-3)
+    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("tr_open", [0.0, 1.0])
+def test_imode6_cv_trajectory_opening(no_apmonitor, ext, tr_open):
+    # CV_TYPE = 1, TR_INIT = 1: the band starts around x(0) = 0 with width TR_OPEN * (SPHI - SPLO)
+    # and each edge follows TAU r' + r = SPHI (SPLO), implicit Euler at NODES = 2. With the input
+    # held at 0, x stays 0, so the objective is WSPLO * sum_k max(0, r_lo,k).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 9)
+    u = m.MV(value=0)
+    x = m.CV(value=0)
+    x.STATUS = 1
+    x.SPHI, x.SPLO = 1.5, 0.5
+    x.TAU = 0.5
+    x.TR_INIT = 1
+    x.TR_OPEN = tr_open
+    m.Equation(x.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 1
+    gekko_rust.solve(m, disp=False)
+    z, r, f = 0.25 / 0.5, -0.5 * tr_open * 1.0, 0.0
+    for _ in range(8):
+        r = 0.5 + (r - 0.5) / (1 + z)
+        f += 20 * max(0.0, r)
+    assert m.options.OBJFCNVAL == pytest.approx(f, abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+# ---- fix / free / position connections, periodic, sign2, MEAS (contracts A-20 to A-22) -------
+
+
+def test_free_initial_and_fix_final(no_apmonitor, ext):
+    # x' = 1 with the initial value freed and the final value fixed to 5 (gekko.py free_initial,
+    # fix_final): x(t) = 5 - (T - t), so x(0) = 1 on [0, 4].
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 4, 5)
+    x = m.Var(value=0)
+    m.Equation(x.dt() == 1)
+    m.free_initial(x)
+    m.fix_final(x, 5.0)
+    m.options.IMODE = 4
+    gekko_rust.solve(m, disp=False)
+    assert list(x.value) == pytest.approx([1, 2, 3, 4, 5], abs=1e-8)
+    no_apmonitor.assert_clean(m)
+
+
+def test_fix_at_position_zero_sets_the_initial_value(no_apmonitor, ext):
+    # m.fix(x, val, pos=0) writes p(0).n(end) and the csv value at index 0: the initial value
+    # becomes 500 (e2e/benchmark_jennings_test.py). x' = -x, implicit Euler: x_k = 500 / 2^k.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2, 3]
+    x = m.Var(value=4)
+    m.Equation(x.dt() == -x)
+    m.fix(x, val=500, pos=0)
+    m.options.IMODE = 4
+    gekko_rust.solve(m, disp=False)
+    assert list(x.value) == pytest.approx([500, 250, 125, 62.5], rel=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+def test_fv_tied_to_final_value(no_apmonitor, ext):
+    # Connection(p, x, pos2='end') with an FV decision (fishing_optimization_test.py): p = x(T).
+    # x' = u with u in [0, 1] and Maximize(p) gives u = 1 and p = T = 3.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 3, 7)
+    u = m.MV(value=0, lb=0, ub=1)
+    u.STATUS = 1
+    u.DCOST = 0
+    p = m.FV(value=0)
+    p.STATUS = 1
+    x = m.Var(value=0)
+    m.Equation(x.dt() == u)
+    m.Connection(p, x, pos2="end")
+    m.Maximize(p)
+    m.options.IMODE = 6
+    gekko_rust.solve(m, disp=False)
+    assert p.value[0] == pytest.approx(3.0, abs=1e-5)
+    assert x.value[-1] == pytest.approx(3.0, abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+def test_freed_parameter_becomes_a_decision(no_apmonitor, ext):
+    # m.free(p) on a Param: the solver chooses p at every point. x' = p, x(0) = 0, p in [-2, 2],
+    # minimize sum (x_k - 1)^2 over k >= 1: x_1 = 1 needs p_1 = 1 (h = 1), then p = 0.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2, 3]
+    p = m.Param(value=0, lb=-2, ub=2)
+    x = m.Var(value=0)
+    m.Equation(x.dt() == p)
+    m.Minimize((x - 1) ** 2)
+    m.free(p)
+    m.options.IMODE = 6
+    gekko_rust.solve(m, disp=False)
+    assert list(x.value) == pytest.approx([0, 1, 1, 1], abs=1e-6)
+    assert list(p.value)[1:] == pytest.approx([1, 0, 0], abs=1e-6)
+    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-8)
+    no_apmonitor.assert_clean(m)
+
+
+def test_free_of_an_mv_over_the_horizon_is_rejected(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    u = m.MV(value=0)
+    x = m.Var(value=0)
+    m.Equation(x.dt() == u)
+    m.free(u)
+    m.options.IMODE = 6
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert "conn.free" in [d["feature"] for d in ei.value.diagnostics]
+    no_apmonitor.assert_clean(m)
+
+
+def test_steady_state_fix_and_free(no_apmonitor, ext):
+    # IMODE 3: m.fix(x, val=3) pins x; m.free(q) makes the parameter q a variable (q^2 = 4, q >= 0).
+    m = GEKKO(remote=False)
+    x = m.Var(value=0)
+    q = m.Param(value=1, lb=0)
+    m.free(q)
+    m.fix(x, val=3)
+    m.Equation(q**2 == 4)
+    m.Minimize((x - 5) ** 2)
+    m.options.IMODE = 3
+    gekko_rust.solve(m, disp=False)
+    assert x.value[0] == pytest.approx(3.0, abs=1e-8)
+    assert q.value[0] == pytest.approx(2.0, abs=1e-8)
+    no_apmonitor.assert_clean(m)
+
+
+def test_position_in_steady_state_is_rejected(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    x = m.Var(value=0)
+    m.Equation(x == 1)
+    m.fix(x, val=1, pos=2)
+    m.options.IMODE = 3
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert "conn.position" in [d["feature"] for d in ei.value.diagnostics]
+    no_apmonitor.assert_clean(m)
+
+
+def test_periodic_fv_rate_is_zero(no_apmonitor, ext):
+    # m.periodic(x): x(T) = x(0) with x(0) still fixed. x' = p with an FV p: p T = 0, so p = 0.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 5)
+    p = m.FV(value=0.7, lb=-1, ub=1)
+    p.STATUS = 1
+    x = m.Var(value=1)
+    m.Equation(x.dt() == p)
+    m.periodic(x)
+    m.Minimize((p - 0.7) ** 2)
+    m.options.IMODE = 6
+    gekko_rust.solve(m, disp=False)
+    assert p.value[0] == pytest.approx(0.0, abs=1e-7)
+    assert list(x.value) == pytest.approx([1.0] * 5, abs=1e-7)
+    assert m.options.OBJFCNVAL == pytest.approx(4 * 0.49, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+def test_periodic_mv_returns_to_its_start(no_apmonitor, ext):
+    # An MV made periodic ends at its current value u(0) = 1 (examples/periodic_test.py).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 3, 4)
+    u = m.MV(value=1, lb=0, ub=5)
+    u.STATUS = 1
+    u.DCOST = 0
+    m.periodic(u)
+    m.Maximize(u)
+    m.options.IMODE = 6
+    gekko_rust.solve(m, disp=False)
+    assert list(u.value) == pytest.approx([1, 5, 5, 1], abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+def test_sign2_switches_at_zero(no_apmonitor, ext):
+    # m.sign2: y = sign(x) through x = s_b - s_a and the complementarity objective
+    # s_a (1 + y) + s_b (1 - y) (A-21); examples/test_if2.py.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 10, 11)
+    t = m.Var(value=0)
+    m.Equation(t.dt() == 1)
+    y = m.sign2(t - 4.5)
+    m.options.IMODE = 6
+    gekko_rust.solve(m, disp=False)
+    expect = [-1.0] * 4 + [1.0] * 6
+    assert list(y.value)[1:] == pytest.approx(expect, abs=1e-6)
+    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-5)
+    no_apmonitor.assert_clean(m)
+
+
+def _cv_model(meas):
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 5)
+    u = m.MV(value=0, lb=-1, ub=1)
+    u.STATUS = 1
+    x = m.CV(value=0)
+    x.STATUS = 1
+    x.FSTATUS = 1
+    x.SP = 1
+    if meas is not None:
+        x.MEAS = meas
+    m.Equation(x.dt() == u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 2
+    return m, x
+
+
+def test_cv_measurement_before_first_solve_has_no_effect(no_apmonitor, ext):
+    # A-22: before the first solve APMonitor leaves BIAS at 0 and starts the CV from its value
+    # (hw_LMPC.py, hw_NMPC.py, mpc_closedloop.py, mpc_nonlinear.py). A later solve with MEAS
+    # needs measurement feedback (Phase 7) and is rejected.
+    m0, x0 = _cv_model(None)
+    gekko_rust.solve(m0, disp=False)
+    m1, x1 = _cv_model(0.3)
+    gekko_rust.solve(m1, disp=False)
+    assert list(x1.value) == pytest.approx(list(x0.value), abs=1e-12)
+    assert m1.options.OBJFCNVAL == pytest.approx(m0.options.OBJFCNVAL, abs=1e-12)
+    x1.MEAS = 0.4
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m1, disp=False)
+    assert "cv.meas" in [d["feature"] for d in ei.value.diagnostics]
+    no_apmonitor.assert_clean(m0)
+    no_apmonitor.assert_clean(m1)
+
+
+@pytest.mark.parametrize("dense", [False, True])
+def test_state_space_with_e_matrix(no_apmonitor, ext, dense):
+    # m.state_space(A, B, C, D, E): 2 x' = -x + u, y = 3 x + 0.5 u (ADR-0009). IMODE 4 with u = 1
+    # held, implicit Euler: x_k = (2 x_{k-1} + h u) / (2 + h).
+    m = GEKKO(remote=False)
+    x, y, u = m.state_space([[-1.0]], [[1.0]], [[3.0]], D=[[0.5]], E=[[2.0]], dense=dense)
+    m.time = np.linspace(0, 2, 5)
+    u[0].value = 1.0
+    x[0].value = 0.0
+    m.options.IMODE = 4
+    gekko_rust.solve(m, disp=False)
+    h, xk, xs = 0.5, 0.0, [0.0]
+    for _ in range(4):
+        xk = (2 * xk + h) / (2 + h)
+        xs.append(xk)
+    assert list(x[0].value) == pytest.approx(xs, abs=1e-10)
+    assert list(y[0].value)[1:] == pytest.approx([3 * v + 0.5 for v in xs[1:]], abs=1e-10)
+    no_apmonitor.assert_clean(m)
+
+
+def test_state_space_flight_control_matches_reference(no_apmonitor, ext):
+    # examples/hw_flightcontrol.py (Boeing 747 model) against the frozen APMonitor reference
+    # (tests/fixtures/reference/local/imode6/examples_hw_flightcontrol_py.json): objective
+    # 3.184558767, elevator moves [-0.9525, 0, 0.2757, 0.0034, 0...].
+    A = [
+        [-0.003, 0.039, 0, -0.322],
+        [-0.065, -0.319, 7.74, 0],
+        [0.020, -0.101, -0.429, 0],
+        [0, 0, 1, 0],
+    ]
+    B = [[0.01, 1], [-0.18, -0.04], [-1.16, 0.598], [0, 0]]
+    C = [[1, 0, 0, 0], [0, -1, 0, 7.74]]
+    m = GEKKO(remote=False)
+    x, y, u = m.state_space(A, B, C)
+    m.time = np.linspace(0, 10, 11)
+    m.options.IMODE = 6
+    m.options.NODES = 2
+    for ui in u:
+        ui.LOWER, ui.UPPER, ui.DCOST, ui.STATUS = -5, 5, 1, 1
+    y[0].TAU, y[1].TAU = 5, 8
+    y[0].TR_INIT = y[1].TR_INIT = 2
+    y[0].SPHI, y[0].SPLO, y[1].SPHI, y[1].SPLO = -8.5, -9.5, 5.4, 4.6
+    y[0].STATUS = y[1].STATUS = 1
+    gekko_rust.solve(m, disp=False)
+    assert m.options.OBJFCNVAL == pytest.approx(3.184558767, rel=1e-5)
+    assert list(u[0].value) == pytest.approx(
+        [0.0, -0.9525, -0.9525, -0.6768] + [-0.6734] * 7, abs=1e-4
+    )
+    no_apmonitor.assert_clean(m)
+
+
+def test_state_space_matrices_missing_is_reported(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    x, y, u = m.state_space([[-1.0]], [[1.0]], [[1.0]])
+    m.time = [0, 1]
+    m.options.IMODE = 4
+    os_path = m._path
+    import os
+
+    os.remove(os.path.join(os_path, m._objects[0].split(" = ")[0] + ".a.txt"))
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert any(".a.txt is missing" in d["message"] for d in ei.value.diagnostics)
+    no_apmonitor.assert_clean(m)

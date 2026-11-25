@@ -18,8 +18,8 @@ use crate::ids::{
     ConstantId, EquationId, ExprId, IntermediateId, ObjectiveId, ParameterId, VariableId,
 };
 use crate::model::{
-    Constant, Constraint, Intermediate, Model, Objective, Origin, Parameter, ParameterRole, Sense,
-    Values, Variable, VariableKind,
+    Constant, Constraint, Control, ControlSpec, Intermediate, Model, Objective, Origin, Parameter,
+    ParameterRole, Pin, Sense, Values, Variable, VariableKind,
 };
 
 /// Incremental model construction.
@@ -68,6 +68,29 @@ impl ModelBuilder {
             upper: upper.unwrap_or(f64::INFINITY),
             values: Values::Scalar(value),
         })
+    }
+
+    /// Make a parameter a decision of a dynamic optimization (transcription only).
+    pub fn set_parameter_role(&mut self, p: ParameterId, role: ParameterRole) {
+        self.m.parameters[p].role = role;
+    }
+
+    /// Give a variable a set-point objective for dynamic optimization (transcription only).
+    pub fn set_control(&mut self, v: VariableId, spec: ControlSpec) {
+        self.m.controls.retain(|c| c.var != v);
+        self.m.controls.push(Control { var: v, spec });
+    }
+
+    /// Fix, free or tie values at points of the horizon (transcription only, applied in order).
+    pub fn pin(&mut self, pin: Pin) {
+        self.m.pins.push(pin);
+    }
+
+    /// Replace a variable's bounds (`None` = unbounded).
+    pub fn set_variable_bounds(&mut self, v: VariableId, lower: Option<f64>, upper: Option<f64>) {
+        let var = &mut self.m.variables[v];
+        var.lower = lower.unwrap_or(f64::NEG_INFINITY);
+        var.upper = upper.unwrap_or(f64::INFINITY);
     }
 
     /// Replace a variable's initial values (e.g. a trajectory for a dynamic model).

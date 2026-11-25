@@ -99,6 +99,9 @@ class RustSolveResult:
                 self.trajectories[name] = [self.parameters[i] for i in ix]
             for name, ix in compiled.trajectory_intermediates:
                 self.trajectories[name] = [self.intermediates[i] for i in ix]
+            # IMODE 6: an FV/MV chosen by the optimizer takes its values from the solution.
+            for name, ix in compiled.trajectory_decisions:
+                self.trajectories[name] = [self.x[i] for i in ix]
 
     def __repr__(self) -> str:
         return (

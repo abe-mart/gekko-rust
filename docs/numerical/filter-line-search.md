@@ -89,6 +89,26 @@ relative (8× IPOPT's tiny-step tolerance), θ moved between 5.19e-8 and 5.34e-8
 change, and the method stopped with `line_search_failed` at complementarity 1.5e-4. With the
 fallback it converges in 15 iterations and matches the frozen IPOPT reference to 4.6e-9.
 
+**Soft restoration (deviation 5, not in W&B 2006; IPOPT's documented options
+`soft_resto_pderror_reduction_factor` = 0.9999 and `max_soft_resto_iters` = 10).** When the line
+search fails outside the restoration phase, before restoration starts, the step with
+α = min(α_max, α_dual_max) (damped only by the fraction-to-boundary rule) is tried for primal and
+dual variables together. It is taken if it reduces the barrier problem's primal-dual error
+(1-norms of ∇L, g and z·v − μ) by the factor 0.9999; at most 10 such steps in a row, and the count
+restarts after any step the filter accepts. No filter entry is added. Found on
+`Global_Optimization.ipynb` from the start (0, 0, 0), where the inequality's gradient vanishes
+and the first steps are cut to ~1e-5: restoration then started at once, moved mostly along x₂
+(the largest coefficient of the equality) and ended `locally_infeasible` at the vertex (0, 4, 0).
+With the soft steps x₂ shrinks first, restoration starts from there, and the method reaches
+(0, 0, 8), f = 936, in 20 iterations, as IPOPT 3.14 does (iteration 2 has the same step length,
+7.54e-6, as IPOPT's). Regression test
+`soft_restoration_keeps_the_start_at_the_origin_out_of_the_infeasible_vertex`.
+
+On all 65 starts of that notebook the method now ends at the same point as IPOPT 3.14 (MUMPS,
+default options, run outside the project as an independent oracle) on 63; on (9, 0, 6) it reaches
+f = 936 where IPOPT reaches 951, and on (6, 6, 0) 951 where IPOPT reaches 936. The 10 starts that
+end `locally_infeasible` at (0, 4, 0) end there in IPOPT too.
+
 **Watchdog (deviation 3, not in W&B 2006).** After 10 consecutive shortened steps (α < α_max), the
 iterate is saved and up to 3 full steps are taken without checks. As soon as an iterate is
 acceptable for the saved one (same filter rules, its α_max, its filter), the method continues
@@ -97,6 +117,18 @@ estimate, and does an ordinary line search. The trigger and length are IPOPT's d
 defaults. The λ reset is ours: on chained Rosenbrock n = 50 from (−1.2, 1, …) the method was
 stuck for 990 iterations at steps of 6e-5 with ‖∇L‖∞ ≈ 4900 because λ only moves by α dλ; with the
 reset it converges in 121 iterations (the interim method needs 165).
+
+**Objective scaling (W&B §3.8, objective part; IPOPT `nlp_scaling_max_gradient` = 100).** At the
+starting point, if ‖∇f‖∞ > 100 the objective is multiplied by s_f = 100/‖∇f‖∞ for the whole solve
+(constraints are not scaled). Termination is judged on the unscaled problem: the dual
+infeasibility and complementarity enter E₀ divided by s_f, and μ may fall to tol·s_f/10 so that
+this is reachable; reported multipliers are unscaled. Found on GEKKO's minimum-time boat example
+(`gekko_18examples.ipynb`, IMODE 6, 501 points): Σ p over 500 nodes gives ∂f/∂p = 500 and the
+unscaled method ended `locally_infeasible` at the lower bound of p from every start tried; scaled,
+it reaches APMonitor's 2158.128 in 39 iterations. Without the unscaled termination, models with
+large penalty weights (Bryson–Denham, 1e5 terminal penalties, s_f = 2.5e-4) stopped early at
+4.021 instead of 4.00796. Steady-state and IMODE 4 agreement are unchanged. Regression test:
+`test_imode6_reaches_the_reference_objective` on that model.
 
 ## 5. Feasibility restoration (W&B §3.3)
 
@@ -164,5 +196,5 @@ raises `SolveError` when `debug ≥ 1`.
 - Dense KKT factorization (n + m ≤ 2000); see ADR-0007 for the sparse decision.
 - Local method: nonconvex problems end at a local optimum, or at a local minimizer of the
   infeasibility (`locally_infeasible`) that a different start may avoid.
-- No `SCALING` of the model (gradient-based scaling of W&B §3.8 is not implemented).
+- Only the objective is scaled (below); constraints are not, and GEKKO's `SCALING` option is ignored.
 - RTOL/OTOL semantics are still assumption A-12.

@@ -207,6 +207,9 @@ def main():
             )
     dyn_md, dyn_out = dynamic(backends)
     out += dyn_out
+    ctl_md, ctl_out = optimal_control(backends)
+    dyn_md = list(dyn_md) + list(ctl_md)
+    out += ctl_out
     OUT_JSON.write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     write_md(backends, data, tally, rows, blockers, starts, dyn_md, out)
 
@@ -351,6 +354,136 @@ def dynamic(backends):
         )
     for b in backends:
         print(b, "imode4", dict(tally[b]), file=sys.stderr)
+    return md, out
+
+
+def compare_control(compiled, r, ref):
+    """Verdict for one IMODE 6 model: the objective (A-13 rule) and every variable and decision
+    at every time point."""
+    import kkt_check
+
+    rust_ok, ref_ok = bool(r["success"]), ref["status"] == "success"
+    if not rust_ok and not ref_ok:
+        return "both fail", {}
+    if not rust_ok:
+        return "rust fails, reference solves", {"rust_status": r["status"]}
+    feasible = bool(kkt_check.check(compiled, r["x"])["feasible"])
+    if not ref_ok:
+        return "rust solves, reference fails", {"rust_kkt": feasible}
+    f, fref = float(r["objective"]), float(ref["objective"])
+    obj_err = abs(f - fref) / (1 + abs(fref))
+    err, worst = 0.0, None
+    for name, ix in list(compiled.trajectory_variables) + list(compiled.trajectory_decisions):
+        vals = ref["values"].get(name)
+        if not isinstance(vals, list) or len(vals) != len(ix):
+            continue
+        for k, i in enumerate(ix):
+            e = abs(r["x"][i] - vals[k]) / (1 + abs(vals[k]))
+            if e > err:
+                err, worst = e, f"{name}[{k}]"
+    detail = {"obj_err": obj_err, "x_err": err, "worst": worst, "f_rust": f, "f_ref": fref}
+    detail["rust_kkt"] = feasible
+    if not feasible:
+        return "rust point infeasible", detail
+    if obj_err <= OBJ_TOL:
+        return ("match" if err <= X_TOL else "same objective, other point"), detail
+    return ("rust objective lower" if f < fref else "reference objective lower"), detail
+
+
+def optimal_control(backends):
+    """IMODE 6 section: dynamic optimization against frozen references."""
+    data = {b: load(b, "imode6")[0] for b in backends}
+    keys = sorted({k for b in backends for k in data[b] if data[b][k].get("raw")})
+    if not keys:
+        return [], []
+    tally = {b: Counter() for b in backends}
+    rows, out = [], []
+    for k in keys:
+        any_ref = next(data[b][k] for b in backends if k in data[b])
+        compiled, r = rust_solve(any_ref["raw"])
+        g = any_ref["raw"]["global_options"]
+        info = (
+            f"{len(any_ref['raw'].get('time') or [])} pts, NODES {g.get('NODES', 2)}, "
+            f"CV_TYPE {g.get('CV_TYPE', 1)}"
+        )
+        rec = {"label": any_ref["label"], "file": any_ref["file"], "group": "imode6"}
+        if compiled is None:
+            rec["rust"] = {"blocked": r["blocked"]}
+            for b in backends:
+                if k in data[b]:
+                    tally[b]["blocked by unsupported feature"] += 1
+            rows.append((any_ref["label"], info, "blocked: " + ", ".join(r["blocked"]), {}, None))
+            out.append(rec)
+            continue
+        rec["rust"] = {"status": r["status"], "objective": r["objective"]}
+        rec["rust"]["iterations"] = r["iterations"]
+        cells = {}
+        for b in backends:
+            if k not in data[b]:
+                continue
+            verdict, det = compare_control(compiled, r, data[b][k])
+            tally[b][verdict] += 1
+            cells[b] = (verdict, det)
+            good = as_good_or_better(verdict, det) or (
+                verdict == "rust objective lower" and det.get("rust_kkt")
+            )
+            rec[b] = {"verdict": verdict, **det, "as_good_or_better": bool(good)}
+        rows.append((any_ref["label"], info, None, cells, r))
+        out.append(rec)
+    md = [
+        "\n## Dynamic optimization (IMODE 6)\n",
+        "Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the model by "
+        "collocation with the MPC objective terms of contracts A-18 "
+        "(docs/numerical/mpc-option-semantics.md part 3). `match`: objective within "
+        f"{OBJ_TOL:g}·(1+|f_ref|) and every variable and MV/FV at every time point within "
+        f"{X_TOL:g}·(1+|ref|); `same objective, other point`: only the objective agrees (singular "
+        "or bang-bang controls are not unique); `rust objective lower` counts as better when "
+        "Rust's trajectory is feasible.\n",
+        "| Verdict | " + " | ".join(backends) + " |",
+        "|---|" + "---|" * len(backends),
+    ]
+    for v in sorted({v for b in backends for v in tally[b]}):
+        md.append(f"| {v} | " + " | ".join(str(tally[b][v]) for b in backends) + " |")
+    md.append("| **total** | " + " | ".join(str(sum(tally[b].values())) for b in backends) + " |")
+    for b in backends:
+        agree = tally[b]["match"] + tally[b]["same objective, other point"]
+        better = sum(1 for rec in out if rec.get(b, {}).get("as_good_or_better"))
+        n = sum(tally[b].values())
+        md.append(
+            f"\n**Against `{b}` IMODE 6 references:** {agree}/{n} agree; "
+            f"**{better}/{n} are as good or better**."
+        )
+    md += [
+        "",
+        "| Model | Grid | Rust status (iterations) | Rust objective | "
+        + " | ".join(f"{b} verdict | {b} objective | {b} x err" for b in backends)
+        + " |",
+        "|---|---|---|---|" + "---|---|---|" * len(backends),
+    ]
+    for label, info, blocked, cells, r in rows:
+        if blocked:
+            md.append(f"| {label} | {info} | {blocked} | |" + " | | |" * len(backends))
+            continue
+        parts = []
+        for b in backends:
+            v, det = cells.get(b, ("", {}))
+            fr = det.get("f_ref")
+            xe = det.get("x_err")
+            parts.append(
+                "%s | %s | %s"
+                % (
+                    v,
+                    "" if fr is None else _fmt(fr),
+                    "" if xe is None else "%.1e (%s)" % (xe, det.get("worst")),
+                )
+            )
+        md.append(
+            f"| {label} | {info} | {r['status']} ({r['iterations']}) | {_fmt(r['objective'])} | "
+            + " | ".join(parts)
+            + " |"
+        )
+    for b in backends:
+        print(b, "imode6", dict(tally[b]), file=sys.stderr)
     return md, out
 
 

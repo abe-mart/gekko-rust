@@ -8,7 +8,9 @@ This is the only Python module that knows GEKKO's private in-memory layout (see
   ``m._objects``, ``m._raw``, ``m._compounds``, ``m.time``, ``m.options``, entity options;
 * converts them to plain Python data (str, float, list, dict) with no interpretation;
 * never mutates the model and never calls ``_build_model``, ``_write_csv``, ``solve`` or any
-  other part of GEKKO's APMonitor execution path, and never reads files in ``m._path``.
+  other part of GEKKO's APMonitor execution path;
+* reads from ``m._path`` only the data files that GEKKO's own object methods wrote there and
+  listed in ``m._extra_files`` (``state_space`` matrices, ADR-0009), by plain file name.
 
 All semantics (what is supported, how relations are normalized, ...) live in Rust.
 """
@@ -190,4 +192,35 @@ def extract(m: Any) -> dict:
         "compounds": [str(c) for c in m._compounds],
         "global_options": global_options,
         "solver_options": [str(s) for s in (solver_options or [])],
+        "object_files": _object_files(m),
     }
+
+
+#: Upper limit on the total size of captured object data files (bytes).
+OBJECT_FILES_MAX_BYTES = 64 * 1024 * 1024
+
+
+def _object_files(m: Any) -> dict:
+    """Text of the files GEKKO's object methods listed in ``m._extra_files`` (ADR-0009).
+
+    Only plain file names directly in ``m._path`` are read; anything else is skipped, and a
+    file GEKKO listed but that no longer exists is left out (lowering then names it).
+    """
+    out: dict = {}
+    total = 0
+    base = os.path.realpath(str(m._path))
+    for name in list(getattr(m, "_extra_files", None) or []):
+        name = str(name)
+        if not name or os.path.basename(name) != name or name in (".", ".."):
+            continue
+        path = os.path.join(base, name)
+        if os.path.dirname(os.path.realpath(path)) != base or not os.path.isfile(path):
+            continue
+        total += os.path.getsize(path)
+        if total > OBJECT_FILES_MAX_BYTES:
+            raise ValueError(
+                f"GEKKO object data files exceed {OBJECT_FILES_MAX_BYTES} bytes; not captured"
+            )
+        with open(path, encoding="utf-8") as f:
+            out[name] = f.read()
+    return out

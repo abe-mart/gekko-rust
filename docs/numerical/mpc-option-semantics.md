@@ -1,6 +1,6 @@
 # MV / CV / FV and horizon option semantics (math spec)
 
-**Status:** Skeleton. Part 1 is roadmap task P1-18, part 2 is P2-S. Validated in Phase 6/7.
+**Status:** Part 2 (documented facts) and part 3 (settled against the frozen IMODE 6 references, `tests/fixtures/reference/<backend>/imode6/`) done in Phase 6, 2026-11-24. Implemented for one IMODE 6 solve (contracts A-18, A-19); cycling, MEAS/FSTATUS and estimation (IMODE 5) are Phase 7.
 **Spec refs:** §10.5, §10.6, §11.2, §11.3, §12, Rule 8
 
 ## Why this exists early
@@ -84,3 +84,87 @@ rate limits, measurement handling and horizon shifting now, while changing the s
 
 To specify in part 2: horizon shift under `TIME_SHIFT`, which values carry over vs come from user
 changes (`value.change`, contracts §4.2/§10), `MEAS` consumption, bias update, `CYCLECOUNT`.
+
+
+## Part 2 (P2-S): documented facts, 2026-11-24
+
+Sources (public, read 2026-11-24): [D1] https://apmonitor.com/do/index.php/Main/ControllerObjective,
+[D2] https://apmonitor.com/do/index.php/Main/ControllerTuning,
+[D3] https://gekko.readthedocs.io/en/latest/tuning_params.html,
+[D4] https://gekko.readthedocs.io/en/latest/global.html,
+[D5] https://apmonitor.com/wiki/index.php/Main/OptionSphi and OptionSplo,
+[D6] https://apmonitor.com/wiki/index.php/Main/DbsVariable.
+
+**Squared-error form (CV_TYPE = 2)** [D1]:
+`Φ = (y − y_t)ᵀ W_t (y − y_t) + yᵀ w_y + uᵀ w_u + Δuᵀ W_Δu Δu`, with the reference trajectory
+`τ_c dy_t/dt + y_t = sp`. W_t is WSP, w_y/w_u are COST, W_Δu is DCOST [D1 nomenclature].
+
+**ℓ₁ dead-band form (CV_TYPE = 1)** [D1]:
+`Φ = w_hiᵀ e_hi + w_loᵀ e_lo + yᵀ w_y + uᵀ w_u + w_Δuᵀ (Δu_U + Δu_L)` subject to
+`τ_c dy_t,hi/dt + y_t,hi = sp_hi`, `τ_c dy_t,lo/dt + y_t,lo = sp_lo`, `e_hi ≥ y − y_t,hi`,
+`e_lo ≥ y_t,lo − y`, `Δu_U ≥ u_i − u_{i−1}`, `Δu_L ≥ u_{i−1} − u_i`, all slacks ≥ 0. w_hi/w_lo are
+WSPHI/WSPLO. SPHI/SPLO apply with CV_TYPE = 1, SP with CV_TYPE = 2 [D5].
+
+**Reference trajectory** [D3]: TAU is the CV time constant,
+`SP_tr = (1 − exp(−t/TAU)) (SP_new − SP_old) + SP_old`. TR_INIT: 0 = dead band (targets start at
+SPHI/SPLO, unchanging over the horizon), 1 = re-center with cold start, 2 = re-center always.
+TR_OPEN: ratio of the opening gap to the final gap SPHI − SPLO.
+
+**CV STATUS** [D2, D3, D6]: a CV enters the objective only with STATUS = 1.
+
+**MV** [D3]: STATUS 1 = calculated by the optimizer, 0 = fixed (default 0). DCOST adds
+`Σ_{i≥1} ‖u_{i−1} − u_i‖_p` with p = CV_TYPE in IMODE 6/9 (default DCOST 1e-5). DMAX: hard limit
+on the change in one time step (default 1e20); DMAXHI/DMAXLO one-sided. COST: (+) minimize,
+(−) maximize (default 0). MV_STEP_HOR = 2: the MV may move on the first step and every other step
+after. FSTATUS: `x = LSTVAL (1 − FSTATUS) + MEAS FSTATUS`. MV_TYPE: 0 = zero-order hold
+(default), 1 = linear between MV end points; only matters for NODES 3–6 [D4].
+
+**FV** [D6]: one value over the horizon; STATUS 1 lets the optimizer adjust it; DMAX limits are
+also added as constraints.
+
+**Globals** [D4]: CV_WGT_START: time step where CV weights start (no penalty before);
+CV_WGT_SLOPE: linear change of CV weights over the horizon (no formula); MV_DCOST_SLOPE (default
+0.1): linear increase of DCOST (no formula); OBJFCNVAL is the sum of all objective terms, with
+maximization terms multiplied by −1.
+
+**Not stated in the public pages (to settle from the references):**
+1. Which grid points the CV and COST terms are summed over, and whether t_0 is included.
+2. Which MV value applies inside an interval for a decision MV (the fixed-input rule is A-15),
+   and whether u at t_0 is fixed.
+3. Whether the CV_TYPE = 2 DCOST term is squared, and where Δu_1 starts (u_0 at t_0 or the
+   previous cycle's value).
+4. How the reference trajectory is discretized (exact exponential at the grid points or a
+   collocated ODE), and SP_old on a first solve.
+5. The formulas behind CV_WGT_SLOPE and MV_DCOST_SLOPE (default 0.1 is not zero, so it matters
+   whenever DCOST is set).
+6. MV_STEP_HOR default conflict: [D3] says global 0 / per-MV 1, [D4] says global 1 / per-MV 0.
+
+
+## Part 3 (Phase 6): settled against the IMODE 6 references, 2026-11-24
+
+The open questions of part 2, answered by solving the frozen reference models (26 files, 37 IMODE 6
+models, local; APMonitor 1.0.3 with IPOPT 3.14) and comparing objectives and trajectories
+(`tools/reference/compare_rust.py`, IMODE 6 section of reference-agreement.md). Evidence is
+behavioural only (spec §19.4).
+
+| # | Question | Answer (A-18 unless noted) | Evidence |
+|---|---|---|---|
+| 1 | Time points of objective terms | User objectives (`m.Minimize`, `m.Obj`): every collocation node after t_0, interior nodes included (A-3, revised). CV set-point and COST terms: every collocation node of steps k ≥ max(1, CV_WGT_START), with the reference trajectory at the same nodes (revised: the first freeze used grid points only, which `mpc_closedloop.py`, NODES = 3, refutes: 54.20 vs APMonitor 108.885; 108.885 with all nodes). MV move and COST terms: grid steps k = 1 … N | `exam_2016_2.py` (NODES = 3): objective 35.6871 only with interior nodes (18.16 without). CV terms at grid points reproduce `hw_cruisecontrol.py` exactly |
+| 2 | MV value inside an interval; u at t_0 | u(t_0) is fixed at the MV's value; with MV_TYPE = 0 it is held like a parameter (A-15): interior nodes of step k use u_{k−1}, the node t_k uses u_k (revised: `fishing_optimization_test.py` and `gekko_examples.ipynb` #091da6, NODES = 3, match the MV trajectory to 2e-5 only this way, 0.18 with u_k over the whole step; `mpc_closedloop.py` matches the state trajectory to 4e-11 with the reference MV); MV_TYPE = 1 interpolates linearly from u_{k−1} to u_k at the interior nodes | `hw_cruisecontrol.py`: u_1 = 20 = DMAX from u_0 = 0; `benchmark2` (MV_TYPE = 1, NODES = 4): objective 0.120031 only with linear interpolation (0.119254 with a hold) |
+| 3 | DCOST norm and first move | ‖Δu_k‖^p with p = CV_TYPE (squared for CV_TYPE = 2); Δu_1 = u_1 − u(t_0) | `hw_cruisecontrol.py` |
+| 4 | Reference trajectory | τ r' + r = target, r(t_0) = SP (TR_INIT = 0, so r = SP throughout) or y(t_0) (TR_INIT = 1, 2 on a single solve), discretized by the model's collocation scheme (implicit Euler at NODES = 2), not the exact exponential of [D3] | `hw_cruisecontrol.py`: APMonitor objective 2862.0130 and MV trajectory reproduced to 1.3e-8 only this way (exponential: 3339.6) |
+| 4b | TAU default | 1, not the 60 of tuning_params.rst: `hw_NMPC.py` (TR_INIT = 1, TAU not set) gives 68.3064 with 1 and 8.19 with 60 (APMonitor 68.3064) | `hw_NMPC.py`, the only reference with TR_INIT ≥ 1 and no TAU |
+| 5 | MV_DCOST_SLOPE, CV_WGT_SLOPE | Move k costs DCOST·(1 + MV_DCOST_SLOPE·(k − 1)). CV_WGT_SLOPE: no reference sets it; rejected before solving when non-zero (`opt.cv_wgt_slope`) | `hw_cruisecontrol.py`: the remainder after the CV terms is 290.6323 = Σ 0.1·(1 + 0.1(k − 1))·Δu_k² exactly; other forms give 227.6 … 313.2 |
+| 6 | MV_STEP_HOR default | The references all carry the global value 1 (GEKKO writes it); per-MV values ≥ 1 override it | fixtures' `global_options` |
+| – | Values outside [LOWER, UPPER] | Moved to the nearer limit before solving (A-19, documented under UPPER) | `hw_MHEandMPC.py`: FV value 10 with limits [1, 3] is 3 in the reference |
+
+Agreement after these rules (local): 20 of 21 models that Rust can build agree on the objective
+(11 also on every trajectory; 9 reach the same objective with a different control, as expected
+for singular or bang-bang controls); `Energy_Dispatch.ipynb` #942643 has the reference trajectory
+to 1.3e-5 but the reported objective is 1.0e-3 lower than that trajectory's value under these
+rules (76.2068 vs 76.2078), a difference not explained yet. 16 models are blocked by features
+outside IMODE 6 itself (`cv.meas`, `conn.position`, `obj.periodic`, `obj.state_space`, …).
+
+Second pass (same day), after adding those features (A-20 to A-22, ADR-0009) and the three
+revisions above (interior-node CV terms, MV hold inside a step, TAU = 1): see the IMODE 6 section
+of reference-agreement.md and the Phase 6 report.

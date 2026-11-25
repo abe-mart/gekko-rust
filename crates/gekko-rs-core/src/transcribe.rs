@@ -30,7 +30,10 @@ use crate::builder::{origin, ModelBuilder};
 use crate::diag::{Diagnostic, ErrorKind, ModelError};
 use crate::expr::Node;
 use crate::ids::{ExprId, IntermediateId, ParameterId, VariableId};
-use crate::model::{Model, Sense, Values, VariableKind};
+use crate::model::{
+    Control, DecisionKind, HorizonPoint, Model, ParameterRole, Pin, PinTarget, Sense, Values,
+    VariableKind,
+};
 
 /// Smallest and largest supported `NODES` (GEKKO's documented range).
 pub const NODES_RANGE: (usize, usize) = (2, 6);
@@ -112,6 +115,19 @@ pub struct Transcription {
     pub parameters: Vec<Vec<ParameterId>>,
     /// For every original intermediate, its static intermediate at each grid point.
     pub intermediates: Vec<Vec<IntermediateId>>,
+    /// For every original parameter that is a decision ([`ParameterRole::Decision`]), the static
+    /// variable that holds its value at each grid point (`None` for fixed parameters). Its entry
+    /// in `parameters` is then unused by the equations.
+    pub decisions: Vec<Option<Vec<VariableId>>>,
+}
+
+/// A parameter leaf at one node: a fixed value or a decision variable.
+#[derive(Clone, Copy)]
+enum ParamLeaf {
+    Fixed(ParameterId),
+    Decision(VariableId),
+    /// `(1 − w) · a + w · b`: a decision interpolated linearly inside an interval (MV_TYPE = 1).
+    Linear(VariableId, VariableId, f64),
 }
 
 fn invalid(msg: impl Into<String>) -> ModelError {
@@ -133,7 +149,7 @@ fn value_at(v: &Values, k: usize, n_points: usize, what: &str) -> Result<f64, Mo
 struct Leaves<'a> {
     var: &'a [VariableId],
     deriv: &'a [Option<VariableId>],
-    param: &'a [ParameterId],
+    param: &'a [ParamLeaf],
 }
 
 /// Rebuild every node of `src` marked in `keep` with the leaves of `ctx`.
@@ -153,7 +169,18 @@ fn map_nodes(
         out[i] = Some(match *node {
             Node::Const(c) => b.num(c),
             Node::Var(v) => b.var(ctx.var[v.index()]),
-            Node::Param(p) => b.param(ctx.param[p.index()]),
+            Node::Param(p) => match ctx.param[p.index()] {
+                ParamLeaf::Fixed(q) => b.param(q),
+                ParamLeaf::Decision(v) => b.var(v),
+                ParamLeaf::Linear(a, c, w) => {
+                    let (va, vc) = (b.var(a), b.var(c));
+                    let wa = b.num(1.0 - w);
+                    let wc = b.num(w);
+                    let ta = b.mul(wa, va);
+                    let tc = b.mul(wc, vc);
+                    b.add(ta, tc)
+                }
+            },
             Node::Deriv(v) => match ctx.deriv[v.index()] {
                 Some(d) => b.var(d),
                 None => {
@@ -219,6 +246,117 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         params.push(ids);
     }
 
+    // ---- decisions (dynamic optimization): grid variables for chosen parameters --------------
+    let mut decisions: Vec<Option<Vec<VariableId>>> = Vec::with_capacity(params.len());
+    for p in src.parameters.values() {
+        let ParameterRole::Decision(spec) = p.role else {
+            decisions.push(None);
+            continue;
+        };
+        let lo = p.lower.is_finite().then_some(p.lower);
+        let hi = p.upper.is_finite().then_some(p.upper);
+        let what = format!("parameter '{}'", p.name);
+        let v0 = value_at(&p.values, 0, np, &what)?;
+        let ids = match spec.kind {
+            DecisionKind::Constant => vec![b.variable(p.name.clone(), v0, lo, hi); np],
+            DecisionKind::Piecewise => {
+                // u at t_0 is the current value (fixed); a move is allowed at t_1 and then every
+                // `step` steps, otherwise the previous value is held.
+                let step = spec.step.max(1);
+                let mut ids = vec![b.variable(format!("{}[0]", p.name), v0, Some(v0), Some(v0))];
+                for k in 1..np {
+                    if (k - 1) % step == 0 {
+                        let vk = value_at(&p.values, k, np, &what)?;
+                        ids.push(b.variable(format!("{}[{k}]", p.name), vk, lo, hi));
+                    } else {
+                        ids.push(ids[k - 1]);
+                    }
+                }
+                ids
+            }
+        };
+        // Move limits and move penalty between distinct values (the first move is from the
+        // current value v0: for a Constant decision, the change from its given value).
+        let moves: Vec<(usize, VariableId, Option<VariableId>)> = match spec.kind {
+            DecisionKind::Constant => vec![(1, ids[0], None)],
+            DecisionKind::Piecewise => (1..np)
+                .filter(|&k| ids[k] != ids[k - 1])
+                .map(|k| (k, ids[k], Some(ids[k - 1])))
+                .collect(),
+        };
+        for (k, cur, prev) in moves {
+            let a = b.var(cur);
+            let prev_e = match prev {
+                Some(v) => b.var(v),
+                None => b.num(v0),
+            };
+            let delta = b.sub(a, prev_e);
+            let label = format!("{} move [{k}]", p.name);
+            if spec.max_up.is_finite() || spec.max_down.is_finite() {
+                b.constrain(
+                    delta,
+                    -spec.max_down,
+                    spec.max_up,
+                    origin(format!("{label} limit"), Some("DMAX")),
+                )?;
+            }
+            if spec.move_cost != 0.0 {
+                let w = b.num(spec.move_cost * (1.0 + spec.move_cost_slope * (k as f64 - 1.0)));
+                let term = if spec.move_norm == 2 {
+                    let two = b.num(2.0);
+                    let sq = b.pow(delta, two);
+                    b.mul(w, sq)
+                } else {
+                    // |Δ| through slacks: s⁺ ≥ Δ, s⁻ ≥ −Δ, s± ≥ 0, minimize w (s⁺ + s⁻).
+                    // A move never exceeds the decision's range or DMAX, so neither does its
+                    // optimal slack; the bound keeps a lightly weighted slack from drifting while
+                    // the barrier parameter is large (Energy_Dispatch.ipynb #42627d).
+                    let cap = (p.upper - p.lower)
+                        .min(spec.max_up.max(spec.max_down))
+                        .is_finite()
+                        .then(|| (p.upper - p.lower).min(spec.max_up.max(spec.max_down)));
+                    let up = b.variable(format!("{}+[{k}]", p.name), 0.0, Some(0.0), cap);
+                    let dn = b.variable(format!("{}-[{k}]", p.name), 0.0, Some(0.0), cap);
+                    let (ue, de) = (b.var(up), b.var(dn));
+                    let c1 = b.sub(ue, delta);
+                    b.constrain(
+                        c1,
+                        0.0,
+                        f64::INFINITY,
+                        origin(format!("{label} slack+"), Some("DCOST")),
+                    )?;
+                    let c2 = b.add(de, delta);
+                    b.constrain(
+                        c2,
+                        0.0,
+                        f64::INFINITY,
+                        origin(format!("{label} slack-"), Some("DCOST")),
+                    )?;
+                    let sum = b.add(ue, de);
+                    b.mul(w, sum)
+                };
+                b.objective(
+                    term,
+                    Sense::Minimize,
+                    origin(format!("{label} cost"), Some("DCOST")),
+                );
+            }
+        }
+        if spec.cost != 0.0 {
+            for (k, &id) in ids.iter().enumerate().skip(1) {
+                let w = b.num(spec.cost);
+                let u = b.var(id);
+                let term = b.mul(w, u);
+                b.objective(
+                    term,
+                    Sense::Minimize,
+                    origin(format!("{} cost [{k}]", p.name), Some("COST")),
+                );
+            }
+        }
+        decisions.push(Some(ids));
+    }
+
     // ---- variables: t_0 copy (fixed), then (k, j) copies -------------------------------------
     // node_var[v][k][j]: k = 1..N (index k-1), j = 0..m-1 (τ_{j+1}).
     let nv = src.variables.len();
@@ -257,6 +395,20 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             node_var[i].push(xs);
             node_der[i].push(ds);
         }
+    }
+
+    // ---- pins: values fixed, freed or tied at points of the horizon (A-20) -------------------
+    let copies = Copies {
+        src,
+        at_grid: &at_grid,
+        node_var: &node_var,
+        params: &params,
+        decisions: &decisions,
+        np,
+        m,
+    };
+    for pin in &src.pins {
+        apply_pin(&mut b, &copies, pin)?;
     }
 
     // ---- collocation equations ---------------------------------------------------------------
@@ -300,6 +452,13 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         .collect();
     let keep = src.exprs.reachable(&roots);
     let np_params = src.parameters.len();
+    // MV_TYPE = 1: a decision moves linearly between its grid values inside each interval.
+    let linear: Vec<bool> = src
+        .parameters
+        .values()
+        .map(|q| matches!(q.role, ParameterRole::Decision(d) if d.linear))
+        .collect();
+    let taus = lobatto_points(nodes).expect("checked by collocation_matrix");
     let mut inter: Vec<Vec<IntermediateId>> = vec![Vec::with_capacity(np); src.intermediates.len()];
     for k in 0..np {
         let js: Vec<usize> = if k == 0 { vec![0] } else { (0..m).collect() };
@@ -324,7 +483,18 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             // Zero-order hold (A-15, checked against APMonitor on exam_2015_2.py): inside interval
             // k a parameter keeps its value from t_{k-1}; the node at t_k takes the value at t_k.
             let kp = if k == 0 || j + 1 == m { k } else { k - 1 };
-            let param: Vec<ParameterId> = (0..np_params).map(|p| params[p][kp]).collect();
+            // A decision is held like a parameter (A-15, A-18 revised): interior nodes of interval k
+            // take its value at t_{k-1}, the node t_k its value at t_k. NODES = 3 references
+            // (fishing_optimization_test.py, mpc_closedloop.py) match only this way.
+            let param: Vec<ParamLeaf> = (0..np_params)
+                .map(|p| match &decisions[p] {
+                    Some(ids) if linear[p] && k > 0 && j + 1 < m && ids[k] != ids[k - 1] => {
+                        ParamLeaf::Linear(ids[k - 1], ids[k], taus[j + 1])
+                    }
+                    Some(ids) => ParamLeaf::Decision(ids[kp]),
+                    None => ParamLeaf::Fixed(params[p][kp]),
+                })
+                .collect();
             let mapped = map_nodes(
                 src,
                 &keep,
@@ -354,19 +524,18 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                         ),
                     )?;
                 }
-                if grid_point {
-                    // A-3: dynamic objectives are summed over the grid points t_1 … t_N.
-                    for o in src.objectives.values() {
-                        let sense: Sense = o.sense;
-                        b.objective(
-                            at(o.expr),
-                            sense,
-                            origin(
-                                format!("{} {tag}", o.origin.label),
-                                o.origin.source.as_deref(),
-                            ),
-                        );
-                    }
+                // A-3 (revised in Phase 6): dynamic objectives are summed over every collocation
+                // node after t_0, interior nodes included (exam_2016_2.py, NODES = 3, matches the
+                // APMonitor objective only this way).
+                for o in src.objectives.values() {
+                    b.objective(
+                        at(o.expr),
+                        o.sense,
+                        origin(
+                            format!("{} {tag}", o.origin.label),
+                            o.origin.source.as_deref(),
+                        ),
+                    );
                 }
             }
             if grid_point {
@@ -376,12 +545,389 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             }
         }
     }
+    // ---- set-point objectives of controlled variables ----------------------------------------
+    for c in &src.controls {
+        control_terms(
+            &mut b,
+            src,
+            c,
+            &at_grid[c.var.index()],
+            &node_var[c.var.index()],
+            time,
+            &nc,
+        )?;
+    }
     Ok(Transcription {
         model: b.finish(),
         variables: at_grid,
         parameters: params,
         intermediates: inter,
+        decisions,
     })
+}
+
+/// The static copies of every original entity, for resolving [`Pin`]s.
+struct Copies<'a> {
+    src: &'a Model,
+    at_grid: &'a [Vec<VariableId>],
+    node_var: &'a [Vec<Vec<VariableId>>],
+    params: &'a [Vec<ParameterId>],
+    decisions: &'a [Option<Vec<VariableId>>],
+    np: usize,
+    m: usize,
+}
+
+/// A static copy of an entity at one point.
+#[derive(Clone, Copy, PartialEq)]
+enum Copy {
+    Var(VariableId),
+    Param(ParameterId),
+}
+
+impl Copies<'_> {
+    fn name(&self, t: PinTarget) -> &str {
+        match t {
+            PinTarget::Variable(v) => &self.src.variables[v].name,
+            PinTarget::Parameter(p) => &self.src.parameters[p].name,
+        }
+    }
+
+    /// The copies of `t` at `at`, without duplicates (a held decision shares one variable).
+    fn resolve(&self, t: PinTarget, at: HorizonPoint) -> Result<Vec<Copy>, ModelError> {
+        let n = self.np - 1;
+        let bad = |what: String| invalid(format!("'{}': {what}", self.name(t)));
+        match at {
+            HorizonPoint::Grid(k) if k > n => {
+                return Err(bad(format!("grid point {k} is past the last one ({n})")))
+            }
+            HorizonPoint::Interior { interval, node }
+                if interval == 0 || interval > n || node == 0 || node >= self.m =>
+            {
+                return Err(bad(format!(
+                    "interval {interval} has no interior node {node} (intervals 1..={n}, nodes 1..={})",
+                    self.m.saturating_sub(1)
+                )))
+            }
+            _ => {}
+        }
+        let mut out: Vec<Copy> = match t {
+            PinTarget::Variable(v) => {
+                let i = v.index();
+                match at {
+                    HorizonPoint::All => std::iter::once(self.at_grid[i][0])
+                        .chain(self.node_var[i].iter().flatten().copied())
+                        .map(Copy::Var)
+                        .collect(),
+                    HorizonPoint::Grid(k) => vec![Copy::Var(self.at_grid[i][k])],
+                    HorizonPoint::Interior { interval, node } => {
+                        vec![Copy::Var(self.node_var[i][interval - 1][node - 1])]
+                    }
+                }
+            }
+            PinTarget::Parameter(p) => {
+                let i = p.index();
+                match (&self.decisions[i], at) {
+                    (Some(ids), HorizonPoint::All) => ids.iter().map(|&v| Copy::Var(v)).collect(),
+                    (Some(ids), HorizonPoint::Grid(k)) => vec![Copy::Var(ids[k])],
+                    (Some(ids), HorizonPoint::Interior { interval, .. }) => {
+                        let linear = matches!(self.src.parameters[p].role, ParameterRole::Decision(d) if d.linear);
+                        if linear && ids[interval] != ids[interval - 1] {
+                            return Err(unsupported_pin(format!(
+                                "'{}' moves linearly inside interval {interval} (MV_TYPE=1): an interior node has no value of its own",
+                                self.name(t)
+                            )));
+                        }
+                        vec![Copy::Var(ids[interval])]
+                    }
+                    (None, HorizonPoint::All) => {
+                        self.params[i].iter().map(|&q| Copy::Param(q)).collect()
+                    }
+                    (None, HorizonPoint::Grid(k)) => vec![Copy::Param(self.params[i][k])],
+                    (None, HorizonPoint::Interior { .. }) => {
+                        return Err(unsupported_pin(format!(
+                            "parameter '{}' holds its value from the previous grid point inside an interval (A-15); an interior node has no value of its own",
+                            self.name(t)
+                        )))
+                    }
+                }
+            }
+        };
+        let mut seen = Vec::with_capacity(out.len());
+        out.retain(|c| {
+            let new = !seen.contains(c);
+            if new {
+                seen.push(*c);
+            }
+            new
+        });
+        Ok(out)
+    }
+
+    /// The entity's own bounds.
+    fn bounds(&self, t: PinTarget) -> (Option<f64>, Option<f64>) {
+        let (lo, hi) = match t {
+            PinTarget::Variable(v) => (self.src.variables[v].lower, self.src.variables[v].upper),
+            PinTarget::Parameter(p) => (self.src.parameters[p].lower, self.src.parameters[p].upper),
+        };
+        (lo.is_finite().then_some(lo), hi.is_finite().then_some(hi))
+    }
+}
+
+fn unsupported_pin(msg: String) -> ModelError {
+    Diagnostic::new(ErrorKind::UnsupportedFeature, msg)
+        .feature("conn.position")
+        .into()
+}
+
+fn apply_pin(b: &mut ModelBuilder, c: &Copies<'_>, pin: &Pin) -> Result<(), ModelError> {
+    match pin {
+        Pin::Fix { target, at, value } => {
+            for copy in c.resolve(*target, *at)? {
+                match copy {
+                    Copy::Var(v) => {
+                        let x = match value {
+                            Some(x) => *x,
+                            None => b.model().variables[v]
+                                .initial
+                                .scalar()
+                                .expect("transcribed variables are scalar"),
+                        };
+                        b.set_variable_bounds(v, Some(x), Some(x));
+                        b.set_variable_values(v, Values::Scalar(x));
+                    }
+                    Copy::Param(q) => {
+                        if let Some(x) = value {
+                            b.set_parameter_values(q, Values::Scalar(*x));
+                        }
+                    }
+                }
+            }
+        }
+        Pin::Free { target, at } => {
+            let (lo, hi) = c.bounds(*target);
+            for copy in c.resolve(*target, *at)? {
+                match copy {
+                    Copy::Var(v) => b.set_variable_bounds(v, lo, hi),
+                    Copy::Param(_) => {
+                        return Err(unsupported_pin(format!(
+                            "parameter '{}' cannot be freed at single points (free it over the whole horizon)",
+                            c.name(*target)
+                        )))
+                    }
+                }
+            }
+        }
+        Pin::Equal { a, b: rhs, origin } => {
+            let (pa, pb) = match (a.1, rhs.1) {
+                (HorizonPoint::All, HorizonPoint::All) => {
+                    return Err(invalid(format!(
+                        "{}: a tie between '{}' and '{}' needs a position on at least one side",
+                        origin.label,
+                        c.name(a.0),
+                        c.name(rhs.0)
+                    )))
+                }
+                (HorizonPoint::All, q) => (q, q),
+                (p, HorizonPoint::All) => (p, p),
+                (p, q) => (p, q),
+            };
+            let one = |t: PinTarget, at: HorizonPoint| -> Result<Copy, ModelError> {
+                match c.resolve(t, at)?.as_slice() {
+                    [x] => Ok(*x),
+                    _ => Err(invalid(format!(
+                        "{}: '{}' has no single value at that point",
+                        origin.label,
+                        c.name(t)
+                    ))),
+                }
+            };
+            let (xa, xb) = (one(a.0, pa)?, one(rhs.0, pb)?);
+            let expr = |b: &mut ModelBuilder, x: Copy| match x {
+                Copy::Var(v) => b.var(v),
+                Copy::Param(q) => b.param(q),
+            };
+            let (ea, eb) = (expr(b, xa), expr(b, xb));
+            b.equal(ea, eb, origin.clone());
+        }
+    }
+    Ok(())
+}
+
+/// Factor `R(z)` of one collocation step of `r' = −r/τ` with `z = h/τ`: the step maps
+/// `r(t_{k−1}) − target` to `r(t_k) − target`. Solves `(I + z NC) X = 1` for the node values and
+/// returns the last one (`n = 2`: `1/(1 + z)`, implicit Euler).
+#[cfg(test)]
+fn decay_factor(nc: &[Vec<f64>], z: f64) -> f64 {
+    *decay_factors(nc, z).last().expect("NODES >= 2")
+}
+
+/// [`decay_factor`] at every node `τ_1 … τ_{n−1}` of the step.
+fn decay_factors(nc: &[Vec<f64>], z: f64) -> Vec<f64> {
+    let m = nc.len();
+    let mut a: Vec<Vec<f64>> = (0..m)
+        .map(|j| {
+            let mut row: Vec<f64> = nc[j].iter().map(|c| z * c).collect();
+            row[j] += 1.0;
+            row.push(1.0);
+            row
+        })
+        .collect();
+    // Gaussian elimination with partial pivoting on the m × (m + 1) system (m ≤ 5).
+    for c in 0..m {
+        let p = (c..m)
+            .max_by(|&x, &y| a[x][c].abs().total_cmp(&a[y][c].abs()))
+            .unwrap_or(c);
+        a.swap(c, p);
+        let pivot = a[c].clone();
+        for row in a.iter_mut().skip(c + 1) {
+            let f = row[c] / pivot[c];
+            for (x, y) in row[c..].iter_mut().zip(&pivot[c..]) {
+                *x -= f * y;
+            }
+        }
+    }
+    let mut x = vec![0.0; m];
+    for r in (0..m).rev() {
+        let s: f64 = (r + 1..m).map(|q| a[r][q] * x[q]).sum();
+        x[r] = (a[r][m] - s) / a[r][r];
+    }
+    x
+}
+
+/// Reference trajectory `τ r' + r = target`, `r(t_0) = start`, discretized by the model's
+/// collocation scheme (A-18, checked on `hw_cruisecontrol.py` and `mpc_closedloop.py`): for each
+/// step `k = 1 … N`, the values at `τ_1 … τ_{n−1}` (the last is the grid point `t_k`).
+fn reference_nodes(
+    target: f64,
+    start: f64,
+    tau: f64,
+    time: &[f64],
+    nc: &[Vec<f64>],
+) -> Vec<Vec<f64>> {
+    let mut prev = start;
+    (1..time.len())
+        .map(|k| {
+            let v: Vec<f64> = if !target.is_finite() || tau <= 0.0 {
+                vec![target; nc.len()]
+            } else {
+                decay_factors(nc, (time[k] - time[k - 1]) / tau)
+                    .into_iter()
+                    .map(|f| target + (prev - target) * f)
+                    .collect()
+            };
+            prev = *v.last().expect("NODES >= 2");
+            v
+        })
+        .collect()
+}
+
+/// Objective terms of one controlled variable at the collocation nodes of steps
+/// `k ≥ max(1, start)` (mpc-option-semantics.md part 3; ℓ₁ dead band through slacks, or squared
+/// error).
+fn control_terms(
+    b: &mut ModelBuilder,
+    src: &Model,
+    c: &Control,
+    grid: &[VariableId],
+    nodes: &[Vec<VariableId>],
+    time: &[f64],
+    nc: &[Vec<f64>],
+) -> Result<(), ModelError> {
+    let s = c.spec;
+    let name = &src.variables[c.var].name;
+    let y0 = value_at(&src.variables[c.var].initial, 0, time.len(), name)?;
+    // Start of the reference trajectory (TR_INIT): the set points themselves, or the value at t_0
+    // with a band of TR_OPEN times the final width around it.
+    let half = if s.sphi.is_finite() && s.splo.is_finite() {
+        0.5 * s.tr_open * (s.sphi - s.splo)
+    } else {
+        0.0
+    };
+    let (sp0, hi0, lo0) = if s.tr_init == 0 {
+        (s.sp, s.sphi, s.splo)
+    } else {
+        (y0, y0 + half, y0 - half)
+    };
+    let r_sp = reference_nodes(s.sp, sp0, s.tau, time, nc);
+    let r_hi = reference_nodes(s.sphi, hi0, s.tau, time, nc);
+    let r_lo = reference_nodes(s.splo, lo0, s.tau, time, nc);
+    // A-18 (revised): like user objectives (A-3), the terms are summed over every collocation
+    // node of steps k ≥ max(1, CV_WGT_START), with the reference trajectory at the same nodes
+    // (mpc_closedloop.py, NODES = 3: 108.885 this way, 54.20 at the grid points only).
+    let m = nc.len();
+    let points: Vec<(usize, usize)> = (s.weight_start.max(1)..grid.len())
+        .flat_map(|k| (0..m).map(move |j| (k, j)))
+        .collect();
+    for (k, j) in points {
+        let id = nodes[k - 1][j];
+        let tag = if j + 1 == m {
+            format!("{name} [{k}]")
+        } else {
+            format!("{name} [{k}.{}]", j + 1)
+        };
+        let y = b.var(id);
+        if s.norm == 2 {
+            if s.wsp != 0.0 {
+                let r = b.num(r_sp[k - 1][j]);
+                let e = b.sub(y, r);
+                let two = b.num(2.0);
+                let sq = b.pow(e, two);
+                let w = b.num(s.wsp);
+                let term = b.mul(w, sq);
+                b.objective(
+                    term,
+                    Sense::Minimize,
+                    origin(format!("{tag} set point"), Some("WSP")),
+                );
+            }
+        } else {
+            let sides = [
+                (s.sphi, r_hi[k - 1][j], s.wsphi, "+", "SPHI", 1.0),
+                (s.splo, r_lo[k - 1][j], s.wsplo, "-", "SPLO", -1.0),
+            ];
+            for (target, rk, w, sign, src_opt, dir) in sides {
+                if !target.is_finite() || w == 0.0 {
+                    continue;
+                }
+                // e ≥ dir (y − r), e ≥ 0; minimize w e.
+                let r = b.num(rk);
+                let ev = b.variable(
+                    format!("{name}{sign}err{}", &tag[name.len() + 1..]),
+                    0.0,
+                    Some(0.0),
+                    None,
+                );
+                let e = b.var(ev);
+                let d = b.num(dir);
+                let gap = b.sub(y, r);
+                let signed = b.mul(d, gap);
+                let slack = b.sub(e, signed);
+                b.constrain(
+                    slack,
+                    0.0,
+                    f64::INFINITY,
+                    origin(format!("{tag} band{sign}"), Some(src_opt)),
+                )?;
+                let wn = b.num(w);
+                let term = b.mul(wn, e);
+                b.objective(
+                    term,
+                    Sense::Minimize,
+                    origin(format!("{tag} band{sign} cost"), Some(src_opt)),
+                );
+            }
+        }
+        if s.cost != 0.0 {
+            let w = b.num(s.cost);
+            let term = b.mul(w, y);
+            b.objective(
+                term,
+                Sense::Minimize,
+                origin(format!("{tag} cost"), Some("COST")),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Reassemble trajectories from a static solution `x` (indexed like the transcribed model's
@@ -562,5 +1108,41 @@ mod tests {
         m.variables[x].initial = Values::Trajectory(vec![1.0, 2.0]);
         assert!(transcribe(&m, &[0.0, 1.0, 2.0], 2).is_err());
         assert!(transcribe(&m, &[0.0, 1.0], 2).is_ok());
+    }
+
+    #[test]
+    fn reference_trajectory_step_is_the_collocation_step() {
+        // NODES = 2 is implicit Euler: R(z) = 1 / (1 + z).
+        let nc2 = collocation_matrix(2).unwrap();
+        for z in [0.1, 1.0, 7.0] {
+            assert!((decay_factor(&nc2, z) - 1.0 / (1.0 + z)).abs() < 1e-14);
+        }
+        // Order n − 1: the local error of one step against e^{−z} shrinks like z^n, so halving z
+        // divides it by about 2^n (measured ratio within 25 %).
+        for n in 3..=6 {
+            let nc = collocation_matrix(n).unwrap();
+            let err = |z: f64| (decay_factor(&nc, z) - (-z).exp()).abs();
+            let z = if n <= 5 { 0.02 } else { 0.05 };
+            let ratio = err(2.0 * z) / err(z);
+            let expect = 2f64.powi(n as i32);
+            assert!((ratio / expect - 1.0).abs() < 0.25, "n={n} ratio {ratio}");
+        }
+        // The trajectory approaches the target from the start.
+        let r = reference_nodes(1.0, 0.0, 0.5, &[0.0, 0.25, 0.5], &nc2);
+        assert!((r[0][0] - 1.0 / 3.0).abs() < 1e-14 && (r[1][0] - 5.0 / 9.0).abs() < 1e-14);
+        // NODES = 3: the interior node of a step is the collocation solution at τ = 1/2 of
+        // τ r' + r = 1, i.e. (I + z NC) X = 1 with X the node values of (r − 1)/(r_0 − 1).
+        let nc3 = collocation_matrix(3).unwrap();
+        let z = 0.5;
+        let r3 = reference_nodes(1.0, 0.0, 0.5, &[0.0, 0.25], &nc3);
+        let x = decay_factors(&nc3, z);
+        for j in 0..2 {
+            let mut lhs = x[j];
+            for l in 0..2 {
+                lhs += z * nc3[j][l] * x[l];
+            }
+            assert!((lhs - 1.0).abs() < 1e-13);
+            assert!((r3[0][j] - (1.0 - x[j])).abs() < 1e-14);
+        }
     }
 }

@@ -180,4 +180,9 @@ pub struct RawModel {
     pub global_options: BTreeMap<String, OptionValue>,
     /// `m.solver_options` as strings.
     pub solver_options: Vec<String>,
+    /// Data files that GEKKO's own object methods wrote to `m._path` and listed in
+    /// `m._extra_files` (`state_space`: `<name>.txt`, `<name>.a.txt`, ...), file name → text
+    /// (ADR-0009). Absent in captures made before it was added.
+    #[serde(default)]
+    pub object_files: BTreeMap<String, String>,
 }

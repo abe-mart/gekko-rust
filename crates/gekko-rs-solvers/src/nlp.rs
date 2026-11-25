@@ -43,6 +43,11 @@ pub trait Nlp {
         lambda: &[f64],
         vals: &mut [f64],
     ) -> Result<(), ModelError>;
+    /// Factor the objective is multiplied by (gradient-based scaling); multipliers of the
+    /// unscaled problem are the scaled ones divided by it.
+    fn objective_scale(&self) -> f64 {
+        1.0
+    }
     /// For a restoration problem: the inner problem's objective and residuals at the inner part
     /// of `w`. `None` for any other NLP.
     fn inner_point(&mut self, _w: &[f64]) -> Option<Result<(f64, Vec<f64>), ModelError>> {
@@ -83,6 +88,8 @@ pub struct ModelNlp<'a> {
     buf_c: Vec<f64>,
     buf_jac: Vec<f64>,
     buf_hess: Vec<f64>,
+    /// Objective scaling factor (gradient-based scaling, W&B §3.8); 1 = unscaled.
+    pub(crate) obj_scale: f64,
 }
 
 impl<'a> ModelNlp<'a> {
@@ -181,6 +188,7 @@ impl<'a> ModelNlp<'a> {
             buf_c: vec![0.0; model.constraints.len()],
             buf_jac: vec![0.0; jp.nnz()],
             buf_hess: vec![0.0; hp.nnz()],
+            obj_scale: 1.0,
         };
         // Slacks start at c(x0).
         let x = s.x_of(&s.z0.clone());
@@ -249,7 +257,7 @@ impl Nlp for ModelNlp<'_> {
     }
     fn objective(&mut self, z: &[f64]) -> Result<f64, ModelError> {
         self.fill_x(z);
-        self.d.compiled().evaluate_objective(&self.buf_x, &self.p)
+        Ok(self.obj_scale * self.d.compiled().evaluate_objective(&self.buf_x, &self.p)?)
     }
     fn gradient(&mut self, z: &[f64], grad: &mut [f64]) -> Result<f64, ModelError> {
         self.fill_x(z);
@@ -258,9 +266,9 @@ impl Nlp for ModelNlp<'_> {
             .objective_gradient(&self.buf_x, &self.p, &mut self.ws, &mut self.buf_gx)?;
         grad.iter_mut().for_each(|v| *v = 0.0);
         for (k, &i) in self.free.iter().enumerate() {
-            grad[k] = self.buf_gx[i];
+            grad[k] = self.obj_scale * self.buf_gx[i];
         }
-        Ok(f)
+        Ok(self.obj_scale * f)
     }
     fn constraints(&mut self, z: &[f64], g: &mut [f64]) -> Result<(), ModelError> {
         self.fill_x(z);
@@ -297,6 +305,9 @@ impl Nlp for ModelNlp<'_> {
     fn hessian_structure(&self) -> &[(usize, usize)] {
         &self.hess_struct
     }
+    fn objective_scale(&self) -> f64 {
+        self.obj_scale
+    }
     fn hessian(
         &mut self,
         z: &[f64],
@@ -308,7 +319,7 @@ impl Nlp for ModelNlp<'_> {
         self.d.hessian_values(
             &self.buf_x,
             &self.p,
-            sigma,
+            sigma * self.obj_scale,
             lambda,
             &mut self.ws,
             &mut self.buf_hess,
