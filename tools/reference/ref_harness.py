@@ -36,8 +36,9 @@ BACKEND = sys.argv[3] if len(sys.argv) > 3 else "local"
 BLOCKED: list[str] = []
 SOLVES: list[dict] = []
 PER_MODEL: dict[int, int] = {}
-MAX_SOLVES = 100
-MAX_PER_MODEL = 2
+# run_reference.py --all-calls raises both limits to record every cycle of a loop.
+MAX_SOLVES = int(os.environ.get("GKREF_MAX_SOLVES", "100"))
+MAX_PER_MODEL = int(os.environ.get("GKREF_MAX_PER_MODEL", "2"))
 # IMODEs whose models are recorded; run_reference.py passes --imodes through this variable.
 IN_SCOPE = tuple(int(t) for t in os.environ.get("GKREF_IMODES", "1,3").split(","))
 _LOCK = threading.Lock()
@@ -357,7 +358,9 @@ def _patch_gekko():
         if imode in IN_SCOPE and err is None:
             rec["values"] = _values(self)
             if imode not in (1, 3):
-                rec["time"] = [float(t) for t in self.time]
+                # IMODE 2 has data rows and no time grid.
+                if self.time is not None:
+                    rec["time"] = [float(t) for t in self.time]
                 rec["entity_outputs"] = _entity_outputs(self)
         with _LOCK:
             SOLVES.append(rec)

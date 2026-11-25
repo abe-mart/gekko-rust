@@ -1,0 +1,178 @@
+"""Phase 7: cycling (repeated m.solve() calls) through the Rust backend.
+
+TIME_SHIFT, MEAS on an FV/MV, CV BIAS in IMODE 6 and the IMODE 5 measurement window, as in
+docs/numerical/estimation.md "Cycling" (contracts A-26). Expected values are closed forms or an
+equivalent single solve. Every test runs under ``no_apmonitor`` (contracts §11.6).
+"""
+
+import numpy as np
+import pytest
+
+gekko = pytest.importorskip("gekko")
+gekko_rust = pytest.importorskip("gekko_rust")
+from gekko import GEKKO  # noqa: E402
+
+
+@pytest.fixture
+def ext():
+    gekko_rust.install_extension()
+    yield
+    gekko_rust.uninstall_extension()
+
+
+def _decay(m):
+    m.time = [0, 0.5, 1.0]
+    x = m.Var(value=1.0)
+    m.Equation(x.dt() == -x)
+    m.options.IMODE = 4
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    return x
+
+
+def test_time_shift_continues_the_simulation(no_apmonitor, ext):
+    # Implicit Euler (NODES = 2): x_k = x_{k-1} / (1 + h). The second solve starts at the first
+    # solve's x(t_1) (TIME_SHIFT = 1, values not set by the user).
+    m = GEKKO(remote=False)
+    x = _decay(m)
+    m.solve(disp=False)
+    m.solve(disp=False)
+    r = 1 / 1.5
+    assert list(x.value) == pytest.approx([r, r**2, r**3], rel=1e-9)
+    assert m.options.CYCLECOUNT == 2
+    no_apmonitor.assert_clean(m)
+
+
+def test_time_shift_zero_and_user_values(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    x = _decay(m)
+    m.options.TIME_SHIFT = 0
+    m.solve(disp=False)
+    m.solve(disp=False)
+    assert x.value[0] == pytest.approx(1.0)  # no shift: starts from the old x(t_0)
+    m.options.TIME_SHIFT = 1
+    x.value = 2.0  # set by the user: used as given, not shifted
+    m.solve(disp=False)
+    assert list(x.value) == pytest.approx([2.0, 2 / 1.5, 2 / 1.5**2], rel=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+def test_mv_meas_in_simulation(no_apmonitor, ext):
+    # x' = u − x. MEAS replaces an unchanged MV over the horizon (IMODE 4); a value the user
+    # sets wins over MEAS, which GEKKO then clears (gk_write_files._write_csv).
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    u = m.MV(value=0.0)
+    x = m.Var(value=0.0)
+    m.Equation(x.dt() == u - x)
+    m.options.IMODE = 4
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    u.MEAS = 5.0
+    m.solve(disp=False)  # u was created with a value: change flag set, MEAS dropped
+    assert list(u.value) == pytest.approx([0, 0, 0]) and u.MEAS is None
+    u.MEAS = 4.0
+    m.solve(disp=False)
+    assert list(u.value) == pytest.approx([4.0, 4.0, 4.0])
+    # x_k = (x_{k-1} + h u) / (1 + h), h = 1, from x_0 = 0 (the shifted x(t_1) of solve 1)
+    assert list(x.value) == pytest.approx([0.0, 2.0, 3.0], abs=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+def _mpc(sphi, splo):
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 5)
+    u = m.MV(value=0, lb=-10, ub=10)
+    u.STATUS = 1
+    u.DCOST = 0.1
+    y = m.CV(value=0.0)
+    y.STATUS = 1
+    y.SPHI, y.SPLO = sphi, splo
+    m.Equation(y.dt() == -y + u)
+    m.options.IMODE = 6
+    m.options.NODES = 2
+    m.options.CV_TYPE = 1
+    m.options.SOLVER_EXTENSION = "RUST"
+    return m, u, y
+
+
+def test_cv_bias_in_control(no_apmonitor, ext):
+    # Second solve: BIAS = MEAS − y(t_0) after the shift, and the objective sees y + BIAS. The
+    # same objective comes from one fresh solve with the band moved by −BIAS (A-26).
+    m, u, y = _mpc(1.1, 0.9)
+    m.solve(disp=False)
+    y0 = y.value[1]
+    y.MEAS = y0 + 0.3
+    m.solve(disp=False)
+    assert y.BIAS == pytest.approx(0.3, abs=1e-9)
+    f_cycle = m.options.OBJFCNVAL
+
+    m2, u2, y2 = _mpc(1.1 - 0.3, 0.9 - 0.3)
+    y2.value = y0
+    u2.value = u.value[0]
+    m2.solve(disp=False)
+    assert f_cycle == pytest.approx(m2.options.OBJFCNVAL, rel=1e-7)
+    assert list(y.value) == pytest.approx(list(y2.value), abs=1e-6)  # reported unbiased
+    no_apmonitor.assert_clean(m)
+
+
+def _mhe():
+    # y = p at every point; the fit chooses one p. EV_TYPE = 2: WMEAS (p − ŷ)² + WMODEL (p − prior)².
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2, 3]
+    p = m.FV(value=0)
+    p.STATUS = 1
+    y = m.CV()
+    m.Equation(y == p)
+    m.options.IMODE = 5
+    m.options.EV_TYPE = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    return m, p, y
+
+
+def test_mhe_window_moves_and_takes_meas(no_apmonitor, ext):
+    m, p, y = _mhe()
+    y.value = [1.0, 2.0, 3.0, 4.0]
+    m.solve(disp=False)
+    assert p.value[0] == pytest.approx(3.0, abs=1e-7)  # mean of t_1..t_3: 2, 3, 4
+    y.MEAS = 10.0
+    m.solve(disp=False)
+    # window = [2, 3, 4, 4] moved, MEAS at t_3 -> [2, 3, 4, 10]; prior = moved solution = 3.
+    w = np.array([3.0, 4.0, 10.0])
+    p_ref = (20 * w.sum() + 2 * 3 * 3.0) / (20 * 3 + 2 * 3)
+    assert p.value[0] == pytest.approx(p_ref, rel=1e-7)
+    f_ref = 20 * np.sum((p_ref - w) ** 2) + 2 * 3 * (p_ref - 3.0) ** 2
+    assert m.options.OBJFCNVAL == pytest.approx(f_ref, rel=1e-7)
+    no_apmonitor.assert_clean(m)
+
+
+def test_mhe_meas_with_new_values_leaves_newest_point_empty(no_apmonitor, ext):
+    # GEKKO writes the text "measurement" into the csv cell at t_N and clears MEAS when the user
+    # also set the values, so t_N has no measurement and no prior (mhe_example.py call 1, A-26).
+    m, p, y = _mhe()
+    y.value = [1.0, 2.0, 3.0, 4.0]
+    y.MEAS = 100.0
+    m.solve(disp=False)
+    assert p.value[0] == pytest.approx(2.5, abs=1e-7)  # t_1, t_2 only
+    assert m.options.OBJFCNVAL == pytest.approx(22 * 0.5, rel=1e-7)
+    assert y.MEAS is None
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize(
+    "imode,cls,feature",
+    [(3, "MV", "mv.meas"), (3, "CV", "cv.meas"), (4, "SV", "sv.meas")],
+)
+def test_meas_rejected_where_unspecified(no_apmonitor, ext, imode, cls, feature):
+    m = GEKKO(remote=False)
+    if imode != 3:
+        m.time = [0, 1]
+    e = getattr(m, cls)(value=1.0)
+    e.MEAS = 2.0
+    x = m.Var()
+    m.Equation(x == e)
+    m.options.IMODE = imode
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert feature in [d["feature"] for d in ei.value.diagnostics]
+    no_apmonitor.assert_clean(m)

@@ -135,6 +135,9 @@ pub struct ControlSpec {
     pub cost: f64,
     /// First grid step `k` whose error is penalized (CV_WGT_START; steps before it are free).
     pub weight_start: usize,
+    /// Measurement bias added to the model value in the objective, `y + bias` (BIAS; cycling,
+    /// docs/numerical/estimation.md). 0 without measurement feedback.
+    pub bias: f64,
 }
 
 /// A controlled variable: a variable with a set-point objective.
@@ -145,6 +148,38 @@ pub struct Control {
     pub var: VariableId,
     /// Its objective.
     pub spec: ControlSpec,
+}
+
+/// Estimation (IMODE 2 and 5): how a measured variable's distance to its measurements is
+/// penalized (docs/numerical/estimation.md). Only [`crate::transcribe`] and
+/// [`crate::transcribe::replicate`] give it meaning.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct EstimateSpec {
+    /// 1: `weight · (e⁺ + e⁻)` outside a dead band of half-width `gap / 2` around the
+    /// measurement, plus `model_weight · |y − y_prior|`; 2: `weight · (y − y_meas)²` plus
+    /// `model_weight · (y − y_prior)²` (EV_TYPE).
+    pub norm: u8,
+    /// Weight of the measurement error (WMEAS).
+    pub weight: f64,
+    /// Width of the dead band for `norm = 1` (MEAS_GAP).
+    pub gap: f64,
+    /// Weight of the deviation from the prior model values, with no dead band (WMODEL).
+    pub model_weight: f64,
+}
+
+/// A variable fitted to measurements (GEKKO CV with `FSTATUS=1` in IMODE 2 or 5).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Estimate {
+    /// The measured variable.
+    pub var: VariableId,
+    /// Its objective.
+    pub spec: EstimateSpec,
+    /// One measurement per data row (IMODE 2) or grid point `t_0 … t_N` (IMODE 5).
+    pub measurements: Vec<f64>,
+    /// The prior model values at the same points (for `model_weight`).
+    pub prior: Vec<f64>,
 }
 
 /// A point of the time horizon `t_0 < … < t_N` of a transcribed model (GEKKO's `p(i).n(j)`
@@ -320,6 +355,11 @@ pub struct Model {
     pub controls: Vec<Control>,
     /// Values fixed, released or tied at points of the horizon (dynamic models only).
     pub pins: Vec<Pin>,
+    /// Variables fitted to measurements (estimation only).
+    pub estimates: Vec<Estimate>,
+    /// Constant objective terms added once to a transcribed model (not per node), such as the
+    /// move cost of a fixed MV in IMODE 5. Only [`crate::transcribe`] gives them meaning.
+    pub objective_constants: Vec<(f64, Origin)>,
 }
 
 impl Model {

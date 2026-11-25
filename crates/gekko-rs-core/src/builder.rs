@@ -18,8 +18,8 @@ use crate::ids::{
     ConstantId, EquationId, ExprId, IntermediateId, ObjectiveId, ParameterId, VariableId,
 };
 use crate::model::{
-    Constant, Constraint, Control, ControlSpec, Intermediate, Model, Objective, Origin, Parameter,
-    ParameterRole, Pin, Sense, Values, Variable, VariableKind,
+    Constant, Constraint, Control, ControlSpec, Estimate, EstimateSpec, Intermediate, Model,
+    Objective, Origin, Parameter, ParameterRole, Pin, Sense, Values, Variable, VariableKind,
 };
 
 /// Incremental model construction.
@@ -79,6 +79,28 @@ impl ModelBuilder {
     pub fn set_control(&mut self, v: VariableId, spec: ControlSpec) {
         self.m.controls.retain(|c| c.var != v);
         self.m.controls.push(Control { var: v, spec });
+    }
+
+    /// A constant objective term added once to a transcribed model (not at every node).
+    pub fn objective_constant(&mut self, value: f64, origin: Origin) {
+        self.m.objective_constants.push((value, origin));
+    }
+
+    /// Fit `v` to measurements (estimation only; replaces an earlier estimate of `v`).
+    pub fn set_estimate(
+        &mut self,
+        v: VariableId,
+        spec: EstimateSpec,
+        measurements: Vec<f64>,
+        prior: Vec<f64>,
+    ) {
+        self.m.estimates.retain(|e| e.var != v);
+        self.m.estimates.push(Estimate {
+            var: v,
+            spec,
+            measurements,
+            prior,
+        });
     }
 
     /// Fix, free or tie values at points of the horizon (transcription only, applied in order).

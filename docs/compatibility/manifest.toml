@@ -865,9 +865,14 @@ notes = "Drop-in rate in docs/compatibility/drop-in.md"
 id = "imode.2"
 category = "mode"
 gekko_api = "IMODE=2"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_imode2_regression_matches_least_squares",
+  "tests/python/test_estimation.py::test_imode2_mv_per_row",
+  "tests/python/test_estimation.py::test_imode2_without_fstatus_is_a_simulation_per_row",
+]
+limitations = "One copy of the model per data row (docs/numerical/estimation.md, A-23); fix/free/position connections rejected (conn.imode2); time-dependent and cross-row objects (vsum) rejected; one solve, no MEAS"
 
 [[feature]]
 id = "imode.4"
@@ -903,9 +908,13 @@ limitations = "One solve of the horizon (no cycling, MEAS/FSTATUS, TIME_SHIFT); 
 id = "imode.5"
 category = "mode"
 gekko_api = "IMODE=5"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_imode5_decay_rate_l2",
+  "tests/python/test_estimation.py::test_imode5_l1_dead_band",
+]
+limitations = "One solve of the horizon with measurement terms at t_1..t_N (A-24); MEAS, cycling and TIME_SHIFT not supported yet; GEKKO's hw_HIV_test expected values are an optimum of this formulation (objective within 1e-6)"
 
 [[feature]]
 id = "imode.7"
@@ -945,7 +954,7 @@ tests = [
   "tests/python/test_solve.py::test_imode1_square_system_is_newton",
   "tests/python/test_solve.py::test_hs071_through_m_solve",
 ]
-limitations = "Values 1, 3 and 4; others rejected before solving (imode.N)"
+limitations = "Values 1 to 6; 7 to 9 rejected before solving (imode.N)"
 
 [[feature]]
 id = "opt.nodes"
@@ -1015,9 +1024,13 @@ limitations = "IMODE 6 (A-18); EV_TYPE / IMODE 5 not supported"
 id = "opt.ev_type"
 category = "global-option"
 gekko_api = "m.options.EV_TYPE"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_imode2_regression_matches_least_squares",
+  "tests/python/test_estimation.py::test_imode5_l1_dead_band",
+]
+limitations = "1 (absolute error with MEAS_GAP dead band) and 2 (squared error), IMODE 2/5 (A-24); 3 rejected"
 
 [[feature]]
 id = "opt.max_iter"
@@ -1068,9 +1081,13 @@ limitations = "tol = min(RTOL, OTOL) on the scaled KKT error (assumption A-12); 
 id = "opt.coldstart"
 category = "global-option"
 gekko_api = "m.options.COLDSTART"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 4
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_coldstart_turns_decisions_off",
+  "tests/python/test_estimation.py::test_coldstart_2_sequential_start_simulation",
+]
+limitations = "≥1 turns FV/MV/CV STATUS off for the solve and resets to 0 after success; 2 also starts from an interval-by-interval solve without pins (A-25)"
 
 [[feature]]
 id = "opt.scaling"
@@ -1540,9 +1557,13 @@ limitations = "IMODE 6 (A-18)"
 id = "cv.fstatus"
 category = "cv-option"
 gekko_api = "CV.FSTATUS"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_imode2_regression_matches_least_squares",
+  "tests/python/test_estimation.py::test_imode2_without_fstatus_is_a_simulation_per_row",
+]
+limitations = "IMODE 2/5: 1 fits the CV to its values, 0 (default) does not (A-23, A-24); fractions rejected"
 
 [[feature]]
 id = "cv.meas"
@@ -1635,9 +1656,12 @@ limitations = "IMODE 6 with TR_INIT ≥ 1 (A-18); no reference model sets it, cl
 id = "cv.meas_gap"
 category = "cv-option"
 gekko_api = "CV.MEAS_GAP"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_imode5_l1_dead_band",
+]
+limitations = "EV_TYPE=1: band of half-width MEAS_GAP/2 around each measurement, default 1e-3 (A-24)"
 
 [[feature]]
 id = "cv.wsp"
@@ -1676,9 +1700,12 @@ limitations = "IMODE 6 (A-18)"
 id = "cv.wmeas"
 category = "cv-option"
 gekko_api = "CV.WMEAS"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_estimation.py::test_imode2_regression_matches_least_squares",
+]
+limitations = "Weight of the measurement terms, default 20 (A-24)"
 
 [[feature]]
 id = "cv.wmodel"

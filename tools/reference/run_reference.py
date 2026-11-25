@@ -8,6 +8,7 @@ dependency of ``gekko_rust``. Usage::
     python -I tools/reference/run_reference.py --backend local  <clone>
     python -I tools/reference/run_reference.py --backend remote <clone>   # public APM server
     python -I tools/reference/run_reference.py --backend local --imodes 4 --files a.py,b.py <clone>
+    python -I tools/reference/run_reference.py --backend local --imodes 2,4,5,6 --all-calls <clone>
 
 ``local`` solves every model with GEKKO's bundled ``apm`` executable (``remote=False``);
 ``remote`` sends every model to GEKKO's default APMonitor server (``remote=True``). The solver
@@ -22,7 +23,9 @@ Writes, per backend, ``tests/fixtures/reference/<backend>/<source>.json``: one f
 script holding every IMODE 1/3 model it solved. With ``--imodes 4`` the dynamic models go to
 ``tests/fixtures/reference/<backend>/imode4/<source>.json`` instead, with each entity's values
 per time point and the solved ``time`` grid, and the steady-state fixtures are not touched (first solve of each model object), with the
-spec §15.2 fields. Regenerating them is a deliberate, reviewed change (ADR-0011).
+spec §15.2 fields. ``--all-calls`` records every solve of each model (not only the first) into
+``<backend>/imode<modes>-calls/``, with the labels of later solves ending in ``@call<n>``.
+Regenerating them is a deliberate, reviewed change (ADR-0011).
 """
 
 from __future__ import annotations
@@ -73,7 +76,7 @@ def _env(tmp):
     return env
 
 
-def run_one(path, label, backend, imodes):
+def run_one(path, label, backend, imodes, all_calls=False):
     with tempfile.TemporaryDirectory(prefix="gk-ref-") as tmp:
         work = pathlib.Path(tmp) / "work"
         if path == TEST_MODELS:
@@ -91,7 +94,11 @@ def run_one(path, label, backend, imodes):
                 capture_output=True,
                 text=True,
                 check=False,
-                env={**_env(tmp), "GKREF_IMODES": ",".join(map(str, imodes))},
+                env={
+                    **_env(tmp),
+                    "GKREF_IMODES": ",".join(map(str, imodes)),
+                    **({"GKREF_MAX_PER_MODEL": "60", "GKREF_MAX_SOLVES": "200"} if all_calls else {}),
+                },
             )
         except subprocess.TimeoutExpired:
             return {"file": label, "timeout": True, "solves": [], "errors": [], "blocked": []}
@@ -194,7 +201,10 @@ def model_entry(r, s):
     solver_code = outs.get("SOLVER")
     label = s["model_name"] if r["file"] == "tools/reference/test_models.py" else None
     entry = {
-        "label": label or f"{r['file']}#{model_key(raw)[:12]}",
+        "label": (label or f"{r['file']}#{model_key(raw)[:12]}")
+        + (f"@call{s['call']}" if s.get("call", 1) > 1 else ""),
+        "call": s.get("call", 1),
+        "model_serial": s.get("model_serial"),
         "model_key": model_key(raw),
         "file": r["file"],
         "raw_sha256": key,
@@ -245,6 +255,7 @@ def main():
     ap.add_argument("--only", choices=("all", "tests", "corpus"), default="all")
     ap.add_argument("--imodes", default="1,3", help="IMODEs to record, e.g. 4")
     ap.add_argument("--files", default="", help="comma-separated corpus paths to run (default all)")
+    ap.add_argument("--all-calls", action="store_true", help="record every solve, not the first")
     ap.add_argument("repo", type=pathlib.Path)
     a = ap.parse_args()
     imodes = tuple(int(t) for t in a.imodes.split(","))
@@ -270,7 +281,10 @@ def main():
         if missing:
             ap.error(f"not in the corpus: {sorted(missing)}")
 
-    out_dir = OUT / a.backend / ("imode" + "".join(map(str, imodes)) if dynamic else "")
+    sub = "imode" + "".join(map(str, imodes)) if dynamic else ""
+    if a.all_calls:
+        sub = (sub or "imode13") + "-calls"
+    out_dir = OUT / a.backend / sub
     out_dir.mkdir(parents=True, exist_ok=True)
     header = {
         "schema": FIXTURE_SCHEMA,
@@ -281,15 +295,23 @@ def main():
         "date": datetime.date.today().isoformat(),
         "corpus_source": f"https://github.com/BYU-PRISM/gekko (MIT) commit {commit}",
         "generated_by": "python -I tools/reference/run_reference.py "
-        f"--backend {a.backend}{f' --imodes {a.imodes}' if dynamic else ''} <clone>",
+        f"--backend {a.backend}{f' --imodes {a.imodes}' if dynamic else ''}"
+        f"{' --all-calls' if a.all_calls else ''} <clone>",
         "note": "REFERENCE ENVIRONMENT OUTPUT (APMonitor ran). Never regenerate in CI.",
     }
     summary = []
     for path, label in sources:
-        r = run_one(path, label, a.backend, imodes)
+        r = run_one(path, label, a.backend, imodes, a.all_calls)
         solves = r.get("solves", [])
-        models = [model_entry(r, s) for s in solves if s.get("call") == 1 and s.get("raw")]
-        models.sort(key=lambda e: (e["label"], e["raw_sha256"]))
+        models = [
+            model_entry(r, s)
+            for s in solves
+            if s.get("raw") and (a.all_calls or s.get("call") == 1)
+        ]
+        if a.all_calls:
+            models.sort(key=lambda e: (e["model_serial"], e["call"]))
+        else:
+            models.sort(key=lambda e: (e["label"], e["raw_sha256"]))
         n_out = sum(1 for s in solves if s.get("call") == 1 and s["imode"] not in imodes)
         print(
             f"{label}: {len(models)} in-scope models "

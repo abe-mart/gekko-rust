@@ -74,6 +74,20 @@ def test_hs071_through_m_solve(no_apmonitor, ext, capsys):
     no_apmonitor.assert_clean(m)
 
 
+@pytest.mark.parametrize("ls", ["dense", "sparse"])
+def test_linear_solver_choice(no_apmonitor, ext, ls):
+    # gekko_rust.solve(..., linear_solver=...) picks the KKT factorization; both reach HS071.
+    m = _m()
+    x = _hs071(m)
+    r = gekko_rust.solve(m, disp=False, linear_solver=ls)
+    assert r.success
+    for xi, ref in zip(x, HS071_X):
+        assert xi.value[0] == pytest.approx(ref, abs=2e-6)
+    with pytest.raises(ValueError):
+        gekko_rust.solve(m, disp=False, linear_solver="other")
+    no_apmonitor.assert_clean(m)
+
+
 def test_numeric_solver_option_is_ignored_on_rust_path(no_apmonitor, ext):
     # Unpatched GEKKO raises for a numeric SOLVER with an extension (contracts §11.3).
     m = _m()
@@ -260,7 +274,7 @@ def test_max_iter_is_a_failure(no_apmonitor):
 @pytest.mark.parametrize(
     "build, feature",
     [
-        (lambda m: setattr(m.options, "IMODE", 5), "imode.5"),
+        (lambda m: setattr(m.options, "IMODE", 7), "imode.7"),
         (lambda m: m.Var(1, integer=True), "entity.integer"),
         (lambda m: m.MV(1), "entity.mv"),
         (lambda m: setattr(m, "solver_options", ["max_iter 10"]), "model.solver_options"),

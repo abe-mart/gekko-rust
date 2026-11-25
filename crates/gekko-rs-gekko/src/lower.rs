@@ -7,15 +7,17 @@
 
 use crate::lexer::Rel;
 use crate::parser::{parse_equation, parse_expression, parse_objective, Ast, AstKind, ObjSense};
-use crate::raw::{EntityClass, OptionValue, RawEntity, RawModel, RawValue, RAW_SCHEMA_VERSION};
+use crate::raw::{
+    EntityClass, OptionValue, RawChange, RawEntity, RawModel, RawValue, RAW_SCHEMA_VERSION,
+};
 use gekko_rs_core::builder::origin;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
 use gekko_rs_core::ids::ExprId;
 use gekko_rs_core::model::{
-    ControlSpec, DecisionKind, DecisionSpec, HorizonPoint, ParameterRole, Pin, PinTarget, Sense,
-    Values,
+    ControlSpec, DecisionKind, DecisionSpec, EstimateSpec, HorizonPoint, ParameterRole, Pin,
+    PinTarget, Sense, Values,
 };
-use gekko_rs_core::transcribe::{transcribe, Transcription};
+use gekko_rs_core::transcribe::{replicate, transcribe, Transcription};
 use gekko_rs_core::{Model, ModelBuilder};
 use std::collections::{BTreeMap, HashMap};
 
@@ -31,9 +33,9 @@ pub enum LowerPurpose {
 /// IMODEs whose lowering is implemented so far: steady-state simulation and optimization,
 /// simultaneous dynamic simulation (collocation, docs/numerical/collocation.md) and simultaneous
 /// dynamic optimization (docs/numerical/mpc-option-semantics.md).
-const SUPPORTED_IMODES: [i64; 4] = [1, 3, 4, 6];
+const SUPPORTED_IMODES: [i64; 6] = [1, 2, 3, 4, 5, 6];
 /// Steady-state IMODEs (scalar values only).
-const STEADY_IMODES: [i64; 2] = [1, 3];
+const STEADY_IMODES: [i64; 3] = [1, 2, 3];
 
 #[derive(Clone, Copy)]
 enum Sym {
@@ -356,10 +358,19 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             .entity("m.time"),
         );
     }
+    // IMODE 2: one copy of the model per data row; arrays give one value per row (gk_write_files:
+    // all arrays have one length, scalars apply to every row).
+    let n_rows = if imode == 2 { data_rows(raw) } else { 0 };
+    let (arrays, n_pts) = if dynamic {
+        (true, n_time)
+    } else {
+        (imode == 2, n_rows)
+    };
+    estimation_options(raw, imode, &mut diags);
     if !SUPPORTED_IMODES.contains(&imode) {
         diags.push(
             unsupported(
-                format!("IMODE={imode} is not supported yet (supported: 1, 3, 4, 6)"),
+                format!("IMODE={imode} is not supported yet (supported: 1 to 6)"),
                 &format!("imode.{imode}"),
             )
             .entity("m.options.IMODE"),
@@ -652,14 +663,19 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     let no_overrides = Vec::new();
     for p in &raw.parameters {
         let ov = overrides.get(p.name.as_str()).unwrap_or(&no_overrides);
-        let p = &with_overrides(p, ov, dynamic, n_time);
+        let p = &with_overrides(
+            &cycled(raw, p, imode, n_time, first_solve),
+            ov,
+            dynamic,
+            n_time,
+        );
         let value = entity_scalar(p, imode, &mut diags);
-        check_entity(p, imode, first_solve, &mut diags);
+        check_entity(p, imode, &mut diags);
         if freed.contains(p.name.as_str()) {
             // m.free(p): the solver computes the parameter at every point (A-20).
             check_bounds(p, &mut diags);
             let id = b.variable(&p.name, value, p.lower, p.upper);
-            if let Some(t) = trajectory(p, dynamic, n_time, &mut diags) {
+            if let Some(t) = trajectory(p, arrays, n_pts, &mut diags) {
                 b.set_variable_values(id, t);
             }
             define(&mut syms, &mut diags, &p.name, Sym::Var(id), "parameter");
@@ -667,19 +683,33 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             // IMODE 6: an FV or MV with STATUS=1 is chosen by the optimizer.
             check_bounds(p, &mut diags);
             let id = b.parameter(&p.name, value, p.lower, p.upper);
-            if let Some(t) = trajectory(p, dynamic, n_time, &mut diags) {
+            if let Some(t) = trajectory(p, arrays, n_pts, &mut diags) {
                 b.set_parameter_values(id, t);
             }
             b.set_parameter_role(id, ParameterRole::Decision(spec));
             define(&mut syms, &mut diags, &p.name, Sym::Param(id), "parameter");
-        } else if is_decision_fv(p, imode) {
+        } else if is_decision_fv(p, imode) && cold_start(raw) == 0 {
             // IMODE 3: an FV with STATUS=1 is a single decision value (contracts §13 A-11).
             check_bounds(p, &mut diags);
             let id = b.variable(&p.name, value, p.lower, p.upper);
             define(&mut syms, &mut diags, &p.name, Sym::Var(id), "parameter");
         } else {
             let id = b.parameter(&p.name, value, p.lower, p.upper);
-            if let Some(t) = trajectory(p, dynamic, n_time, &mut diags) {
+            let traj = trajectory(p, arrays, n_pts, &mut diags);
+            if imode == 5 && p.class == EntityClass::MV && dynamic {
+                let vals = match &traj {
+                    Some(Values::Trajectory(v)) => v.clone(),
+                    _ => vec![value; n_pts],
+                };
+                let c = fixed_mv_move_cost(raw, p, &vals, imode);
+                if c != 0.0 {
+                    b.objective_constant(
+                        c,
+                        origin(format!("{} move cost (fixed)", p.name), Some("DCOST")),
+                    );
+                }
+            }
+            if let Some(t) = traj {
                 b.set_parameter_values(id, t);
             }
             define(&mut syms, &mut diags, &p.name, Sym::Param(id), "parameter");
@@ -687,9 +717,14 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     }
     for v in &raw.variables {
         let ov = overrides.get(v.name.as_str()).unwrap_or(&no_overrides);
-        let v = &with_overrides(v, ov, dynamic, n_time);
+        let v = &with_overrides(
+            &cycled(raw, v, imode, n_time, first_solve),
+            ov,
+            dynamic,
+            n_time,
+        );
         let value = entity_scalar(v, imode, &mut diags);
-        check_entity(v, imode, first_solve, &mut diags);
+        check_entity(v, imode, &mut diags);
         if aliases.contains_key(&v.name) {
             // Merged into its target by Connection (A-14): no variable of its own.
             continue;
@@ -706,12 +741,34 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
         }
         let id = b.variable(&v.name, value, v.lower, v.upper);
-        if let Some(t) = trajectory(v, dynamic, n_time, &mut diags) {
+        if let Some(t) = trajectory(v, arrays, n_pts, &mut diags) {
             b.set_variable_values(id, t);
         }
-        if let Some(spec) = dynamic_control(raw, v, imode) {
+        if let Some(mut spec) = dynamic_control(raw, v, imode) {
             // IMODE 6: a CV with STATUS=1 adds set-point objective terms.
+            spec.bias = cv_bias(v, first_solve);
             b.set_control(id, spec);
+        }
+        if let Some(spec) = estimate_spec(raw, v, imode) {
+            // IMODE 2 and 5: a CV with FSTATUS=1 is fitted to its values (estimation.md).
+            // The CV's values are both its measurements and the prior model values (A-24;
+            // hw_HIV_test.py's APMonitor objective is (WMEAS + WMODEL) Σ (y − ŷ)²).
+            match measurements(v, n_pts) {
+                Some(prior) => {
+                    let (window, prior) = measurement_window(raw, v, prior, imode, first_solve);
+                    b.set_estimate(id, spec, window, prior)
+                }
+                None => diags.push(
+                    Diagnostic::new(
+                        ErrorKind::InvalidModel,
+                        format!(
+                            "the measurements of a CV need one value per {}",
+                            if dynamic { "time point" } else { "data row" }
+                        ),
+                    )
+                    .entity(format!("variable {}", v.name)),
+                ),
+            }
         }
         define(&mut syms, &mut diags, &v.name, Sym::Var(id), "variable");
     }
@@ -776,6 +833,13 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             };
             Some((t, at))
         };
+        if imode == 2 && matches!(conn, Conn::Pin { .. } | Conn::Tie { .. }) {
+            diags.push(here(unsupported(
+                "fix, free and position connections are not supported in IMODE 2",
+                "conn.imode2",
+            )));
+            continue;
+        }
         match conn {
             Conn::Pin { name, pos, action } => {
                 let class = var_class.get(name.as_str()).copied();
@@ -1325,6 +1389,20 @@ fn static_pin(b: &mut ModelBuilder, pin: &Pin, raw: Option<&RawEntity>) {
     }
 }
 
+/// IMODE 2: the number of data rows, the length of the array values (gk_write_files: all arrays
+/// have one length, scalars apply to every row); 1 without arrays.
+pub fn data_rows(raw: &RawModel) -> usize {
+    raw.parameters
+        .iter()
+        .chain(&raw.variables)
+        .filter_map(|e| match &e.value {
+            RawValue::Array(a) if a.len() > 1 => Some(a.len()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(1)
+}
+
 /// The IMODE of a raw model (GEKKO's default is 3).
 pub fn imode(raw: &RawModel) -> i64 {
     raw.global_options
@@ -1333,10 +1411,23 @@ pub fn imode(raw: &RawModel) -> i64 {
         .unwrap_or(3.0) as i64
 }
 
-/// Lower a dynamic (IMODE 4) model and transcribe it on `m.time` with `NODES` collocation points
-/// per interval (docs/numerical/collocation.md).
+/// Lower a dynamic model (IMODE 4 to 6) and transcribe it on `m.time` with `NODES` collocation
+/// points per interval (docs/numerical/collocation.md), or an IMODE 2 model and copy it once per
+/// data row (docs/numerical/estimation.md).
 pub fn lower_dynamic(raw: &RawModel, purpose: LowerPurpose) -> Result<Transcription, ModelError> {
+    lower_dynamic_parts(raw, purpose).map(|(_, t)| t)
+}
+
+/// [`lower_dynamic`] that also returns the lowered model before transcription.
+pub fn lower_dynamic_parts(
+    raw: &RawModel,
+    purpose: LowerPurpose,
+) -> Result<(Model, Transcription), ModelError> {
     let model = lower(raw, purpose)?;
+    if imode(raw) == 2 {
+        let t = replicate(&model, data_rows(raw))?;
+        return Ok((model, t));
+    }
     let nodes = raw
         .global_options
         .get("NODES")
@@ -1351,14 +1442,15 @@ pub fn lower_dynamic(raw: &RawModel, purpose: LowerPurpose) -> Result<Transcript
         .into());
     }
     let time = raw.time.clone().unwrap_or_default();
-    transcribe(&model, &time, nodes as usize).map_err(|mut e| {
+    let t = transcribe(&model, &time, nodes as usize).map_err(|mut e| {
         for d in &mut e.diagnostics {
             if d.entity.is_none() {
                 d.entity = Some("m.time / m.options.NODES".into());
             }
         }
         e
-    })
+    })?;
+    Ok((model, t))
 }
 
 /// Collect all diagnostics without producing a model (for `gekko_rust.check`).
@@ -1380,6 +1472,12 @@ fn opt(e: &RawEntity, name: &str) -> Option<f64> {
     e.options.get(name).and_then(OptionValue::as_f64)
 }
 
+/// COLDSTART ≥ 1 turns every FV, MV and CV STATUS off for this solve (global.rst, COLDSTART;
+/// A-25).
+pub fn cold_start(raw: &RawModel) -> i64 {
+    global(raw, "COLDSTART").unwrap_or(0.0).max(0.0) as i64
+}
+
 fn global(raw: &RawModel, name: &str) -> Option<f64> {
     raw.global_options.get(name).and_then(OptionValue::as_f64)
 }
@@ -1387,7 +1485,8 @@ fn global(raw: &RawModel, name: &str) -> Option<f64> {
 /// IMODE 6: the decision an FV/MV with `STATUS=1` becomes, with its documented option effects
 /// (mpc-option-semantics.md part 2, assumption A-18). `None` for anything else.
 fn dynamic_decision(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<DecisionSpec> {
-    if imode != 6 || opt(e, "STATUS").unwrap_or(0.0) == 0.0 {
+    if ![2, 5, 6].contains(&imode) || opt(e, "STATUS").unwrap_or(0.0) == 0.0 || cold_start(raw) >= 1
+    {
         return None;
     }
     let kind = match e.class {
@@ -1411,17 +1510,16 @@ fn dynamic_decision(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<Decisio
     Some(DecisionSpec {
         kind,
         step,
-        move_cost: if kind == DecisionKind::Piecewise {
+        // IMODE 2: rows are separate data sets, moves between them cost nothing (A-24).
+        move_cost: if kind == DecisionKind::Piecewise && imode != 2 {
             opt(e, "DCOST").unwrap_or(DEFAULT_DCOST)
         } else {
             0.0
         },
         move_cost_slope: global(raw, "MV_DCOST_SLOPE").unwrap_or(0.1),
-        move_norm: if global(raw, "CV_TYPE").unwrap_or(1.0) == 2.0 {
-            2
-        } else {
-            1
-        },
+        // IMODE 5 measures moves with the estimation norm (EV_TYPE), IMODE 6 with CV_TYPE
+        // (exam_2015_2.py's IMODE 5 reference: squared moves with EV_TYPE = 2, A-24).
+        move_norm: move_norm(raw, imode),
         max_up: opt(e, "DMAXHI").map_or(dmax, big).min(dmax),
         max_down: opt(e, "DMAXLO").map_or(dmax, big).min(dmax),
         cost: opt(e, "COST").unwrap_or(0.0),
@@ -1436,7 +1534,11 @@ fn dynamic_decision(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<Decisio
 /// IMODE 6: the set-point objective of a CV with `STATUS=1`, from its options with the documented
 /// defaults (tuning_params.rst; mpc-option-semantics.md part 2). `None` for anything else.
 fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlSpec> {
-    if imode != 6 || e.class != EntityClass::CV || opt(e, "STATUS").unwrap_or(0.0) == 0.0 {
+    if imode != 6
+        || e.class != EntityClass::CV
+        || opt(e, "STATUS").unwrap_or(0.0) == 0.0
+        || cold_start(raw) >= 1
+    {
         return None;
     }
     let inf = |v: f64| {
@@ -1467,7 +1569,266 @@ fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlS
         tr_open: opt(e, "TR_OPEN").unwrap_or(1.0),
         cost: opt(e, "COST").unwrap_or(0.0),
         weight_start: global(raw, "CV_WGT_START").unwrap_or(0.0).max(0.0) as usize,
+        bias: 0.0,
     })
+}
+
+/// IMODE 2 and 5: the measurement objective of a CV with `FSTATUS=1` (imode.rst "Estimation";
+/// defaults from CV_options.rst; docs/numerical/estimation.md). STATUS has no effect there.
+fn estimate_spec(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<EstimateSpec> {
+    if ![2, 5].contains(&imode)
+        || e.class != EntityClass::CV
+        // tuning_params.rst documents FSTATUS default 1.0 (CV_options.rst says 0); the APMonitor
+        // reference of exam_2015_2.py (IMODE 5) fits a CV that leaves FSTATUS unset (A-24).
+        || opt(e, "FSTATUS").unwrap_or(1.0) == 0.0
+    {
+        return None;
+    }
+    Some(EstimateSpec {
+        norm: if global(raw, "EV_TYPE").unwrap_or(1.0) == 2.0 {
+            2
+        } else {
+            1
+        },
+        weight: opt(e, "WMEAS").unwrap_or(20.0),
+        // CV_options.rst lists 1.0e-3; tuning_params.rst says 1.0 (A-24).
+        gap: opt(e, "MEAS_GAP").unwrap_or(1e-3),
+        model_weight: opt(e, "WMODEL").unwrap_or(2.0),
+    })
+}
+
+/// A measured CV's values, one per row or time point (a scalar applies to all of them).
+fn measurements(e: &RawEntity, n: usize) -> Option<Vec<f64>> {
+    match &e.value {
+        RawValue::Scalar(v) => Some(vec![*v; n]),
+        RawValue::Array(a) if a.len() == 1 => Some(vec![a[0]; n]),
+        RawValue::Array(a) if a.len() == n => Some(a.clone()),
+        _ => None,
+    }
+}
+
+/// TIME_SHIFT in time steps (default 1; global.rst).
+fn time_shift(raw: &RawModel) -> usize {
+    global(raw, "TIME_SHIFT").unwrap_or(1.0).max(0.0) as usize
+}
+
+/// FSTATUS with its default: 1 for FV, MV and CV (MV_options.rst, tuning_params.rst; A-24).
+fn fstatus(e: &RawEntity) -> f64 {
+    opt(e, "FSTATUS").unwrap_or(1.0)
+}
+
+/// Whether a measurement replaces the entity's values on this solve: APMonitor applies MEAS
+/// only to an entity whose values the user did not set since the last solve (GEKKO's change
+/// flag is False; mhe_example.py: `tc.VALUE = 300` wins over `tc.MEAS = 280` on the first
+/// solve). Contracts A-26.
+fn meas_applies(e: &RawEntity) -> Option<f64> {
+    if e.change != RawChange::Unchanged || fstatus(e) == 0.0 {
+        return None;
+    }
+    opt(e, "MEAS")
+}
+
+/// `a` moved `s` steps toward `t_0`, its last value repeated (TIME_SHIFT).
+fn shifted(a: &[f64], s: usize) -> Vec<f64> {
+    let n = a.len();
+    (0..n).map(|k| a[(k + s).min(n - 1)]).collect()
+}
+
+/// Cycling (docs/numerical/estimation.md "Cycling", A-26): the entity as APMonitor sees it on
+/// this solve of a dynamic mode.
+///
+/// - After the first solve, values the user did not set are the previous solution moved
+///   TIME_SHIFT steps toward `t_0` (the last value repeated). APMonitor keeps that state; GEKKO
+///   holds the same numbers in VALUE, rounded by APMonitor to about 9 digits. An FV/MV's
+///   shifted values are clipped to its bounds (mpc_closedloop.py: `u[0]` = UPPER = 10 after
+///   `u[1]` = 10.000000098). Listed changed indices keep the user's values.
+/// - The MEAS of an FV or MV (when [`meas_applies`]) replaces its value over the whole horizon
+///   in IMODE 4 and, with STATUS=0, in IMODE 6 (hw_MHEandMPC.py, mhe_example.py); in IMODE 5
+///   only at `t_N`, the newest point of the estimation window (mhe_example.py), and for an MV
+///   with STATUS=1 in IMODE 6 only at `t_0`, the value already applied.
+fn cycled(
+    raw: &RawModel,
+    e: &RawEntity,
+    imode: i64,
+    n_time: usize,
+    first_solve: bool,
+) -> RawEntity {
+    let mut e = e.clone();
+    if STEADY_IMODES.contains(&imode) || n_time < 2 {
+        return e;
+    }
+    let is_param = matches!(e.class, EntityClass::FV | EntityClass::MV);
+    let clip = |v: f64| {
+        if !is_param {
+            return v;
+        }
+        let v = e.lower.map_or(v, |l| v.max(l));
+        e.upper.map_or(v, |u| v.min(u))
+    };
+    let s = time_shift(raw);
+    if !first_solve && s > 0 && e.change != RawChange::All {
+        if let RawValue::Array(a) = &e.value {
+            if a.len() == n_time {
+                let mut out: Vec<f64> = shifted(a, s).into_iter().map(clip).collect();
+                if let RawChange::Indices(ix) = &e.change {
+                    for &i in ix {
+                        if let (Some(o), Some(&v)) = (out.get_mut(i), a.get(i)) {
+                            *o = v;
+                        }
+                    }
+                }
+                e.value = RawValue::Array(out);
+            }
+        }
+    }
+    if !is_param {
+        return e;
+    }
+    let Some(meas) = meas_applies(&e) else {
+        return e;
+    };
+    let mut a = match &e.value {
+        RawValue::Scalar(v) => vec![*v; n_time],
+        RawValue::Array(a) if a.len() == 1 => vec![a[0]; n_time],
+        RawValue::Array(a) if a.len() == n_time => a.clone(),
+        _ => return e,
+    };
+    let decision = dynamic_decision(raw, &e, imode).is_some();
+    match (imode, decision) {
+        (5, false) if e.class == EntityClass::MV => a[n_time - 1] = meas,
+        (4, _) | (5, false) | (6, false) => a.iter_mut().for_each(|x| *x = meas),
+        (6, true) if e.class == EntityClass::MV => a[0] = meas,
+        _ => return e, // rejected by check_entity
+    }
+    e.value = RawValue::Array(a);
+    e
+}
+
+/// IMODE 6: the bias of a CV, `MEAS − y(t_0)` when its measurement applies on this solve after
+/// the first (mpc_closedloop.py call 2: BIAS = 0.939413102 − 0.957254666 = −0.017841564), the
+/// given BIAS otherwise (the previous solve's, as GEKKO stores it; 0 by default, so a first
+/// solve's MEAS has no effect, A-22, A-26). `y(t_0)` is the shifted value.
+fn cv_bias(e: &RawEntity, first_solve: bool) -> f64 {
+    let given = opt(e, "BIAS").unwrap_or(0.0);
+    if first_solve {
+        return given;
+    }
+    let y0 = match &e.value {
+        RawValue::Scalar(v) => Some(*v),
+        RawValue::Array(a) => a.first().copied(),
+        RawValue::Symbolic(_) => None,
+    };
+    match (meas_applies(e), y0) {
+        (Some(m), Some(y0)) => m - y0,
+        _ => given,
+    }
+}
+
+/// IMODE 5: the measurements a CV is fitted to on this solve and the prior model values, NaN
+/// where a point has none (A-26). On a first solve, or when the user set the CV's values, the
+/// measurements are those values; after that, the previous solve's window moved TIME_SHIFT steps
+/// (APMonitor keeps it; the adapter passes it back in `RawModel::measurement_windows`). A MEAS
+/// that applies is the newest measurement, at `t_{N − FDELAY}` (mhe_example.py and
+/// hw_MHEandMPC.py, calls 1 to 50). A MEAS set together with new values never reaches APMonitor:
+/// GEKKO's `_write_csv` puts the text "measurement" in that cell and clears MEAS before writing
+/// measurements.dbs, so that point has neither a measurement nor a prior (mhe_example.py call 1:
+/// APMonitor's objective 0.157532 is the WMODEL terms at t_1..t_4 alone). IMODE 2 uses the values
+/// as they are.
+fn measurement_window(
+    raw: &RawModel,
+    e: &RawEntity,
+    mut prior: Vec<f64>,
+    imode: i64,
+    first_solve: bool,
+) -> (Vec<f64>, Vec<f64>) {
+    if imode != 5 {
+        return (prior.clone(), prior);
+    }
+    let n = prior.len();
+    let delay = opt(e, "FDELAY").unwrap_or(0.0).max(0.0) as usize;
+    let newest = n.checked_sub(1 + delay);
+    if e.change != RawChange::Unchanged && e.options.contains_key("MEAS") {
+        if let Some(p) = newest.and_then(|i| prior.get_mut(i)) {
+            *p = f64::NAN;
+        }
+    }
+    let mut w = match raw.measurement_windows.get(&e.name) {
+        Some(prev) if !first_solve && e.change == RawChange::Unchanged && prev.len() == n => {
+            shifted(prev, time_shift(raw))
+        }
+        _ => prior.clone(),
+    };
+    if let Some(m) = meas_applies(e) {
+        if let Some(x) = newest.and_then(|i| w.get_mut(i)) {
+            *x = m;
+        }
+    }
+    (w, prior)
+}
+
+/// Estimation options with no supported meaning yet are rejected before solving.
+fn estimation_options(raw: &RawModel, imode: i64, diags: &mut Vec<Diagnostic>) {
+    if ![2, 5].contains(&imode) {
+        return;
+    }
+    let ev = global(raw, "EV_TYPE").unwrap_or(1.0);
+    if ev != 1.0 && ev != 2.0 {
+        diags.push(
+            unsupported(
+                format!("EV_TYPE={ev} is not supported (1: absolute error, 2: squared error)"),
+                "opt.ev_type",
+            )
+            .entity("m.options.EV_TYPE"),
+        );
+    }
+    for e in raw.variables.iter().chain(&raw.parameters) {
+        let f = opt(e, "FSTATUS").unwrap_or(0.0);
+        if f != 0.0 && f != 1.0 && matches!(e.class, EntityClass::CV) {
+            diags.push(
+                unsupported(
+                    format!("FSTATUS={f} (a partial measurement update) is not supported"),
+                    "cv.fstatus",
+                )
+                .entity(format!("variable {}", e.name)),
+            );
+        }
+        if opt(e, "PSTATUS").is_some_and(|p| p != 1.0) {
+            diags.push(
+                unsupported(
+                    "PSTATUS other than 1 (a bad instrument) is not supported",
+                    "cv.pstatus",
+                )
+                .entity(format!("entity {}", e.name)),
+            );
+        }
+    }
+}
+
+/// Norm of the MV move penalty: EV_TYPE in IMODE 5, CV_TYPE otherwise.
+fn move_norm(raw: &RawModel, imode: i64) -> u8 {
+    let key = if imode == 5 { "EV_TYPE" } else { "CV_TYPE" };
+    if global(raw, key).unwrap_or(1.0) == 2.0 {
+        2
+    } else {
+        1
+    }
+}
+
+/// IMODE 5: the move penalty of an MV with STATUS=0, a constant of its given values
+/// `DCOST Σ_k (1 + slope (k − 1)) |Δu_k|^norm` that APMonitor includes in the objective (the
+/// exam_2015_2.py reference reports it: 402.37 of its 39721.74, A-24).
+fn fixed_mv_move_cost(raw: &RawModel, e: &RawEntity, values: &[f64], imode: i64) -> f64 {
+    let dcost = opt(e, "DCOST").unwrap_or(DEFAULT_DCOST);
+    let slope = global(raw, "MV_DCOST_SLOPE").unwrap_or(0.1);
+    let norm = move_norm(raw, imode);
+    values
+        .windows(2)
+        .enumerate()
+        .map(|(i, w)| {
+            let d = (w[1] - w[0]).abs();
+            dcost * (1.0 + slope * i as f64) * if norm == 2 { d * d } else { d }
+        })
+        .sum()
 }
 
 /// APMonitor's default MV DCOST (tuning_params: "Default Value: 0.00001").
@@ -1493,7 +1854,7 @@ fn check_bounds(e: &RawEntity, diags: &mut Vec<Diagnostic>) {
     }
 }
 
-fn check_entity(e: &RawEntity, imode: i64, first_solve: bool, diags: &mut Vec<Diagnostic>) {
+fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
     let what = match e.class {
         EntityClass::Param | EntityClass::FV | EntityClass::MV => "parameter",
         _ => "variable",
@@ -1507,35 +1868,48 @@ fn check_entity(e: &RawEntity, imode: i64, first_solve: bool, diags: &mut Vec<Di
             .entity(format!("{what} {}", e.name)),
         );
     }
-    // A measurement feeds back into the model (APMonitor FSTATUS); its effect on the value is
-    // not specified yet (contracts §4.4, OQ-3). hw_MHEandMPC.py shows an MV in IMODE 4 taking
-    // its MEAS value over the whole horizon, so ignoring it would give a wrong answer.
-    let meas_feature = match e.class {
-        EntityClass::MV => Some("mv.meas"),
-        EntityClass::FV => Some("fv.meas"),
-        EntityClass::SV => Some("sv.meas"),
-        EntityClass::CV => Some("cv.meas"),
-        EntityClass::Param | EntityClass::Var => None,
-    };
-    // A-22: before the first solve (CYCLECOUNT = 0) a CV measurement has no effect in APMonitor:
-    // BIAS stays 0 and the CV starts from its value (hw_LMPC.py, hw_NMPC.py, mpc_closedloop.py,
-    // mpc_nonlinear.py, IMODE 6). Later cycles feed it back (Phase 7), so it is rejected there.
-    let ignored = e.class == EntityClass::CV && imode == 6 && first_solve;
-    if let (Some(feature), true, false) = (meas_feature, e.options.contains_key("MEAS"), ignored) {
-        diags.push(
-            unsupported(
-                "MEAS (measurement feedback) is not supported yet (a CV's MEAS is accepted only before the first IMODE 6 solve, where it has no effect)",
-                feature,
-            )
+    // Measurement feedback (MEAS with FSTATUS; cycling, A-26). Supported where the references
+    // show its effect: an FV/MV in the dynamic modes (whole horizon, or t_N in IMODE 5, or t_0
+    // for an IMODE 6 decision), a CV in IMODE 5 (measurement window) and IMODE 6 (BIAS; A-22 on
+    // the first solve), and a CV in IMODE 4, where APMonitor reports it without using it.
+    if e.options.contains_key("MEAS") && fstatus(e) != 0.0 {
+        let dynamic = [4, 5, 6].contains(&imode);
+        let status = opt(e, "STATUS").unwrap_or(0.0) != 0.0;
+        let feature = match e.class {
+            EntityClass::MV if !dynamic || (imode == 5 && status) => Some("mv.meas"),
+            EntityClass::FV if !dynamic || (imode != 4 && status) => Some("fv.meas"),
+            EntityClass::SV => Some("sv.meas"),
+            EntityClass::CV if !dynamic => Some("cv.meas"),
+            _ => None,
+        };
+        if let Some(feature) = feature {
+            diags.push(
+                unsupported(
+                    format!(
+                        "MEAS (measurement feedback) on this entity is not supported in IMODE {imode}"
+                    ),
+                    feature,
+                )
                 .entity(format!("{what} {}", e.name))
                 .remedy(format!("set {}.VALUE instead of MEAS", e.name)),
-        );
+            );
+        }
+        let f = fstatus(e);
+        if f != 1.0 && matches!(e.class, EntityClass::FV | EntityClass::MV) {
+            diags.push(
+                unsupported(
+                    format!("FSTATUS={f} (a partial measurement update) is not supported"),
+                    "mv.fstatus",
+                )
+                .entity(format!("{what} {}", e.name)),
+            );
+        }
     }
     match e.class {
         EntityClass::Param | EntityClass::Var => {}
         EntityClass::FV => {
             // Simulation (IMODE 1 and 4) has no degrees of freedom: STATUS has no effect (A-11).
-            if fv_status(e) != 0.0 && ![1, 3, 4, 6].contains(&imode) {
+            if fv_status(e) != 0.0 && !SUPPORTED_IMODES.contains(&imode) {
                 diags.push(
                     unsupported(
                         "FV with STATUS=1 is supported only in IMODE 3 (steady-state optimization)",
@@ -1547,7 +1921,10 @@ fn check_entity(e: &RawEntity, imode: i64, first_solve: bool, diags: &mut Vec<Di
         }
         // IMODE 4 is simulation: an MV is an input trajectory, SV and CV are state variables, and
         // their tuning options have no effect (A-16).
-        EntityClass::MV if imode == 4 || imode == 6 => {}
+        EntityClass::MV if [2, 4, 5, 6].contains(&imode) => {}
+        // Estimation: SVs are state variables; a CV is one too, fitted to its values when
+        // FSTATUS=1 (estimation.md).
+        EntityClass::SV | EntityClass::CV if imode == 2 || imode == 5 => {}
         EntityClass::SV | EntityClass::CV if imode == 4 => {}
         EntityClass::SV if imode == 6 => {}
         // A CV in IMODE 6 is a state variable; with STATUS=1 it also adds set-point terms.
@@ -1629,7 +2006,7 @@ fn entity_scalar_raw(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) -> 
         RawValue::Scalar(v) => *v,
         RawValue::Array(a) if a.len() == 1 => a[0],
         RawValue::Array(a) => {
-            if STEADY_IMODES.contains(&imode) {
+            if STEADY_IMODES.contains(&imode) && imode != 2 {
                 diags.push(
                     Diagnostic::new(
                         ErrorKind::InvalidModel,
@@ -2021,7 +2398,7 @@ mod tests {
     #[test]
     fn imode_and_arrays() {
         let mut r = base();
-        r.global_options.insert("IMODE".into(), OptionValue::Int(5));
+        r.global_options.insert("IMODE".into(), OptionValue::Int(7));
         let mut v = var("x", 0.0);
         v.value = RawValue::Array(vec![1.0, 2.0]);
         r.variables = vec![v];
@@ -2029,29 +2406,35 @@ mod tests {
         assert!(e
             .diagnostics
             .iter()
-            .any(|d| d.feature.as_deref() == Some("imode.5")));
+            .any(|d| d.feature.as_deref() == Some("imode.7")));
         r.global_options.insert("IMODE".into(), OptionValue::Int(1));
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);
     }
 
     #[test]
-    fn measurements_are_rejected() {
-        // hw_MHEandMPC.py: `p.u.MEAS = 2.9` on an MV in IMODE 4.
+    fn measurements_where_specified() {
+        // hw_MHEandMPC.py: `p.u.MEAS = 2.9` on an MV in IMODE 4 replaces its values over the
+        // horizon (A-26); in a steady-state mode MEAS is rejected.
         let mut r = base();
         r.global_options.insert("IMODE".into(), OptionValue::Int(4));
         r.time = Some(vec![0.0, 0.5]);
         let mut u = var("u", 0.0);
         u.class = EntityClass::MV;
+        u.change = RawChange::Unchanged;
         u.options.insert("MEAS".into(), OptionValue::Float(2.9));
         r.parameters = vec![u];
         r.variables = vec![var("y", 0.0)];
         r.equations = vec!["$y=u-y".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let p = m.parameters.iter().next().unwrap();
+        assert_eq!(p.1.values, Values::Trajectory(vec![2.9, 2.9]));
+        r.global_options.insert("IMODE".into(), OptionValue::Int(3));
+        r.time = None;
+        r.equations = vec!["y=u-y".into()];
         let e = lower(&r, LowerPurpose::Solve).unwrap_err();
         let d = &e.diagnostics[0];
         assert_eq!(d.feature.as_deref(), Some("mv.meas"));
         assert_eq!(d.entity.as_deref(), Some("parameter u"));
-        r.parameters[0].options.clear();
-        assert!(lower_dynamic(&r, LowerPurpose::Solve).is_ok());
     }
 }

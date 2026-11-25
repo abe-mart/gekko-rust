@@ -20,7 +20,7 @@ from typing import Any
 
 from . import _native
 from ._native import GekkoRustError, ModelError
-from .model_adapter import extract
+from .model_adapter import MEAS_WINDOWS_ATTR, extract
 
 #: Iteration log columns (in the order the Rust solver reports them).
 LOG_COLUMNS = (
@@ -88,6 +88,8 @@ class RustSolveResult:
         self.log: list = [dict(zip(LOG_COLUMNS, row)) for row in report["log"]]
         self.options: dict = dict(options)
         # Dynamic modes (IMODE 4): the time grid and each GEKKO entity's values on it.
+        # COLDSTART = 2: (intervals solved one at a time, interval that failed), else None.
+        self.cold_start = getattr(compiled, "cold_start", None)
         self.time: list | None = None
         self.trajectories: dict = {}
         time = compiled.time
@@ -148,6 +150,11 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
     print(f" gekko_rust: Rust interior-point solver ({res.options['algorithm']} method, ADR-0007)")
     print(f" Variables: {n_free}   Constraints: {compiled.num_constraints}")
     print(f" Options: tol={res.options['tol']:g} max_iter={res.options['max_iter']}")
+    cold = getattr(compiled, "cold_start", None)
+    if cold is not None:
+        n, failed = cold
+        state = f"stopped at interval {failed}" if failed is not None else "all converged"
+        print(f" COLDSTART=2: sequential start over {n} interval(s), {state}")
     print("-" * 74)
     print(" iter    objective      inf_pr    inf_du   lg(mu)  lg(rg)  alpha_du  alpha_pr  ls")
     for r in res.log:
@@ -210,7 +217,36 @@ def _write_back_dynamic(m: Any, res: RustSolveResult) -> None:
             i.value.change = False
 
 
-def solve(m: Any, disp: bool = True, debug: int = 1, algorithm: str = "filter") -> RustSolveResult:
+def _clear_dropped_meas(m: Any) -> None:
+    # GEKKO's _write_csv clears MEAS on an entity whose values the user set, before
+    # measurements.dbs is written, so APMonitor never sees that measurement (A-26).
+    for v in list(m._parameters) + list(m._variables):
+        if v.__dict__.get("MEAS") is not None and v.value.__dict__.get("change", False) is not False:
+            v.__dict__["MEAS"] = None
+
+
+def _write_cycle_state(m: Any, compiled: Any) -> None:
+    # Cycling (A-26): BIAS is an inout CV option that GEKKO's load_JSON refreshes after every
+    # solve, and the IMODE 5 measurement windows are the state APMonitor keeps for the next one.
+    biases = dict(compiled.cv_biases)
+    for v in m._variables:
+        name = v.__dict__["NAME"]
+        if name in biases:
+            v.__dict__["BIAS"] = biases[name]
+    windows = dict(compiled.measurement_windows)
+    if windows:
+        m.__dict__[MEAS_WINDOWS_ATTR] = windows
+    else:
+        m.__dict__.pop(MEAS_WINDOWS_ATTR, None)
+
+
+def solve(
+    m: Any,
+    disp: bool = True,
+    debug: int = 1,
+    algorithm: str = "filter",
+    linear_solver: str = "auto",
+) -> RustSolveResult:
     """Solve the GEKKO model ``m`` in Rust (IMODE 1, 3 and 4) and write the results back.
 
     Equivalent in effect to ``m.solve(disp, debug)`` with ``m.options.SOLVER_EXTENSION =
@@ -222,9 +258,12 @@ def solve(m: Any, disp: bool = True, debug: int = 1, algorithm: str = "filter") 
 
     ``algorithm`` is ``"filter"`` (the robust method with feasibility restoration, used by
     ``m.solve()``) or ``"interim"`` (the Phase 3 method, kept as an oracle; ADR-0007).
+    ``linear_solver`` is ``"auto"`` (dense up to n + m = 2000, sparse above), ``"dense"`` or
+    ``"sparse"``.
     """
     raw = extract(m)
     compiled = _native.compile_raw(raw, "solve")
+    _clear_dropped_meas(m)
     options = solver_options(m)
     options["algorithm"] = algorithm
     p = compiled.parameter_values
@@ -234,6 +273,7 @@ def solve(m: Any, disp: bool = True, debug: int = 1, algorithm: str = "filter") 
         max_time=options["max_time"],
         log=True,
         algorithm=algorithm,
+        linear_solver=linear_solver,
     )
     res = RustSolveResult(report, compiled, p, options)
     m._rust_result = res
@@ -243,10 +283,14 @@ def solve(m: Any, disp: bool = True, debug: int = 1, algorithm: str = "filter") 
     _set_output(m, "SOLVETIME", res.solve_time)
     if res.success:
         _write_back(m, res)
+        _write_cycle_state(m, compiled)
         _set_output(m, "OBJFCNVAL", res.objective)
         _set_output(m, "APPSTATUS", 1)
         _set_output(m, "SOLVESTATUS", 1)
         _set_output(m, "CYCLECOUNT", int(m.options.__dict__.get("CYCLECOUNT") or 0) + 1)
+        # APMonitor resets COLDSTART to 0 after a successful cold start (global.rst; A-25).
+        if (m.options.__dict__.get("COLDSTART") or 0) >= 1:
+            _set_output(m, "COLDSTART", 0)
         if disp:
             print(" Successful solution (gekko_rust)")
     else:

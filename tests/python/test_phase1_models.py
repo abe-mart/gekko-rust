@@ -334,14 +334,14 @@ def test_12_derivative_imode3(no_apmonitor):
     no_apmonitor.assert_clean(m)
 
 
-def test_12_imode5(no_apmonitor):
-    # IMODE 6 is supported since Phase 6; IMODE 5 (MHE) is still rejected.
+def test_12_imode7(no_apmonitor):
+    # IMODE 1 to 6 are supported since Phase 7; the sequential modes (IMODE 7 to 9) are rejected.
     m = GEKKO(remote=False)
     m.time = [0, 1, 2, 3]
     x = m.Var(value=1.0)
     m.Equation(x.dt() == -x)
-    m.options.IMODE = 5
-    _expect_reject(m, "imode.5")
+    m.options.IMODE = 7
+    _expect_reject(m, "imode.7")
     no_apmonitor.assert_clean(m)
 
 

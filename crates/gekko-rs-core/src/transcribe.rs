@@ -31,8 +31,8 @@ use crate::diag::{Diagnostic, ErrorKind, ModelError};
 use crate::expr::Node;
 use crate::ids::{ExprId, IntermediateId, ParameterId, VariableId};
 use crate::model::{
-    Control, DecisionKind, HorizonPoint, Model, ParameterRole, Pin, PinTarget, Sense, Values,
-    VariableKind,
+    Control, DecisionKind, EstimateSpec, HorizonPoint, Model, ParameterRole, Pin, PinTarget, Sense,
+    Values, VariableKind,
 };
 
 /// Smallest and largest supported `NODES` (GEKKO's documented range).
@@ -557,9 +557,314 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             &nc,
         )?;
     }
+    for (c, o) in &src.objective_constants {
+        let e = b.num(*c);
+        b.objective(e, Sense::Minimize, o.clone());
+    }
+    // ---- measurement objectives (estimation, docs/numerical/estimation.md) ---------------------
+    // t_0 is fixed (ICD_CALC = 0), so its error is a constant and is left out (A-24).
+    for e in &src.estimates {
+        let i = e.var.index();
+        if e.measurements.len() != np || e.prior.len() != np {
+            return Err(invalid(format!(
+                "'{}' has {} measurements but the time grid has {np} points",
+                src.variables[e.var].name,
+                e.measurements.len()
+            )));
+        }
+        let points: Vec<Point> = (1..np)
+            .map(|k| {
+                (
+                    format!("[{k}]"),
+                    at_grid[i][k],
+                    e.measurements[k],
+                    e.prior[k],
+                )
+            })
+            .collect();
+        estimate_terms(&mut b, &src.variables[e.var].name, e.spec, &points)?;
+    }
     Ok(Transcription {
         model: b.finish(),
         variables: at_grid,
+        parameters: params,
+        intermediates: inter,
+        decisions,
+    })
+}
+
+/// One measurement point: tag, static copy, measurement, prior model value.
+type Point = (String, VariableId, f64, f64);
+
+/// `w (e⁺ + e⁻)` with `e⁺ ≥ y − (c + half)`, `e⁻ ≥ (c − half) − y`, `e± ≥ 0`: the ℓ₁ distance of
+/// `y` from the band `[c − half, c + half]`.
+fn l1_term(
+    b: &mut ModelBuilder,
+    y: ExprId,
+    c: f64,
+    half: f64,
+    w: f64,
+    (name, label, source): (&str, &str, &str),
+) -> Result<ExprId, ModelError> {
+    let up = b.variable(format!("{name}+"), 0.0, Some(0.0), None);
+    let dn = b.variable(format!("{name}-"), 0.0, Some(0.0), None);
+    let (ue, de) = (b.var(up), b.var(dn));
+    let c1 = b.sub(ue, y);
+    b.constrain(
+        c1,
+        -(c + half),
+        f64::INFINITY,
+        origin(format!("{label} slack+"), Some(source)),
+    )?;
+    let c2 = b.add(de, y);
+    b.constrain(
+        c2,
+        c - half,
+        f64::INFINITY,
+        origin(format!("{label} slack-"), Some(source)),
+    )?;
+    let sum = b.add(ue, de);
+    let we = b.num(w);
+    Ok(b.mul(we, sum))
+}
+
+/// Measurement objective terms of one estimated variable at `points` (docs/numerical/
+/// estimation.md, A-24): `norm = 2`: `w (y − ŷ)² + w_m (y − y_p)²`; `norm = 1`: `w` times the ℓ₁
+/// distance from the band `ŷ ± gap/2`, plus `w_m |y − y_p|`.
+fn estimate_terms(
+    b: &mut ModelBuilder,
+    name: &str,
+    spec: EstimateSpec,
+    points: &[Point],
+) -> Result<(), ModelError> {
+    for (tag, v, ym, yp) in points {
+        // A point without a measurement (NaN: GEKKO's csv "measurement" placeholder that a
+        // first solve drops, A-26) adds no term; its prior came from the same cell.
+        if ym.is_nan() {
+            continue;
+        }
+        let label = format!("{name} measurement {tag}");
+        let y = b.var(*v);
+        let mut terms: Vec<(ExprId, &str)> = Vec::new();
+        if spec.norm == 2 {
+            let sq = |b: &mut ModelBuilder, c: f64, w: f64| {
+                let ce = b.num(c);
+                let d = b.sub(y, ce);
+                let two = b.num(2.0);
+                let s = b.pow(d, two);
+                let we = b.num(w);
+                b.mul(we, s)
+            };
+            if spec.model_weight != 0.0 && yp == ym {
+                terms.push((sq(b, *ym, spec.weight + spec.model_weight), "WMEAS+WMODEL"));
+            } else {
+                terms.push((sq(b, *ym, spec.weight), "WMEAS"));
+                if spec.model_weight != 0.0 && !yp.is_nan() {
+                    terms.push((sq(b, *yp, spec.model_weight), "WMODEL"));
+                }
+            }
+        } else {
+            let half = 0.5 * spec.gap.max(0.0);
+            let t = l1_term(
+                b,
+                y,
+                *ym,
+                half,
+                spec.weight,
+                (&format!("{name}meas{tag}"), &label, "MEAS_GAP"),
+            )?;
+            terms.push((t, "WMEAS"));
+            if spec.model_weight != 0.0 && !yp.is_nan() {
+                let mlabel = format!("{name} model {tag}");
+                let t = l1_term(
+                    b,
+                    y,
+                    *yp,
+                    0.0,
+                    spec.model_weight,
+                    (&format!("{name}model{tag}"), &mlabel, "WMODEL"),
+                )?;
+                terms.push((t, "WMODEL"));
+            }
+        }
+        for (t, src) in terms {
+            b.objective(t, Sense::Minimize, origin(label.clone(), Some(src)));
+        }
+    }
+    Ok(())
+}
+
+/// Estimation over data rows (IMODE 2, model parameter update; docs/numerical/estimation.md).
+///
+/// The steady-state model `src` is copied once per row: every variable, intermediate, equation
+/// and objective term exists in each row, and a parameter takes its row's value. A
+/// [`DecisionKind::Constant`] decision (FV) is one variable shared by all rows, with its move
+/// limits measured from its given value; a [`DecisionKind::Piecewise`] decision (MV) is one free
+/// variable per row. Rows are separate data sets, so moves between rows have no cost (A-24). A
+/// measured variable adds its measurement terms in every row. The result uses the
+/// [`Transcription`] layout with rows in place of grid points.
+pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> {
+    if rows == 0 {
+        return Err(invalid("estimation over data rows needs at least one row"));
+    }
+    if !src.pins.is_empty() {
+        return Err(unsupported_pin(
+            "fixing, freeing or tying values at positions needs a time horizon (a dynamic IMODE)"
+                .into(),
+        ));
+    }
+    let mut b = ModelBuilder::new();
+    let row = |what: &str, v: &Values, k: usize| value_at(v, k, rows, what);
+    let mut params: Vec<Vec<ParameterId>> = Vec::new();
+    for p in src.parameters.values() {
+        let lo = p.lower.is_finite().then_some(p.lower);
+        let hi = p.upper.is_finite().then_some(p.upper);
+        let mut ids = Vec::with_capacity(rows);
+        for k in 0..rows {
+            let v = row(&format!("parameter '{}'", p.name), &p.values, k)?;
+            ids.push(b.parameter(format!("{}[{k}]", p.name), v, lo, hi));
+        }
+        params.push(ids);
+    }
+    let mut decisions: Vec<Option<Vec<VariableId>>> = Vec::with_capacity(params.len());
+    for p in src.parameters.values() {
+        let ParameterRole::Decision(spec) = p.role else {
+            decisions.push(None);
+            continue;
+        };
+        let lo = p.lower.is_finite().then_some(p.lower);
+        let hi = p.upper.is_finite().then_some(p.upper);
+        let what = format!("parameter '{}'", p.name);
+        let v0 = row(&what, &p.values, 0)?;
+        let ids = match spec.kind {
+            DecisionKind::Constant => {
+                let id = b.variable(p.name.clone(), v0, lo, hi);
+                if spec.max_up.is_finite() || spec.max_down.is_finite() {
+                    let a = b.var(id);
+                    let c = b.num(v0);
+                    let delta = b.sub(a, c);
+                    b.constrain(
+                        delta,
+                        -spec.max_down,
+                        spec.max_up,
+                        origin(format!("{} move limit", p.name), Some("DMAX")),
+                    )?;
+                }
+                vec![id; rows]
+            }
+            DecisionKind::Piecewise => (0..rows)
+                .map(|k| {
+                    row(&what, &p.values, k)
+                        .map(|vk| b.variable(format!("{}[{k}]", p.name), vk, lo, hi))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        if spec.cost != 0.0 {
+            let mut seen: Vec<VariableId> = Vec::new();
+            for (k, &id) in ids.iter().enumerate() {
+                if seen.contains(&id) {
+                    continue;
+                }
+                seen.push(id);
+                let w = b.num(spec.cost);
+                let u = b.var(id);
+                let term = b.mul(w, u);
+                b.objective(
+                    term,
+                    Sense::Minimize,
+                    origin(format!("{} cost [{k}]", p.name), Some("COST")),
+                );
+            }
+        }
+        decisions.push(Some(ids));
+    }
+    let nv = src.variables.len();
+    let mut vars: Vec<Vec<VariableId>> = vec![Vec::with_capacity(rows); nv];
+    for (i, (_, v)) in src.variables.iter().enumerate() {
+        let lo = v.lower.is_finite().then_some(v.lower);
+        let hi = v.upper.is_finite().then_some(v.upper);
+        for k in 0..rows {
+            let x = row(&format!("variable '{}'", v.name), &v.initial, k)?;
+            vars[i].push(b.variable(format!("{}[{k}]", v.name), x, lo, hi));
+        }
+    }
+    let roots: Vec<ExprId> = src
+        .constraints
+        .values()
+        .map(|c| c.expr)
+        .chain(src.objectives.values().map(|o| o.expr))
+        .chain(src.intermediates.values().map(|it| it.expr))
+        .collect();
+    let keep = src.exprs.reachable(&roots);
+    let no_deriv: Vec<Option<VariableId>> = vec![None; nv];
+    let mut inter: Vec<Vec<IntermediateId>> =
+        vec![Vec::with_capacity(rows); src.intermediates.len()];
+    for k in 0..rows {
+        let var: Vec<VariableId> = (0..nv).map(|i| vars[i][k]).collect();
+        let param: Vec<ParamLeaf> = (0..params.len())
+            .map(|p| match &decisions[p] {
+                Some(ids) => ParamLeaf::Decision(ids[k]),
+                None => ParamLeaf::Fixed(params[p][k]),
+            })
+            .collect();
+        let mapped = map_nodes(
+            src,
+            &keep,
+            &Leaves {
+                var: &var,
+                deriv: &no_deriv,
+                param: &param,
+            },
+            &mut b,
+        )?;
+        let at = |e: ExprId| mapped[e.index()].expect("reachable");
+        let tag = format!("[{k}]");
+        for c in src.constraints.values() {
+            b.constrain(
+                at(c.expr),
+                c.lower,
+                c.upper,
+                origin(
+                    format!("{} {tag}", c.origin.label),
+                    c.origin.source.as_deref(),
+                ),
+            )?;
+        }
+        for o in src.objectives.values() {
+            b.objective(
+                at(o.expr),
+                o.sense,
+                origin(
+                    format!("{} {tag}", o.origin.label),
+                    o.origin.source.as_deref(),
+                ),
+            );
+        }
+        for (q, it) in src.intermediates.values().enumerate() {
+            inter[q].push(b.intermediate(format!("{}{tag}", it.name), at(it.expr)));
+        }
+    }
+    for (c, o) in &src.objective_constants {
+        let e = b.num(*c);
+        b.objective(e, Sense::Minimize, o.clone());
+    }
+    for e in &src.estimates {
+        let i = e.var.index();
+        if e.measurements.len() != rows || e.prior.len() != rows {
+            return Err(invalid(format!(
+                "'{}' has {} measurements for {rows} data rows",
+                src.variables[e.var].name,
+                e.measurements.len()
+            )));
+        }
+        let points: Vec<Point> = (0..rows)
+            .map(|k| (format!("[{k}]"), vars[i][k], e.measurements[k], e.prior[k]))
+            .collect();
+        estimate_terms(&mut b, &src.variables[e.var].name, e.spec, &points)?;
+    }
+    Ok(Transcription {
+        model: b.finish(),
+        variables: vars,
         parameters: params,
         intermediates: inter,
         decisions,
@@ -835,7 +1140,9 @@ fn control_terms(
 ) -> Result<(), ModelError> {
     let s = c.spec;
     let name = &src.variables[c.var].name;
-    let y0 = value_at(&src.variables[c.var].initial, 0, time.len(), name)?;
+    // The objective sees the biased value y + BIAS (cycling, estimation.md); comparing y with
+    // r − BIAS is the same and keeps the terms in the model variables.
+    let y0 = value_at(&src.variables[c.var].initial, 0, time.len(), name)? + s.bias;
     // Start of the reference trajectory (TR_INIT): the set points themselves, or the value at t_0
     // with a band of TR_OPEN times the final width around it.
     let half = if s.sphi.is_finite() && s.splo.is_finite() {
@@ -851,6 +1158,12 @@ fn control_terms(
     let r_sp = reference_nodes(s.sp, sp0, s.tau, time, nc);
     let r_hi = reference_nodes(s.sphi, hi0, s.tau, time, nc);
     let r_lo = reference_nodes(s.splo, lo0, s.tau, time, nc);
+    let unbias = |r: Vec<Vec<f64>>| -> Vec<Vec<f64>> {
+        r.into_iter()
+            .map(|row| row.into_iter().map(|v| v - s.bias).collect())
+            .collect()
+    };
+    let (r_sp, r_hi, r_lo) = (unbias(r_sp), unbias(r_hi), unbias(r_lo));
     // A-18 (revised): like user objectives (A-3), the terms are summed over every collocation
     // node of steps k ≥ max(1, CV_WGT_START), with the reference trajectory at the same nodes
     // (mpc_closedloop.py, NODES = 3: 108.885 this way, 54.20 at the grid points only).
@@ -919,7 +1232,9 @@ fn control_terms(
         }
         if s.cost != 0.0 {
             let w = b.num(s.cost);
-            let term = b.mul(w, y);
+            let bias = b.num(s.bias);
+            let yb = b.add(y, bias);
+            let term = b.mul(w, yb);
             b.objective(
                 term,
                 Sense::Minimize,

@@ -23,6 +23,7 @@ pub mod filter;
 pub mod ipm;
 mod kkt;
 pub mod nlp;
+pub mod sequential;
 
 pub use ipm::{
     solve, solve_from, Algorithm, IterationRecord, LinearSolver, SolveOptions, SolveReport,

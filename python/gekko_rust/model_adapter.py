@@ -32,6 +32,11 @@ class UnsupportedGekkoVersion(RuntimeError):
     """The installed GEKKO version has not been audited for this adapter (ADR-0002)."""
 
 
+#: Attribute of a GEKKO model where the Rust path keeps IMODE 5 measurement windows between
+#: solves (APMonitor keeps the same state on its side; A-26).
+MEAS_WINDOWS_ATTR = "_gekko_rust_meas"
+
+
 def check_gekko_version() -> str:
     """Return the GEKKO version, raising if it is not a tested version (ADR-0002)."""
     import gekko
@@ -193,7 +198,15 @@ def extract(m: Any) -> dict:
         "global_options": global_options,
         "solver_options": [str(s) for s in (solver_options or [])],
         "object_files": _object_files(m),
+        **_measurement_windows(m),
     }
+
+
+def _measurement_windows(m: Any) -> dict:
+    # IMODE 5 cycling: the windows of the previous Rust solve of this model (A-26). The key is
+    # left out when there are none, so first-solve captures are unchanged.
+    w = m.__dict__.get(MEAS_WINDOWS_ATTR)
+    return {"measurement_windows": {k: list(v) for k, v in w.items()}} if w else {}
 
 
 #: Upper limit on the total size of captured object data files (bytes).

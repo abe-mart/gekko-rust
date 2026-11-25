@@ -5,13 +5,17 @@
 //! the hot path, ADR-0006). Every entry point catches Rust panics and converts them into
 //! `gekko_rust.InternalError` (spec §18): no panic crosses the FFI boundary.
 
-use crate::lower::{check, connection_aliases, imode, lower, lower_dynamic, LowerPurpose};
+use crate::lower::{
+    check, cold_start, connection_aliases, data_rows, imode, lower, lower_dynamic_parts,
+    LowerPurpose,
+};
 use crate::parser::parse_expression;
 use crate::raw::*;
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
-use gekko_rs_solvers::{Algorithm, SolveOptions, SolveStatus};
+use gekko_rs_solvers::sequential::sequential_start;
+use gekko_rs_solvers::{Algorithm, LinearSolver, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -260,6 +264,10 @@ fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
             Some(f) if !f.is_none() => f.extract()?,
             _ => BTreeMap::new(),
         },
+        measurement_windows: match d.get_item("measurement_windows")? {
+            Some(f) if !f.is_none() => f.extract()?,
+            _ => BTreeMap::new(),
+        },
     })
 }
 
@@ -283,6 +291,7 @@ pub struct PyCompiledModel {
     p0: Vec<f64>,
     aliases: Vec<(String, String)>,
     dynamic: Option<Dynamic>,
+    cold: Option<(usize, Option<usize>)>,
 }
 
 /// Where a dynamic model's entities went after transcription (indices into the static model).
@@ -292,6 +301,10 @@ struct Dynamic {
     parameters: Vec<(String, Vec<usize>)>,
     intermediates: Vec<(String, Vec<usize>)>,
     decisions: Vec<(String, Vec<usize>)>,
+    /// IMODE 5: each measured CV's measurement window on this solve (kept for the next one).
+    windows: Vec<(String, Vec<f64>)>,
+    /// IMODE 6: each controlled CV's BIAS on this solve.
+    biases: Vec<(String, f64)>,
 }
 
 impl PyCompiledModel {
@@ -364,7 +377,31 @@ impl PyCompiledModel {
         self.aliases.clone()
     }
 
+    /// COLDSTART = 2: `(intervals solved one at a time, interval that failed)` of the sequential
+    /// start, `None` when it did not run.
+    #[getter]
+    fn cold_start(&self) -> Option<(usize, Option<usize>)> {
+        self.cold
+    }
+
     /// Time grid of a dynamic (transcribed) model, `None` for a steady-state model.
+    /// IMODE 5: `(cv, window)` measurement windows used by this solve (A-26); the adapter
+    /// passes them back on the next solve. Empty otherwise.
+    #[getter]
+    fn measurement_windows(&self) -> Vec<(String, Vec<f64>)> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.windows.clone())
+    }
+
+    /// IMODE 6: `(cv, bias)` of each CV with a set-point objective (A-26). Empty otherwise.
+    #[getter]
+    fn cv_biases(&self) -> Vec<(String, f64)> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.biases.clone())
+    }
+
     #[getter]
     fn time(&self) -> Option<Vec<f64>> {
         self.dynamic.as_ref().map(|d| d.time.clone())
@@ -663,7 +700,7 @@ impl PyCompiledModel {
     /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
     /// stored initial point is used unless `x` is given. Never raises on a solver failure: the
     /// caller decides (the GEKKO adapter raises when `debug >= 1`).
-    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true, algorithm="filter"))]
+    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true, algorithm="filter", linear_solver="auto"))]
     #[allow(clippy::too_many_arguments)]
     fn solve<'py>(
         &self,
@@ -675,6 +712,7 @@ impl PyCompiledModel {
         max_time: f64,
         log: bool,
         algorithm: &str,
+        linear_solver: &str,
     ) -> PyResult<Bound<'py, PyDict>> {
         guarded(|| {
             let (x, p) = self.point(x, p);
@@ -699,13 +737,23 @@ impl PyCompiledModel {
                     )))
                 }
             };
+            let linear_solver = match linear_solver {
+                "auto" => LinearSolver::Auto,
+                "dense" => LinearSolver::Dense,
+                "sparse" => LinearSolver::Sparse,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "linear_solver must be 'auto', 'dense' or 'sparse', got {other:?}"
+                    )))
+                }
+            };
             let opts = SolveOptions {
                 tol,
                 max_iter,
                 max_time,
                 log,
                 algorithm,
-                ..SolveOptions::default()
+                linear_solver,
             };
             let r = py
                 .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
@@ -788,11 +836,33 @@ fn compile_raw(
         let raw = raw_from_py(raw)?;
         let purpose = self::purpose(purpose)?;
         let aliases = connection_aliases(&raw);
+        let mut cold: Option<(usize, Option<usize>)> = None;
+        let mut seq_x0: Option<Vec<f64>> = None;
         let (model, dynamic) = if [1, 3].contains(&imode(&raw)) {
             let m = lower(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
             (m, None)
         } else {
-            let t = lower_dynamic(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
+            let (lowered, t) =
+                lower_dynamic_parts(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
+            // COLDSTART = 2: start from an interval-by-interval solve (A-25).
+            if cold_start(&raw) >= 2 && imode(&raw) != 2 {
+                let time = raw.time.clone().unwrap_or_default();
+                let nodes = raw
+                    .global_options
+                    .get("NODES")
+                    .and_then(crate::raw::OptionValue::as_f64)
+                    .unwrap_or(2.0) as usize;
+                let opts = SolveOptions {
+                    max_iter: 500,
+                    ..SolveOptions::default()
+                };
+                if let Some(s) = sequential_start(&lowered, &time, nodes, &t.model, &opts)
+                    .map_err(|e| model_error_to_py(py, &e))?
+                {
+                    cold = Some((s.intervals, s.failed_at));
+                    seq_x0 = Some(s.x0);
+                }
+            }
             let src = &t.model;
             // Original names: the static name minus its "[k]" suffix at t_0.
             let base = |n: &str| n.strip_suffix("[0]").unwrap_or(n).to_string();
@@ -828,18 +898,43 @@ fn compile_raw(
                         .map(|ids| (name.clone(), ids.iter().map(|i| i.index()).collect()))
                 })
                 .collect();
+            let windows = lowered
+                .estimates
+                .iter()
+                .map(|e| {
+                    (
+                        lowered.variables[e.var].name.clone(),
+                        e.measurements.clone(),
+                    )
+                })
+                .collect();
+            let biases = lowered
+                .controls
+                .iter()
+                .map(|c| (lowered.variables[c.var].name.clone(), c.spec.bias))
+                .collect();
             let d = Dynamic {
-                time: raw.time.clone().unwrap_or_default(),
+                // IMODE 2 reports one value per data row; its "time" is the row number.
+                time: if imode(&raw) == 2 {
+                    (0..data_rows(&raw)).map(|k| k as f64).collect()
+                } else {
+                    raw.time.clone().unwrap_or_default()
+                },
                 variables: vars,
                 parameters: pars,
                 intermediates: ints,
                 decisions,
+                windows,
+                biases,
             };
             (t.model, Some(d))
         };
-        let x0 = model
-            .initial_point()
-            .ok_or_else(|| InternalError::new_err("non-scalar initial point"))?;
+        let x0 = match seq_x0 {
+            Some(x) => x,
+            None => model
+                .initial_point()
+                .ok_or_else(|| InternalError::new_err("non-scalar initial point"))?,
+        };
         let p0 = model
             .parameter_point()
             .ok_or_else(|| InternalError::new_err("non-scalar parameters"))?;
@@ -850,6 +945,7 @@ fn compile_raw(
             p0,
             aliases,
             dynamic,
+            cold,
         })
     })
 }

@@ -185,4 +185,9 @@ pub struct RawModel {
     /// (ADR-0009). Absent in captures made before it was added.
     #[serde(default)]
     pub object_files: BTreeMap<String, String>,
+    /// IMODE 5 cycling: each measured CV's measurement window from the previous solve of this
+    /// model, CV name → one value per time point (docs/numerical/estimation.md "Cycling"). Kept
+    /// by the Python adapter between solves; empty on a first solve.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub measurement_windows: BTreeMap<String, Vec<f64>>,
 }

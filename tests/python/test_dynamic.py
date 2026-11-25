@@ -85,11 +85,12 @@ def test_measurement_rejected_before_solving(no_apmonitor, ext):
     y = m.SV()
     m.Equation(5 * y.dt() == -y + u)
     m.options.IMODE = 4
-    u.MEAS = 2.9
+    # An MV's MEAS is supported (test_cycling.py, A-26); an SV's has no specified effect.
+    y.MEAS = 2.9
     m.options.SOLVER_EXTENSION = "RUST"
     with pytest.raises(gekko_rust.ModelError) as ei:
         m.solve(disp=False)
-    assert "mv.meas" in [d["feature"] for d in ei.value.diagnostics]
+    assert "sv.meas" in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)
 
 
