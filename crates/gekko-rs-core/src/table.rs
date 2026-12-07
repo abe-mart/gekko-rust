@@ -14,7 +14,9 @@
 //! * [`Table::BSpline2`] — a tensor-product B-spline given by knots and coefficients, in the
 //!   convention of FITPACK's `bispev` (Dierckx, *Curve and Surface Fitting with Splines*, 1993):
 //!   coefficient `c[i * (ny - ky - 1) + j]` multiplies `B_i,kx(x) B_j,ky(y)`, and arguments are
-//!   clamped to `[t[k], t[n - k - 1]]`, so the surface is constant outside (contracts A-30). The
+//!   clamped to `[t[k], t[n - k - 1]]`, so the surface is constant outside (contracts A-30).
+//!   As in APMonitor, the partial derivatives outside are those at the clamped point, not zero:
+//!   a convention that keeps the search moving toward the bounds the way APMonitor's does. The
 //!   basis functions and their derivatives use the Cox–de Boor recursion as in Piegl & Tiller,
 //!   *The NURBS Book* (1997), algorithm A2.3.
 
@@ -211,15 +213,16 @@ impl Table {
         }
     }
 
-    /// Value and partials at `(x, y)` for a two-argument table.
+    /// Value and partials at `(x, y)` for a two-argument table. Outside the knot span the
+    /// arguments are clamped and the partials are those at the clamped point (A-30).
     ///
     /// # Panics
     /// If the table takes one argument (the compiler checks arity).
     pub fn eval2(&self, x: f64, y: f64) -> Partials2 {
         match self {
             Table::BSpline2 { tx, ty, c, kx, ky } => {
-                let (ix, bx, inside_x) = basis(tx, *kx, x);
-                let (iy, by, inside_y) = basis(ty, *ky, y);
+                let (ix, bx) = basis(tx, *kx, x);
+                let (iy, by) = basis(ty, *ky, y);
                 let ncy = ty.len() - ky - 1;
                 let mut p = Partials2::default();
                 for (a, bxa) in bx.iter().enumerate() {
@@ -234,17 +237,6 @@ impl Table {
                         p.dyy += w * bxa[0] * byb[2];
                     }
                 }
-                // Clamped arguments: the surface is constant in that direction.
-                if !inside_x {
-                    p.dx = 0.0;
-                    p.dxx = 0.0;
-                    p.dxy = 0.0;
-                }
-                if !inside_y {
-                    p.dy = 0.0;
-                    p.dyy = 0.0;
-                    p.dxy = 0.0;
-                }
                 p
             }
             Table::NaturalCubic { .. } => panic!("eval2 on a one-argument table"),
@@ -253,13 +245,10 @@ impl Table {
 }
 
 /// Knot span `l` (`t[l] <= u < t[l+1]`, `k <= l <= n-k-2`) of the clamped argument and the
-/// `k + 1` non-zero basis functions `B_{l-k..=l}` with their first and second derivatives;
-/// `inside` is false when `u` was clamped.
-fn basis(t: &[f64], k: usize, u: f64) -> (usize, Vec<[f64; 3]>, bool) {
+/// `k + 1` non-zero basis functions `B_{l-k..=l}` with their first and second derivatives.
+fn basis(t: &[f64], k: usize, u: f64) -> (usize, Vec<[f64; 3]>) {
     let n = t.len();
-    let (lo, hi) = (t[k], t[n - k - 1]);
-    let inside = (lo..=hi).contains(&u);
-    let u = u.clamp(lo, hi);
+    let u = u.clamp(t[k], t[n - k - 1]);
     // Largest l in k..=n-k-2 with t[l] <= u (the last non-empty span at the right end).
     let mut l = k;
     while l + 1 < n - k - 1 && t[l + 1] <= u {
@@ -326,7 +315,7 @@ fn basis(t: &[f64], k: usize, u: f64) -> (usize, Vec<[f64; 3]>, bool) {
         }
         f *= (k - q) as f64;
     }
-    (l, ders, inside)
+    (l, ders)
 }
 
 #[cfg(test)]
@@ -415,10 +404,13 @@ mod tests {
             assert!((p.dx - y).abs() < 1e-13 && (p.dy - x).abs() < 1e-13);
             assert!((p.dxy - 1.0).abs() < 1e-12 && p.dxx.abs() < 1e-12 && p.dyy.abs() < 1e-12);
         }
+        // Outside: the value and the partials at the clamped point (A-30).
         let p = t.eval2(3.0, -2.0);
-        assert!((p.v + 1.0).abs() < 1e-14 && p.dx == 0.0 && p.dy == 0.0 && p.dxy == 0.0);
+        assert!((p.v + 1.0).abs() < 1e-14 && (p.dx + 1.0).abs() < 1e-13);
+        assert!((p.dy - 1.0).abs() < 1e-13 && (p.dxy - 1.0).abs() < 1e-12);
         let p = t.eval2(0.5, -4.0);
-        assert!((p.v + 0.5).abs() < 1e-14 && (p.dx + 1.0).abs() < 1e-13 && p.dy == 0.0);
+        assert!((p.v + 0.5).abs() < 1e-14 && (p.dx + 1.0).abs() < 1e-13);
+        assert!((p.dy - 0.5).abs() < 1e-13);
     }
 
     /// Independent reference: `scipy.interpolate.bisplev` (FITPACK) with interior knots and

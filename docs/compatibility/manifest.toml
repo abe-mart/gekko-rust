@@ -724,26 +724,36 @@ category = "object"
 gekko_api = "m.pwl"
 status = "unsupported"
 target_phase = 9
-tests = []
-notes = "Data in files (ADR-0009)"
+tests = ["tests/python/test_splines.py::test_pwl_is_still_rejected"]
+notes = "Data in files (ADR-0009). APMonitor adds objective terms (sum of |x - x_i| over interior break points) and its slack form is not exact under optimization; open, see docs/numerical/object-data.md"
 
 [[feature]]
 id = "obj.cspline"
 category = "object"
 gekko_api = "m.cspline"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 9
-tests = []
-notes = "Data in files (ADR-0009)"
+tests = [
+  "tests/python/test_splines.py::test_cspline_imode2_matches_apmonitor_and_scipy",
+  "tests/python/test_splines.py::test_cspline_minimum_of_a_spline",
+  "tests/python/test_splines.py::test_cspline_linear_data_is_exact_outside",
+]
+limitations = "natural cubic spline continued by its end pieces outside the data (A-29); repeated x values are rejected"
+notes = "Data files read per ADR-0009; IR table per ADR-0015; docs/numerical/object-data.md"
 
 [[feature]]
 id = "obj.bspline"
 category = "object"
 gekko_api = "m.bspline"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 9
-tests = []
-notes = "Data in files (ADR-0009)"
+tests = [
+  "tests/python/test_splines.py::test_bspline_knots_imode2_matches_apmonitor_and_fitpack",
+  "tests/python/test_splines.py::test_bspline_knots_minimum_is_a_corner",
+  "tests/python/test_splines.py::test_bspline_from_raw_data_is_rejected_before_solving",
+]
+limitations = "knots and coefficients only (data=False); data=True (smoothing fit) is rejected before solving. Clamped outside the knot span with APMonitor's partials at the clamped point (A-30)"
+notes = "Data files read per ADR-0009; IR table per ADR-0015; docs/numerical/object-data.md"
 
 [[feature]]
 id = "obj.axb"

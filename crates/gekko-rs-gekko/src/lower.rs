@@ -19,7 +19,7 @@ use gekko_rs_core::model::{
     PinTarget, Sense, Values,
 };
 use gekko_rs_core::transcribe::{replicate, transcribe, Transcription};
-use gekko_rs_core::{Model, ModelBuilder};
+use gekko_rs_core::{Model, ModelBuilder, Table};
 use std::collections::{BTreeMap, HashMap};
 
 /// Why the model is being lowered; some checks only matter for solving.
@@ -403,6 +403,12 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     // `sign` objects (m.sign2: y = sign(x) by complementarity) with their x and y connections.
     let mut signs: std::collections::BTreeMap<String, (Vec<String>, Vec<String>)> =
         Default::default();
+    // `cspline` (y = S(x)) and `bspline` (z = S(x, y)) objects with their ports (A-29, A-30):
+    // attribute name → connected variables.
+    let mut splines: std::collections::BTreeMap<
+        String,
+        (SplineKind, HashMap<String, Vec<String>>),
+    > = Default::default();
     let mut unsupported_objects: Vec<String> = Vec::new();
     for o in &raw.objects {
         let (name, ty) = o
@@ -426,6 +432,12 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
             ("periodic", None) if dynamic => {
                 periodic.insert(name.to_string(), Vec::new());
+            }
+            ("cspline", None) => {
+                splines.insert(name.to_string(), (SplineKind::Cubic, HashMap::new()));
+            }
+            ("bspline", None) => {
+                splines.insert(name.to_string(), (SplineKind::BSpline, HashMap::new()));
             }
             _ => {
                 unsupported_objects.push(name.to_string());
@@ -541,6 +553,23 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                             Some((var, _, attr)) if attr == "y" => ys.push(var),
                             _ => diags.push(bad(format!(
                                 "sign objects are connected only as 'v = {o}.x' or 'v = {o}.y'"
+                            ))),
+                        }
+                        continue;
+                    }
+                    if let Some((kind, binds)) = splines.get_mut(o) {
+                        match port {
+                            Some((var, _, attr)) if kind.ports().contains(&attr.as_str()) => {
+                                binds.entry(attr.clone()).or_default().push(var.clone())
+                            }
+                            _ => diags.push(bad(format!(
+                                "{} objects are connected only as {}",
+                                kind.gekko(),
+                                kind.ports()
+                                    .iter()
+                                    .map(|a| format!("'v = {o}.{a}'"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
                             ))),
                         }
                         continue;
@@ -1209,6 +1238,68 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         );
     }
 
+    // ---- spline objects: y = S(x) (cspline, A-29), z = S(x, y) (bspline, A-30; ADR-0015) --------
+    for (name, (kind, binds)) in &splines {
+        let label = format!("object {name}");
+        let table = match kind.read(name, &raw.object_files) {
+            Ok(t) => t,
+            Err(d) => {
+                diags.push(d.entity(label));
+                continue;
+            }
+        };
+        let ports = kind.ports();
+        let one = |a: &str| match binds.get(a).map(Vec::as_slice) {
+            Some([n]) => syms.get(n.as_str()).copied().map(|s| (n.clone(), s)),
+            _ => None,
+        };
+        let inputs: Vec<Option<(String, Sym)>> =
+            ports[..ports.len() - 1].iter().map(|a| one(a)).collect();
+        let output = one(ports[ports.len() - 1]);
+        let (Some(inputs), Some((out_name, Sym::Var(out)))) =
+            (inputs.into_iter().collect::<Option<Vec<_>>>(), output)
+        else {
+            diags.push(
+                Diagnostic::new(
+                    ErrorKind::InvalidModel,
+                    format!(
+                        "{} object '{name}' needs exactly one parameter or variable on each of {} and one variable on {}",
+                        kind.gekko(),
+                        ports[..ports.len() - 1].join(", "),
+                        ports[ports.len() - 1]
+                    ),
+                )
+                .entity(label),
+            );
+            continue;
+        };
+        let args: Vec<ExprId> = inputs
+            .iter()
+            .map(|(_, s)| match *s {
+                Sym::Var(id) => b.var(id),
+                Sym::Param(id) => b.param(id),
+                Sym::Const(v) => b.num(v),
+                Sym::Inter(e) => e,
+            })
+            .collect();
+        let t = b.add_table(table);
+        let f = match args.as_slice() {
+            [x] => b.table1(t, *x),
+            [x, y] => b.table2(t, *x, *y),
+            _ => unreachable!("spline ports have one or two inputs"),
+        };
+        let ye = b.var(out);
+        let arg_names: Vec<&str> = inputs.iter().map(|(n, _)| n.as_str()).collect();
+        b.equal(
+            ye,
+            f,
+            origin(
+                label,
+                Some(&format!("{out_name} = {name}({})", arg_names.join(", "))),
+            ),
+        );
+    }
+
     // ---- objectives -----------------------------------------------------------------------------
     for (k, src) in raw.objectives.iter().enumerate() {
         let label = format!("objective {}", k + 1);
@@ -1233,6 +1324,111 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         Ok(b.finish())
     } else {
         Err(ModelError { diagnostics: diags })
+    }
+}
+
+/// GEKKO spline objects (gekko.py 1.3.3 `cspline`, `bspline`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SplineKind {
+    Cubic,
+    BSpline,
+}
+
+impl SplineKind {
+    fn gekko(self) -> &'static str {
+        match self {
+            SplineKind::Cubic => "cspline",
+            SplineKind::BSpline => "bspline",
+        }
+    }
+
+    /// Connection attributes: the inputs, then the output.
+    fn ports(self) -> &'static [&'static str] {
+        match self {
+            SplineKind::Cubic => &["x_data", "y_data"],
+            SplineKind::BSpline => &["x", "y", "z"],
+        }
+    }
+
+    /// The table from the files the object wrote: `<name>.csv` (header `x_data,y_data`, then
+    /// one point per line) for cspline; `<name>_tx.csv`, `_ty.csv`, `_c.csv` (numbers) and
+    /// `_info.csv` (kx, ky, sf) for a bspline built from knots and coefficients.
+    fn read(self, name: &str, files: &BTreeMap<String, String>) -> Result<Table, Diagnostic> {
+        let bad = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg);
+        let file = |f: String| {
+            files.get(&f).ok_or_else(|| {
+                bad(format!(
+                    "the data of {} object '{name}' were not captured ({f} is missing)",
+                    self.gekko()
+                ))
+            })
+        };
+        let numbers = |f: &str, text: &str| -> Result<Vec<f64>, Diagnostic> {
+            text.split(|c: char| c == ',' || c.is_whitespace())
+                .filter(|t| !t.is_empty())
+                .map(|t| {
+                    t.parse::<f64>()
+                        .map_err(|_| bad(format!("{f}: '{t}' is not a number")))
+                })
+                .collect()
+        };
+        let as_model = |e: ModelError| {
+            e.diagnostics
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| bad(format!("invalid data for '{name}'")))
+        };
+        match self {
+            SplineKind::Cubic => {
+                let f = format!("{name}.csv");
+                let text = file(f.clone())?;
+                let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+                let header = lines.next().unwrap_or_default();
+                if header.replace(' ', "") != "x_data,y_data" {
+                    return Err(bad(format!("{f}: expected the header 'x_data,y_data'")));
+                }
+                let (mut x, mut y) = (Vec::new(), Vec::new());
+                for l in lines {
+                    match numbers(&f, l)?.as_slice() {
+                        [a, b] => {
+                            x.push(*a);
+                            y.push(*b);
+                        }
+                        _ => return Err(bad(format!("{f}: expected 'x,y' per line, got '{l}'"))),
+                    }
+                }
+                Table::natural_cubic(x, y).map_err(as_model)
+            }
+            SplineKind::BSpline => {
+                if files.contains_key(&format!("{name}_x.csv")) {
+                    return Err(Diagnostic::new(
+                        ErrorKind::UnsupportedFeature,
+                        format!(
+                            "bspline object '{name}' is built from raw data (data=True): fitting the smoothing spline is not supported yet; pass knots and coefficients (data=False)"
+                        ),
+                    )
+                    .feature("obj.bspline"));
+                }
+                let read = |suffix: &str| -> Result<Vec<f64>, Diagnostic> {
+                    let f = format!("{name}{suffix}");
+                    numbers(&f, file(f.clone())?)
+                };
+                let (tx, ty, c, info) = (
+                    read("_tx.csv")?,
+                    read("_ty.csv")?,
+                    read("_c.csv")?,
+                    read("_info.csv")?,
+                );
+                let degree = |v: Option<&f64>, axis: &str| match v {
+                    Some(&k) if k >= 1.0 && k == k.trunc() => Ok(k as usize),
+                    _ => Err(bad(format!(
+                        "{name}_info.csv: expected an integer degree in {axis}"
+                    ))),
+                };
+                let (kx, ky) = (degree(info.first(), "x")?, degree(info.get(1), "y")?);
+                Table::bspline2(tx, ty, c, kx, ky).map_err(as_model)
+            }
+        }
     }
 }
 

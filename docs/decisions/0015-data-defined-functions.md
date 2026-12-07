@@ -29,7 +29,9 @@ expressions would need conditionals the IR does not have.
 ## Consequences
 - New derivative rules are validated by `table_calls_agree_with_finite_differences`
   (gekko-rs-autodiff) and the FD tests in `table.rs`.
-- A B-spline is constant outside its knot span, so its derivative is discontinuous at the
-  boundary; a solve that ends there is at a kink (the same holds for APMonitor).
+- A B-spline is constant outside its knot span, but, as in APMonitor, its partials there are
+  those at the clamped point. The derivatives are then not those of the function (they are
+  consistent only inside); this is deliberate, to reproduce where APMonitor's solves end
+  (`test_bspline.py` reaches the variable bounds, which zero partials would not do).
 - `pwl` is not a table: APMonitor models it with slack variables and adds objective terms, which
   is a modeling choice to reproduce separately, not a function evaluation.

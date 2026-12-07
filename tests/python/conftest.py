@@ -50,10 +50,15 @@ class Guard:
 
     def assert_clean(self, m):
         assert self.calls == [], f"APMonitor-path GEKKO methods called: {self.calls}"
+        # Data files GEKKO's object methods (cspline, bspline, state_space) write when the user
+        # calls them, before any solve, are listed in m._extra_files; the Rust path reads them
+        # (ADR-0009) and does not write them.
+        objects = set(getattr(m, "_extra_files", None) or [])
         found = [
             os.path.basename(p)
             for pat in FORBIDDEN_GLOBS
             for p in glob.glob(os.path.join(m._path, pat))
+            if os.path.basename(p) not in objects
         ]
         assert found == [], f"APMonitor files present in {m._path}: {found}"
 

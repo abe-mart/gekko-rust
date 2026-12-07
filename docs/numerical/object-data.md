@@ -29,6 +29,12 @@ arguments clamped to the knot span, so the surface is constant outside. Rust is 
 `bisplev` with interior knots and degrees (3, 2) as well; APMonitor itself crashed (access
 violation) on a cubic spline with an interior knot and unequal knot counts, so only the
 Bézier-knot case is checked against APMonitor.
+Derivatives outside: `test_bspline.py` (minimize z over [-10, 10]², z = x y on [-1, 1]²)
+ends in APMonitor at x = 10.0000001, y = -10.0000001, z = -1: both variables at their bounds.
+With the surface constant there, zero partials would leave an interior point method in the
+middle of the flat region; APMonitor's end point is what the partials at the clamped point
+(∂z/∂x = y = -1, ∂z/∂y = x = 1) produce. Rust uses that convention (A-30); with zero partials
+it stopped at z = 1 from the same start.
 `m.bspline(..., data=True)` asks APMonitor to fit a smoothing spline (FITPACK `surfit` with
 `sf`); that fit is not implemented and is rejected before solving.
 
