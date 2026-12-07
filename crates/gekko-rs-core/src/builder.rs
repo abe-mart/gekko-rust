@@ -21,6 +21,7 @@ use crate::model::{
     Constant, Constraint, Control, ControlSpec, Estimate, EstimateSpec, Intermediate, Model,
     Objective, Origin, Parameter, ParameterRole, Pin, Sense, Values, Variable, VariableKind,
 };
+use crate::table::{Table, TableId};
 
 /// Incremental model construction.
 #[derive(Debug, Default)]
@@ -218,6 +219,55 @@ impl ModelBuilder {
             }
         }
         self.m.exprs.intern(Node::Call(f, a))
+    }
+
+    /// Register a data-defined function; expressions call it with [`Self::table1`] or
+    /// [`Self::table2`].
+    pub fn add_table(&mut self, t: Table) -> TableId {
+        self.m.tables.push(t);
+        TableId(self.m.tables.len() as u32 - 1)
+    }
+
+    /// One-argument table call `t(a)`.
+    ///
+    /// # Panics
+    /// If `t` does not exist or takes two arguments (programming error).
+    pub fn table1(&mut self, t: TableId, a: ExprId) -> ExprId {
+        let table = &self.m.tables[t.index()];
+        assert_eq!(
+            table.arity(),
+            1,
+            "table {t:?} takes {} arguments",
+            table.arity()
+        );
+        if let Some(x) = self.as_const(a) {
+            let v = table.eval1(x).0;
+            if v.is_finite() {
+                return self.num(v);
+            }
+        }
+        self.m.exprs.intern(Node::Table1(t, a))
+    }
+
+    /// Two-argument table call `t(a, b)`.
+    ///
+    /// # Panics
+    /// If `t` does not exist or takes one argument (programming error).
+    pub fn table2(&mut self, t: TableId, a: ExprId, b: ExprId) -> ExprId {
+        let table = &self.m.tables[t.index()];
+        assert_eq!(
+            table.arity(),
+            2,
+            "table {t:?} takes {} argument",
+            table.arity()
+        );
+        if let (Some(x), Some(y)) = (self.as_const(a), self.as_const(b)) {
+            let v = table.eval2(x, y).v;
+            if v.is_finite() {
+                return self.num(v);
+            }
+        }
+        self.m.exprs.intern(Node::Table2(t, a, b))
     }
 
     /// `a + b`

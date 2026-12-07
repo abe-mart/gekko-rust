@@ -366,6 +366,9 @@ pub struct Model {
     /// Constant objective terms added once to a transcribed model (not per node), such as the
     /// move cost of a fixed MV in IMODE 5. Only [`crate::transcribe`] gives them meaning.
     pub objective_constants: Vec<(f64, Origin)>,
+    /// Data-defined functions that [`crate::Node::Table1`] / [`crate::Node::Table2`] call
+    /// (splines, ADR-0015).
+    pub tables: Vec<crate::table::Table>,
 }
 
 impl Model {

@@ -76,8 +76,8 @@ pub struct DiffModel {
 fn children(op: &TapeOp) -> (Option<u32>, Option<u32>) {
     match *op {
         TapeOp::Const(_) | TapeOp::Var(_) | TapeOp::Param(_) => (None, None),
-        TapeOp::Neg(a) | TapeOp::Call(_, a) => (Some(a), None),
-        TapeOp::Bin(_, a, b) => (Some(a), Some(b)),
+        TapeOp::Neg(a) | TapeOp::Call(_, a) | TapeOp::Table1(_, a) => (Some(a), None),
+        TapeOp::Bin(_, a, b) | TapeOp::Table2(_, a, b) => (Some(a), Some(b)),
     }
 }
 
@@ -85,7 +85,8 @@ fn children(op: &TapeOp) -> (Option<u32>, Option<u32>) {
 fn hessian_operands(tape: &[TapeOp], op: &TapeOp, dep: &[bool]) -> Vec<u32> {
     match *op {
         TapeOp::Call(f, a) if !local::is_piecewise_linear(f) => vec![a],
-        TapeOp::Bin(BinaryOp::Mul | BinaryOp::Div, a, b) => vec![a, b],
+        TapeOp::Table1(_, a) => vec![a],
+        TapeOp::Bin(BinaryOp::Mul | BinaryOp::Div, a, b) | TapeOp::Table2(_, a, b) => vec![a, b],
         TapeOp::Bin(BinaryOp::Pow, a, b) => {
             if dep[b as usize] {
                 vec![a, b]
@@ -137,8 +138,10 @@ impl DiffModel {
                     true
                 }
                 TapeOp::Const(_) | TapeOp::Param(_) => false,
-                TapeOp::Neg(a) | TapeOp::Call(_, a) => dep[a as usize],
-                TapeOp::Bin(_, a, b) => dep[a as usize] || dep[b as usize],
+                TapeOp::Neg(a) | TapeOp::Call(_, a) | TapeOp::Table1(_, a) => dep[a as usize],
+                TapeOp::Bin(_, a, b) | TapeOp::Table2(_, a, b) => {
+                    dep[a as usize] || dep[b as usize]
+                }
             };
         }
 
@@ -271,6 +274,11 @@ impl DiffModel {
             }
             match tape[s] {
                 TapeOp::Call(f, a) if !local::is_piecewise_linear(f) => add_pairs(set(a), set(a)),
+                TapeOp::Table1(_, a) => add_pairs(set(a), set(a)),
+                TapeOp::Table2(_, a, b) => {
+                    let u = merge(set(a), set(b));
+                    add_pairs(&u, &u);
+                }
                 TapeOp::Bin(BinaryOp::Mul, a, b) => add_pairs(set(a), set(b)),
                 TapeOp::Bin(BinaryOp::Div, a, b) => {
                     add_pairs(set(a), set(b));
@@ -417,10 +425,21 @@ impl DiffModel {
         )
     }
 
+    fn table(&self, t: u32) -> &gekko_rs_core::Table {
+        &self.model.model().tables[t as usize]
+    }
+
+    fn table_name(&self, t: u32) -> String {
+        format!("table{t}")
+    }
+
     fn describe(&self, s: usize) -> String {
         match self.model.tape()[s] {
             TapeOp::Call(f, _) => format!("{}(...)", f.name()),
             TapeOp::Bin(op, _, _) => format!("operator '{}'", op.symbol()),
+            TapeOp::Table1(t, _) | TapeOp::Table2(t, _, _) => {
+                format!("{}(...)", self.table_name(t))
+            }
             other => format!("{other:?}"),
         }
     }
@@ -433,6 +452,11 @@ impl DiffModel {
             TapeOp::Const(_) | TapeOp::Var(_) | TapeOp::Param(_) => (0.0, 0.0),
             TapeOp::Neg(_) => (-1.0, 0.0),
             TapeOp::Call(f, a) => (local::d1(f, v[a as usize], v[s]), 0.0),
+            TapeOp::Table1(t, a) => (self.table(t).eval1(v[a as usize]).1, 0.0),
+            TapeOp::Table2(t, a, b) => {
+                let p = self.table(t).eval2(v[a as usize], v[b as usize]);
+                (p.dx, p.dy)
+            }
             TapeOp::Bin(op, a, b) => {
                 let (x, y) = (v[a as usize], v[b as usize]);
                 match op {
@@ -573,7 +597,7 @@ impl DiffModel {
                 TapeOp::Var(k) => dir[k as usize],
                 _ if !self.dep[s] => 0.0,
                 TapeOp::Neg(a) => -tan[a as usize],
-                TapeOp::Call(_, a) => {
+                TapeOp::Call(_, a) | TapeOp::Table1(_, a) => {
                     let ta = tan[a as usize];
                     if ta == 0.0 {
                         0.0
@@ -581,7 +605,7 @@ impl DiffModel {
                         self.partials(s, v)?.0 * ta
                     }
                 }
-                TapeOp::Bin(_, a, b) => {
+                TapeOp::Bin(_, a, b) | TapeOp::Table2(_, a, b) => {
                     let (ta, tb) = (tan[a as usize], tan[b as usize]);
                     if ta == 0.0 && tb == 0.0 {
                         0.0
@@ -724,6 +748,23 @@ impl DiffModel {
                     (0.0, 0.0)
                 } else {
                     (local::d2(f, v[a as usize], v[s]) * ta, 0.0)
+                }
+            }
+            TapeOp::Table1(t, a) => {
+                let ta = tan[a as usize];
+                if ta == 0.0 || w == 0.0 {
+                    (0.0, 0.0)
+                } else {
+                    (self.table(t).eval1(v[a as usize]).2 * ta, 0.0)
+                }
+            }
+            TapeOp::Table2(t, a, b) => {
+                let (ta, tb) = (tan[a as usize], tan[b as usize]);
+                if w == 0.0 || (ta == 0.0 && tb == 0.0) {
+                    (0.0, 0.0)
+                } else {
+                    let p = self.table(t).eval2(v[a as usize], v[b as usize]);
+                    (p.dxx * ta + p.dxy * tb, p.dxy * ta + p.dyy * tb)
                 }
             }
             TapeOp::Bin(op, a, b) => {

@@ -103,6 +103,21 @@ pub fn eval_func(f: Func, x: f64) -> Result<f64, DomainFault> {
     finite(v, || format!("{}({x})", f.name()))
 }
 
+/// A table call must name an existing table with that many arguments.
+fn check_table(model: &Model, t: crate::table::TableId, arity: usize) -> Result<(), ModelError> {
+    match model.tables.get(t.index()) {
+        Some(x) if x.arity() == arity => Ok(()),
+        _ => Err(Diagnostic::new(
+            ErrorKind::InvalidModel,
+            format!(
+                "table {} is missing or does not take {arity} argument(s)",
+                t.0
+            ),
+        )
+        .into()),
+    }
+}
+
 fn finite(v: f64, what: impl FnOnce() -> String) -> Result<f64, DomainFault> {
     if v.is_finite() {
         Ok(v)
@@ -131,6 +146,10 @@ pub enum TapeOp {
     Bin(BinaryOp, u32, u32),
     /// Elementary function of a slot.
     Call(Func, u32),
+    /// One-argument table (index into [`Model::tables`]) of a slot.
+    Table1(u32, u32),
+    /// Two-argument table of two slots.
+    Table2(u32, u32, u32),
 }
 
 use TapeOp as Instr;
@@ -204,14 +223,7 @@ impl CompiledModel {
                         continue;
                     }
                     owner_by_node[i] = Some(mk(k));
-                    match model.exprs.node(e) {
-                        Node::Unary(_, a) | Node::Call(_, a) => stack.push(a),
-                        Node::Binary(_, a, b) => {
-                            stack.push(a);
-                            stack.push(b);
-                        }
-                        _ => {}
-                    }
+                    stack.extend(model.exprs.node(e).children().into_iter().flatten());
                 }
             }
         }
@@ -231,6 +243,14 @@ impl CompiledModel {
                 Node::Unary(UnaryOp::Neg, a) => Instr::Neg(s(a)),
                 Node::Binary(op, a, b) => Instr::Bin(op, s(a), s(b)),
                 Node::Call(f, a) => Instr::Call(f, s(a)),
+                Node::Table1(t, a) => {
+                    check_table(&model, t, 1)?;
+                    Instr::Table1(t.0, s(a))
+                }
+                Node::Table2(t, a, b) => {
+                    check_table(&model, t, 2)?;
+                    Instr::Table2(t.0, s(a), s(b))
+                }
                 Node::Deriv(v) => {
                     let mut d = Diagnostic::new(
                         ErrorKind::UnsupportedFeature,
@@ -355,6 +375,16 @@ impl CompiledModel {
                 Instr::Neg(a) => Ok(-v[a as usize]),
                 Instr::Bin(op, a, b) => eval_binary(op, v[a as usize], v[b as usize]),
                 Instr::Call(f, a) => eval_func(f, v[a as usize]),
+                Instr::Table1(t, a) => {
+                    let x = v[a as usize];
+                    let r = self.model.tables[t as usize].eval1(x).0;
+                    finite(r, || format!("table{t}({x})"))
+                }
+                Instr::Table2(t, a, b) => {
+                    let (x, y) = (v[a as usize], v[b as usize]);
+                    let r = self.model.tables[t as usize].eval2(x, y).v;
+                    finite(r, || format!("table{t}({x}, {y})"))
+                }
             };
             match r {
                 Ok(val) => v[i] = val,

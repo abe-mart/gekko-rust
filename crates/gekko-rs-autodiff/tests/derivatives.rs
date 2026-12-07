@@ -164,7 +164,68 @@ fn lagrangian(c: &Case, sigma: f64, lambda: &[f64], x: &[f64]) -> f64 {
 fn random_models_all_modes_agree_with_finite_differences() {
     for seed in 1..=40u64 {
         let c = random_case(seed, 5, 4, 5);
-        let (n, m) = (c.x.len(), 4);
+        check_all_modes(&c, 4, seed);
+    }
+}
+
+/// Spline tables (ADR-0015) inside larger expressions: every derivative mode against finite
+/// differences, with the arguments kept inside the spline data so the functions are C².
+#[test]
+fn table_calls_agree_with_finite_differences() {
+    use gekko_rs_core::Table;
+    let mut b = ModelBuilder::new();
+    let cub = b.add_table(
+        Table::natural_cubic(
+            vec![-3.0, -1.0, 0.0, 0.5, 2.0, 4.0],
+            vec![1.0, -0.5, 0.25, 2.0, 1.0, -1.0],
+        )
+        .unwrap(),
+    );
+    let k = vec![-5.0, -5.0, -5.0, -5.0, -1.0, 2.0, 5.0, 5.0, 5.0, 5.0];
+    let c: Vec<f64> = (0..36).map(|i| ((i * 5 % 7) as f64 - 3.0) / 2.0).collect();
+    let bs = b.add_table(Table::bspline2(k.clone(), k, c, 3, 3).unwrap());
+    let xs: Vec<ExprId> = (0..3)
+        .map(|i| {
+            let v = b.variable(format!("x{i}"), 0.0, None, None);
+            b.var(v)
+        })
+        .collect();
+    let q = b.parameter("p", 0.7, None, None);
+    let pe = b.param(q);
+    // Constraints: t1(x0 * x1) - x2, t2(x0, sin(x1) + p) * x2, t1(t2(x2, x0)).
+    let prod = b.mul(xs[0], xs[1]);
+    let t1 = b.table1(cub, prod);
+    let r1 = b.sub(t1, xs[2]);
+    let sn = b.call(Func::Sin, xs[1]);
+    let arg = b.add(sn, pe);
+    let t2 = b.table2(bs, xs[0], arg);
+    let r2 = b.mul(t2, xs[2]);
+    let inner = b.table2(bs, xs[2], xs[0]);
+    let r3 = b.table1(cub, inner);
+    for (i, e) in [r1, r2, r3].into_iter().enumerate() {
+        let z = b.num(0.0);
+        b.equal(e, z, origin(format!("equation {}", i + 1), None));
+    }
+    let sq = b.mul(t2, t2);
+    let o = b.add(sq, t1);
+    b.objective(o, Sense::Minimize, origin("objective 1", None));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    for (k, x) in [[0.4, -0.9, 0.3], [-1.2, 0.8, 1.7], [0.9, 1.1, -0.6]]
+        .into_iter()
+        .enumerate()
+    {
+        let c = Case {
+            d: d.clone(),
+            x: x.to_vec(),
+            p: vec![0.7],
+        };
+        check_all_modes(&c, 3, 1000 + k as u64);
+    }
+}
+
+fn check_all_modes(c: &Case, m: usize, seed: u64) {
+    {
+        let n = c.x.len();
         let comp = c.d.compiled();
         let mut ws = c.d.workspace();
 
@@ -241,7 +302,7 @@ fn random_models_all_modes_agree_with_finite_differences() {
             c.d.hvp(&c.x, &c.p, sigma, &lambda, &e, &mut ws, col)
                 .unwrap();
         }
-        let lag = |y: &[f64]| lagrangian(&c, sigma, &lambda, y);
+        let lag = |y: &[f64]| lagrangian(c, sigma, &lambda, y);
         for i in 0..n {
             for j in 0..=i {
                 close(

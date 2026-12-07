@@ -1,0 +1,43 @@
+# Data-defined GEKKO objects: cspline, bspline, pwl
+
+**Status:** cspline and bspline (knots form) semantics settled (A-29, A-30); pwl open.
+IR design: [ADR-0015](../decisions/0015-data-defined-functions.md). Data files: ADR-0009.
+
+## Evidence
+
+APMonitor 1.0.3 (the local reference build, ADR-0011) was run once in the reference
+environment by the probe scripts in `tools/reference/probes/` (`python -I <script> out.json`).
+These are one-off probes, not CI fixtures; their numbers are copied into the tests named below
+with independent references where one exists.
+
+### cspline (A-29)
+
+`cspline_probe.py` evaluates the `gekko_examples.ipynb` spline (x = 0..5) at 50 points in
+[-1, 6] with IMODE 2. APMonitor equals `scipy.interpolate.CubicSpline(bc_type="natural")`
+(scipy 1.18.1) to 4.5e-11 inside the data and 4.7e-12 outside; not-a-knot (0.087) and clamped
+(0.047) do not fit. So: natural cubic spline, and outside the data the first and last cubic
+pieces continue. GEKKO sorts the data; equal x values are an error in Rust.
+Tests: `table::tests::natural_cubic_matches_scipy_inside_and_outside` and the derivative FD
+tests in `gekko-rs-core`.
+
+### bspline with knots and coefficients (A-30)
+
+`bspline_probe.py` evaluates `test_bspline.py`'s first spline (bicubic, Bézier knots on
+[-1, 1]², coefficients of z = x y) at 20 random points inside and 6 outside. APMonitor equals
+FITPACK `bisplev` (scipy 1.18.1) at every point: coefficient `c[i*(ny-ky-1)+j]` and the
+arguments clamped to the knot span, so the surface is constant outside. Rust is checked against
+`bisplev` with interior knots and degrees (3, 2) as well; APMonitor itself crashed (access
+violation) on a cubic spline with an interior knot and unequal knot counts, so only the
+Bézier-knot case is checked against APMonitor.
+`m.bspline(..., data=True)` asks APMonitor to fit a smoothing spline (FITPACK `surfit` with
+`sf`); that fit is not implemented and is rejected before solving.
+
+### pwl (open)
+
+`pwl_probe.py`: APMonitor's y values are the piecewise-linear interpolant, continued linearly
+outside the data, but the objective gains a term the user did not write. For data
+x = (1, 2, 3, 3.5, 4, 5) the reported objective with no `Obj` is 5.5 at x = 4.5, 6.5 at 1.5
+and 12.5 at 0, which equals Σ |x − x_i| over the interior break points. With `Minimize(y)`
+APMonitor reports x = 3, y = 0 and objective 3.5, which is not a point of the function (y(3) = 2),
+so its slack formulation is not exact under optimization. Reproducing that is a modeling choice
+for the owner; `pwl` stays unsupported until then.

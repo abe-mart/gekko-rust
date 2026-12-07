@@ -211,6 +211,15 @@ fn map_nodes(
                 let a = get(&out, a);
                 b.call(f, a)
             }
+            // Tables keep their ids: every transcribed model copies `src.tables` in order.
+            Node::Table1(t, a) => {
+                let a = get(&out, a);
+                b.table1(t, a)
+            }
+            Node::Table2(t, x, y) => {
+                let (x, y) = (get(&out, x), get(&out, y));
+                b.table2(t, x, y)
+            }
         });
     }
     Ok(out)
@@ -241,6 +250,9 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
     }
     let m = nodes - 1; // nodes per interval after t_{k-1}
     let mut b = ModelBuilder::new();
+    for t in &src.tables {
+        b.add_table(t.clone());
+    }
 
     // ---- parameters: one copy per grid point ------------------------------------------------
     let mut params: Vec<Vec<ParameterId>> = Vec::new();
@@ -749,6 +761,9 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
         ));
     }
     let mut b = ModelBuilder::new();
+    for t in &src.tables {
+        b.add_table(t.clone());
+    }
     let row = |what: &str, v: &Values, k: usize| value_at(v, k, rows, what);
     let mut params: Vec<Vec<ParameterId>> = Vec::new();
     for p in src.parameters.values() {

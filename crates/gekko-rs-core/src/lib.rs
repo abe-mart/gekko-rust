@@ -8,6 +8,7 @@
 //! * [`builder`] — the only way to construct a [`model::Model`]; applies safe simplifications.
 //! * [`compile`] — turns a model into a reusable evaluation tape ([`compile::CompiledModel`]).
 //! * [`diag`] — structured diagnostics and errors shared by all layers.
+//! * [`table`] — data-defined functions (splines) that expressions can call.
 //! * [`transcribe`] — collocation on finite elements: a dynamic model becomes a static one.
 //!
 //! This crate must never depend on GEKKO, APMonitor, or Python (spec Rule 9).
@@ -18,6 +19,7 @@ pub mod diag;
 pub mod expr;
 pub mod ids;
 pub mod model;
+pub mod table;
 pub mod transcribe;
 
 pub use builder::ModelBuilder;
@@ -26,6 +28,7 @@ pub use diag::{Diagnostic, ErrorKind, ModelError};
 pub use expr::{BinaryOp, ExprArena, Func, Node, UnaryOp};
 pub use ids::*;
 pub use model::Model;
+pub use table::{Partials2, Table, TableId};
 
 /// IR schema version (see ADR-0006).
 pub const IR_SCHEMA_VERSION: &str = "ir/0";

@@ -6,6 +6,7 @@
 //! the stack).
 
 use crate::ids::{ExprId, ParameterId, VariableId};
+use crate::table::TableId;
 use std::collections::HashMap;
 
 /// Unary operators.
@@ -154,6 +155,21 @@ pub enum Node {
     Call(Func, ExprId),
     /// Time derivative of a variable (only valid after dynamic transcription, Phase 5).
     Deriv(VariableId),
+    /// One-argument data-defined function [`crate::Model::tables`]`[t](a)` (ADR-0015).
+    Table1(TableId, ExprId),
+    /// Two-argument data-defined function [`crate::Model::tables`]`[t](a, b)` (ADR-0015).
+    Table2(TableId, ExprId, ExprId),
+}
+
+impl Node {
+    /// Child expressions, in operand order.
+    pub fn children(self) -> [Option<ExprId>; 2] {
+        match self {
+            Node::Const(_) | Node::Var(_) | Node::Param(_) | Node::Deriv(_) => [None, None],
+            Node::Unary(_, a) | Node::Call(_, a) | Node::Table1(_, a) => [Some(a), None],
+            Node::Binary(_, a, b) | Node::Table2(_, a, b) => [Some(a), Some(b)],
+        }
+    }
 }
 
 /// Hashable key for hash-consing (constants compared by bit pattern).
@@ -166,6 +182,8 @@ enum Key {
     Binary(BinaryOp, ExprId, ExprId),
     Call(Func, ExprId),
     Deriv(VariableId),
+    Table1(TableId, ExprId),
+    Table2(TableId, ExprId, ExprId),
 }
 
 impl From<Node> for Key {
@@ -178,6 +196,8 @@ impl From<Node> for Key {
             Node::Binary(o, a, b) => Key::Binary(o, a, b),
             Node::Call(f, a) => Key::Call(f, a),
             Node::Deriv(v) => Key::Deriv(v),
+            Node::Table1(t, a) => Key::Table1(t, a),
+            Node::Table2(t, a, b) => Key::Table2(t, a, b),
         }
     }
 }
@@ -202,13 +222,8 @@ impl ExprArena {
     pub fn intern(&mut self, node: Node) -> ExprId {
         let n = self.nodes.len() as u32;
         let check = |c: ExprId| assert!(c.0 < n, "child {c:?} does not exist");
-        match node {
-            Node::Unary(_, a) | Node::Call(_, a) => check(a),
-            Node::Binary(_, a, b) => {
-                check(a);
-                check(b)
-            }
-            _ => {}
+        for c in node.children().into_iter().flatten() {
+            check(c);
         }
         let key = Key::from(node);
         if let Some(&id) = self.index.get(&key) {
@@ -250,13 +265,8 @@ impl ExprArena {
             if !mark[i] {
                 continue;
             }
-            match self.nodes[i] {
-                Node::Unary(_, a) | Node::Call(_, a) => mark[a.index()] = true,
-                Node::Binary(_, a, b) => {
-                    mark[a.index()] = true;
-                    mark[b.index()] = true;
-                }
-                _ => {}
+            for c in self.nodes[i].children().into_iter().flatten() {
+                mark[c.index()] = true;
             }
         }
         mark
@@ -286,6 +296,10 @@ impl ExprArena {
                     format!("({}{}{})", get(&text, a), op.symbol(), get(&text, b))
                 }
                 Node::Call(f, a) => format!("{}({})", f.name(), get(&text, a)),
+                Node::Table1(t, a) => format!("table{}({})", t.0, get(&text, a)),
+                Node::Table2(t, a, b) => {
+                    format!("table{}({},{})", t.0, get(&text, a), get(&text, b))
+                }
             };
             text[i] = Some(s);
         }
