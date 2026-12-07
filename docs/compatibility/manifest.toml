@@ -893,6 +893,8 @@ target_phase = 5
 tests = [
   "tests/python/test_dynamic.py::test_hw_collocation_implicit_euler",
   "tests/python/test_dynamic.py::test_oscillator_high_order",
+  "tests/python/test_dynamic.py::test_imode4_locally_infeasible_retries_from_sequential_start",
+  "tests/python/test_dynamic.py::test_imode4_no_retry_when_first_solve_converges_or_coldstart_2",
   "crates/gekko-rs-solvers/tests/collocation.rs::stiff_cstr_simulation",
 ]
 limitations = "Simultaneous simulation by Gauss–Lobatto collocation (docs/numerical/collocation.md); MEAS and time-dependent objects (arx, delay, ...) rejected; 15/22 upstream IMODE 4 models match local APMonitor references (reference-agreement.md)"

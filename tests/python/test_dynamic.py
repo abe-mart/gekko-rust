@@ -545,3 +545,76 @@ def test_state_space_matrices_missing_is_reported(no_apmonitor, ext):
         gekko_rust.solve(m, disp=False)
     assert any(".a.txt is missing" in d["message"] for d in ei.value.diagnostics)
     no_apmonitor.assert_clean(m)
+
+
+# ---- IMODE 4 retry from the sequential start (A-31) --------------------------------------------
+
+
+def _vdp(m, horizon, npts):
+    m.time = np.linspace(0, horizon, npts)
+    x1 = m.Var(value=2.0)
+    x2 = m.Var(value=0.0)
+    m.Equation(x1.dt() == x2)
+    m.Equation(x2.dt() == (1 - x1**2) * x2 - x1)
+    m.options.IMODE = 4
+    m.options.NODES = 2
+    return x1, x2
+
+
+def _vdp_implicit_euler(horizon, npts):
+    # Independent reference: the same NODES = 2 (implicit Euler) discretization, stepped one
+    # interval at a time with Newton's method on the 2x2 step equations.
+    h = horizon / (npts - 1)
+    xs = [np.array([2.0, 0.0])]
+    for _ in range(npts - 1):
+        prev = xs[-1]
+        z = prev.copy()
+        for _ in range(50):
+            a, b = z
+            r = np.array([a - prev[0] - h * b, b - prev[1] - h * ((1 - a * a) * b - a)])
+            jac = np.array([[1.0, -h], [-h * (-2 * a * b - 1), 1 - h * (1 - a * a)]])
+            dz = np.linalg.solve(jac, -r)
+            z = z + dz
+            if np.max(np.abs(dz)) < 1e-14:
+                break
+        xs.append(z)
+    return np.array(xs)
+
+
+def test_imode4_locally_infeasible_retries_from_sequential_start(no_apmonitor, ext, capsys):
+    # Van der Pol (mu = 1) on [0, 20], 201 points: the simultaneous solve from GEKKO's constant
+    # start ends locally_infeasible; one retry from the COLDSTART = 2 sequential start solves the
+    # same problem (A-31). APMonitor solves it directly (115 IPOPT iterations, bench/README.md).
+    m = GEKKO(remote=False)
+    x1, x2 = _vdp(m, 20.0, 201)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=True)
+    res = m._rust_result
+    assert res.success and res.retry is not None
+    assert res.retry["first_status"] == "locally_infeasible"
+    assert res.retry["sequential"] == (200, None)
+    assert res.iterations >= res.retry["first_iterations"]
+    assert "retried once from the sequential start (A-31)" in capsys.readouterr().out
+    # The solve stops at step residuals below tol = 1e-6 (here 9.5e-7); over 200 steps of this
+    # oscillator they propagate to about 5e-6 in the states, so 1e-4 is a safe bound.
+    ref = _vdp_implicit_euler(20.0, 201)
+    assert np.max(np.abs(np.array(x1.value) - ref[:, 0])) < 1e-4
+    assert np.max(np.abs(np.array(x2.value) - ref[:, 1])) < 1e-4
+    assert m.options.APPSTATUS == 1
+    assert m.options.COLDSTART == 0  # the user's option is not changed
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode4_no_retry_when_first_solve_converges_or_coldstart_2(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    _vdp(m, 5.0, 51)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m._rust_result.retry is None
+    m = GEKKO(remote=False)
+    _vdp(m, 20.0, 201)
+    m.options.COLDSTART = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m._rust_result.retry is None and m._rust_result.cold_start == (200, None)
+    no_apmonitor.assert_clean(m)

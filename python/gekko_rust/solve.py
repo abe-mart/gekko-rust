@@ -90,6 +90,9 @@ class RustSolveResult:
         # Dynamic modes (IMODE 4): the time grid and each GEKKO entity's values on it.
         # COLDSTART = 2: (intervals solved one at a time, interval that failed), else None.
         self.cold_start = getattr(compiled, "cold_start", None)
+        # IMODE 4 retry from the sequential start (A-31): the first attempt's status and
+        # iterations, or None when there was no retry.
+        self.retry: dict | None = None
         self.time: list | None = None
         self.trajectories: dict = {}
         time = compiled.time
@@ -155,6 +158,13 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
         n, failed = cold
         state = f"stopped at interval {failed}" if failed is not None else "all converged"
         print(f" COLDSTART=2: sequential start over {n} interval(s), {state}")
+    if res.retry is not None:
+        rt = res.retry
+        start = "solved" if rt["sequential_status"] == "converged" else rt["sequential_status"]
+        print(
+            f" IMODE 4: first solve ended {rt['first_status']} after {rt['first_iterations']}"
+            f" iteration(s); retried once from the sequential start (A-31), start {start}"
+        )
     print("-" * 74)
     print(" iter    objective      inf_pr    inf_du   lg(mu)  lg(rg)  alpha_du  alpha_pr  ls")
     for r in res.log:
@@ -292,7 +302,17 @@ def solve(
         algorithm=algorithm,
         linear_solver=linear_solver,
     )
+    retry = None
+    if algorithm == "filter" and not report["success"]:
+        retried = _sequential_retry(raw, compiled, report, options, linear_solver)
+        if retried is not None:
+            report, retry = retried
     res = RustSolveResult(report, compiled, p, options)
+    res.retry = retry
+    if retry is not None:
+        # ITERATIONS and SOLVETIME count every solve of the retry, not only the last.
+        res.iterations += retry["extra_iterations"]
+        res.solve_time += retry["extra_solve_time"]
     m._rust_result = res
     if disp:
         _print_log(res, compiled)
@@ -314,11 +334,62 @@ def solve(
         _set_output(m, "APPSTATUS", 0)
         _set_output(m, "SOLVESTATUS", 0)
         if debug >= 1:
+            after = " after one retry from the sequential start (A-31)" if retry else ""
             raise SolveError(
-                f"@error: Solution Not Found (gekko_rust status '{res.status}': {res.message})",
+                f"@error: Solution Not Found (gekko_rust status '{res.status}': {res.message})"
+                f"{after}",
                 res,
             )
     return res
+
+
+def _global(raw: dict, name: str, default: float) -> float:
+    try:
+        return float(raw.get("global_options", {}).get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _sequential_retry(raw: dict, compiled: Any, report: dict, options: dict, linear_solver: str):
+    """IMODE 4 only (assumption A-31): a simulation whose simultaneous solve ends
+    ``locally_infeasible`` from GEKKO's starting point is solved once more, starting from the
+    interval-by-interval solution that COLDSTART = 2 computes (``gekko_rs_solvers::sequential``).
+
+    The problem is not changed: the sequential start comes from a COLDSTART = 2 compilation of
+    the same raw model, and the final solve is the original compiled model's, started from that
+    point. Returns ``(report, retry info)`` or None (no retry: other mode or status, COLDSTART
+    already 2, or the COLDSTART = 2 compilation does not have the same variables).
+    """
+    if report["status"] != "locally_infeasible":
+        return None
+    if int(_global(raw, "IMODE", 3)) != 4 or _global(raw, "COLDSTART", 0) >= 2:
+        return None
+    raw2 = dict(raw, global_options=dict(raw["global_options"], COLDSTART=2))
+    seq = _native.compile_raw(raw2, "solve")
+    if list(seq.variable_names) != list(compiled.variable_names):
+        return None
+    kw = dict(
+        tol=options["tol"],
+        max_iter=options["max_iter"],
+        max_time=options["max_time"],
+        linear_solver=linear_solver,
+    )
+    start = seq.solve(log=False, **kw)
+    retry = {
+        "first_status": report["status"],
+        "first_iterations": report["iterations"],
+        "sequential": getattr(seq, "cold_start", None),
+        "sequential_status": start["status"],
+    }
+    if not start["success"]:
+        # The retry failed too: keep the first report and say so.
+        retry["extra_iterations"] = start["iterations"]
+        retry["extra_solve_time"] = start["solve_time"]
+        return report, retry
+    second = compiled.solve(x=list(start["x"]), log=True, **kw)
+    retry["extra_iterations"] = report["iterations"] + start["iterations"]
+    retry["extra_solve_time"] = report["solve_time"] + start["solve_time"]
+    return second, retry
 
 
 # ---- SOLVER_EXTENSION = "RUST" dispatch (ADR-0005) --------------------------------------------
