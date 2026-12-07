@@ -30,9 +30,20 @@ Derivatives are with respect to `x` only; parameter sensitivities are a later ph
   `D(s)` is the variable set of slot `s`. This is exact structurally because
   `∇²L = Σ_s ā_s Σ_{j,k} ∂²φ_s/∂u_j∂u_k ∇u_j ∇u_kᵀ` and `∇u_j` is supported on `D(u_j)`.
 - Both are computed once; nnz order is the stable handle a solver uses for matrix entries.
-- **Coloring:** greedy distance-2 coloring of the symmetric pattern (columns sharing a row get
-  different colors), so for each lower entry `(i,j)` the HVP with seed `Σ_{k∈color(j)} e_k` has
-  row `i` equal to `H_ij`. Number of HVPs = number of colors ≤ n (Gebremedhin, Manne, Pothen 2005).
+- **Coloring** (`coloring.rs`): two candidates, the one with fewer colors is used.
+  - Greedy distance-2 coloring of the symmetric pattern (columns sharing a row get different
+    colors): for each lower entry `(i,j)` the HVP with seed `Σ_{k∈color(j)} e_k` has row `i`
+    equal to `H_ij`.
+  - Greedy star coloring of the off-diagonal graph, largest degree first (Gebremedhin, Manne,
+    Pothen 2005, §4.2, Algorithm 4.1): every two-colored subgraph is a set of stars, so each
+    entry is read directly from row `i` of color(j)'s HVP or row `j` of color(i)'s. This matters
+    when one variable couples with all others (a free final time scaling every collocation
+    equation gives an arrowhead Hessian): distance-2 colors grow with the time grid, star
+    coloring stays small (Jennings, n = 4505: 1501 → 2 HVPs, solve 10.1 s → 0.18 s, measured
+    2026-12-07).
+  - Every entry's recovery is checked structurally when the model is analyzed (exactly one
+    column of the read color is nonzero in the read row); a coloring that fails is not used.
+    Star coloring stops at a work limit (dense Hessians), keeping distance-2.
 
 ## 3. Elementary rules and domain policy
 
@@ -73,6 +84,6 @@ supported analytic implementations; it would need a complex evaluator).
 - Jacobian rows use per-row sub-graphs; sub-graph lists cost O(Σ row sub-graph sizes), which
   duplicates shared intermediates across rows. Forward mode with column coloring (CPR) is the
   alternative for wide shared graphs.
-- Hessian recovery is direct (distance-2); star/acyclic coloring with substitution needs fewer
-  HVPs and is a Phase 4 option.
+- Hessian recovery is direct (distance-2 or star); acyclic coloring with substitution can need
+  fewer HVPs still and is not implemented.
 - Each Python call allocates a workspace; the Rust API does not.

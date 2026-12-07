@@ -10,7 +10,7 @@
 //! | Jacobian-vector product | one forward tangent sweep | O(tape) |
 //! | Vector-Jacobian product | one reverse sweep | O(tape) |
 //! | Lagrangian Hessian-vector product | forward-over-reverse (tangent sweep + second-order adjoint sweep) | O(tape) |
-//! | Lagrangian Hessian values (lower CSR) | one HVP per color of a distance-2 column coloring, direct recovery | O(colors · tape) |
+//! | Lagrangian Hessian values (lower CSR) | one HVP per color of a distance-2 or star column coloring (fewer colors wins), direct recovery | O(colors · tape) |
 //!
 //! Sparsity patterns are structural, computed once in [`DiffModel::new`], and never rebuilt
 //! during evaluation. Value arrays follow the patterns' stable nnz order.
@@ -18,7 +18,7 @@
 //! References: A. Griewank and A. Walther, *Evaluating Derivatives*, 2nd ed., SIAM 2008
 //! (forward/reverse modes ch. 3–4, second-order adjoints ch. 5); A. H. Gebremedhin, F. Manne,
 //! A. Pothen, "What color is your Jacobian?", SIAM Review 47(4), 2005 (distance-2 coloring for
-//! direct Hessian recovery).
+//! direct Hessian recovery, and star coloring, §4.2 and Algorithm 4.1 there).
 //!
 //! Domain policy: any non-finite local derivative on a path that depends on the variables is a
 //! [`gekko_rs_core::ErrorKind::DomainEvaluationError`]; nothing is clamped or zeroed. The only
@@ -28,6 +28,7 @@
 
 #![allow(clippy::result_large_err)] // ModelError is the cold error path, as in gekko-rs-gekko.
 
+mod coloring;
 pub mod local;
 pub mod pattern;
 
@@ -67,10 +68,10 @@ pub struct DiffModel {
     row_vars: Vec<(u32, u32)>,
     row_vars_ptr: Vec<usize>,
     hess: CsrPattern,
-    /// Columns grouped by color (distance-2 coloring of the symmetric Hessian pattern).
+    /// Columns grouped by color (see the `coloring` module).
     color_cols: Vec<Vec<u32>>,
-    /// Lower-triangle nnz indices recovered from each color's HVP.
-    color_nnz: Vec<Vec<u32>>,
+    /// Per color: `(lower-triangle nnz index, HVP row that holds it)`.
+    color_nnz: Vec<Vec<(u32, u32)>>,
 }
 
 fn children(op: &TapeOp) -> (Option<u32>, Option<u32>) {
@@ -302,8 +303,11 @@ impl DiffModel {
         }
         let hess = CsrPattern::from_rows(nvar, &hrows);
 
-        // Distance-2 greedy coloring of the symmetric pattern: two columns that share a row
-        // get different colors, so each HVP with a color's seed recovers its entries directly.
+        // Hessian coloring for compressed evaluation: one HVP per color, every lower-triangle
+        // entry read directly from one HVP (no substitution). Two candidates, the one with fewer
+        // colors is kept (see `coloring`): the distance-2 coloring of the pattern, and a star
+        // coloring, which needs far fewer colors when one variable couples with all others
+        // (a free final time scales every collocation equation: arrowhead Hessian).
         let mut sym: Vec<Vec<u32>> = vec![Vec::new(); nvar];
         for &(i, j) in &pairs {
             sym[i as usize].push(j);
@@ -311,41 +315,7 @@ impl DiffModel {
                 sym[j as usize].push(i);
             }
         }
-        let mut color = vec![u32::MAX; nvar];
-        let mut forbidden: Vec<usize> = Vec::new();
-        let mut color_cols: Vec<Vec<u32>> = Vec::new();
-        for j in 0..nvar {
-            if sym[j].is_empty() {
-                continue;
-            }
-            // Column j's rows are sym[j]; any column sharing one of those rows conflicts.
-            for &row in &sym[j] {
-                for &k in &sym[row as usize] {
-                    let c = color[k as usize];
-                    if c != u32::MAX {
-                        if forbidden.len() <= c as usize {
-                            forbidden.resize(c as usize + 1, usize::MAX);
-                        }
-                        forbidden[c as usize] = j;
-                    }
-                }
-            }
-            let c = (0..)
-                .find(|&c| forbidden.get(c).copied() != Some(j))
-                .unwrap();
-            if color_cols.len() <= c {
-                color_cols.push(Vec::new());
-            }
-            color[j] = c as u32;
-            color_cols[c].push(j as u32);
-        }
-        let mut color_nnz: Vec<Vec<u32>> = vec![Vec::new(); color_cols.len()];
-        for i in 0..nvar {
-            for k in hess.row_ptr[i]..hess.row_ptr[i + 1] {
-                let j = hess.col_idx[k];
-                color_nnz[color[j as usize] as usize].push(k as u32);
-            }
-        }
+        let (color_cols, color_nnz) = coloring::hessian_seeds(&hess, &sym);
 
         Self {
             model,
@@ -844,9 +814,8 @@ impl DiffModel {
             if res.is_err() {
                 break;
             }
-            for &k in nnz {
-                let row = self.row_of(k as usize);
-                out[k as usize] = hv[row];
+            for &(k, row) in nnz {
+                out[k as usize] = hv[row as usize];
             }
             for &j in cols {
                 dir[j as usize] = 0.0;
@@ -855,11 +824,6 @@ impl DiffModel {
         ws.dir = dir;
         ws.hv = hv;
         res
-    }
-
-    fn row_of(&self, k: usize) -> usize {
-        // row_ptr is non-decreasing; the row of entry k is the last i with row_ptr[i] <= k.
-        self.hess.row_ptr.partition_point(|&p| p <= k) - 1
     }
 }
 
