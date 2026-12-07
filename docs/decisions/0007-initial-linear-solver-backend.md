@@ -95,7 +95,7 @@ path. This is a sequencing change, not a scope cut; the owner may pull it back i
 ordering, an elimination tree and Davis's up-looking factorization (T. A. Davis, *Direct Methods
 for Sparse Linear Systems*, SIAM 2006, ch. 4), **without numerical pivoting**. It and the dense
 Bunch–Kaufman code sit behind one private `Kkt` type (`gekko-rs-solvers/src/kkt.rs`) selected by
-`SolveOptions.linear_solver`: `Auto` (default: dense when n + m ≤ 2000, sparse above), `Dense`,
+`SolveOptions.linear_solver`: `Auto` (default: dense when n + m ≤ 2000, sparse above; lowered to 50 on 2026-12-06, see the amendment below), `Dense`,
 `Sparse`. There is no switch on failure (Rule 2).
 
 **Why no pivoting is enough here.** Inertia correction makes the KKT matrix quasi-definite
@@ -130,3 +130,33 @@ inertia correction relies on. If a later phase (IMODE 5–9, large MPC horizons)
 the quasi-definite argument does not cover, `faer` is the first candidate to measure behind the
 same `Kkt` type. Spec §7.3's multifrontal method remains the long-term target for very large
 models; the up-looking code is simpler and fast enough at the sizes above.
+
+## Amendment (2026-12-06): `Auto` cutoff lowered from 2000 to 50
+
+**Measured** on Abe's PC (Ryzen 7 5700X, release build of `2f50d09` plus the fix below): every
+reference-corpus model (steady state, IMODE 4, IMODE 6) and the curated benchmark models with
+n + m ≤ 2000, each solved with `Dense` and with `Sparse` (best of 3 full solves). 266 models;
+ratio = sparse time / dense time, geometric mean per band:
+
+| n + m | models | sparse / dense | total dense | total sparse |
+|---|---:|---:|---:|---:|
+| < 10 | 157 | 1.19 | 14.6 ms | 16.8 ms |
+| 10–24 | 62 | 0.99 | 34.3 ms | 33.3 ms |
+| 25–99 | 6 | 0.85 | 2.8 ms | 2.0 ms |
+| 100–199 | 3 | 0.30 | 38 ms | 22 ms |
+| 200–399 | 13 | 0.06 | 0.87 s | 0.03 s |
+| 400–799 | 5 | 0.01 | 7.8 s | 0.07 s |
+| 800–2000 | 20 | 0.01 | 114 s | 0.78 s |
+
+The solve status was the same with both backends on all 266 models. Iteration counts differed on
+29 (mostly 1 vs 2 iterations; the largest gaps are Bryson–Denham 47 vs 113 and a Luus optimal
+control problem 4 vs 25, both still faster sparse). `Auto` is now dense only for n + m ≤ 50
+(`kkt::AUTO_DENSE_MAX`), where the two are equally fast and the pivoting dense code is kept.
+`Dense` still accepts up to `MAX_DENSE_N` = 2000.
+
+**Fix in the same change:** the least-squares multiplier estimate (`filter.rs`, `ls_multipliers`)
+built a dense n + m matrix whenever n + m ≤ 2000 regardless of `linear_solver`; it now follows
+the same backend choice as the KKT factorization. Before, a square 1000-equation model took
+0.9 s for zero iterations with `linear_solver="sparse"`; after, 3 ms.
+
+Benchmark scripts and data: `bench/` (untracked) and the 2026-12-06 timing report.

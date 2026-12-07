@@ -29,14 +29,14 @@ pub struct SolveOptions {
     pub log: bool,
     /// Which method to run (default: the robust filter method).
     pub algorithm: Algorithm,
-    /// KKT factorization of the filter method (default: dense up to n + m = 2000, else sparse).
+    /// KKT factorization of the filter method (default: dense up to n + m = 50, else sparse).
     pub linear_solver: LinearSolver,
 }
 
 /// KKT factorization backend of the filter method (ADR-0007).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinearSolver {
-    /// Dense Bunch–Kaufman up to `n + m = 2000` (`gekko_rs_linalg::MAX_DENSE_N`), sparse above.
+    /// Dense Bunch–Kaufman up to `n + m = 50`, sparse above (ADR-0007 amendment).
     #[default]
     Auto,
     /// Always dense (fails with `linear_solver_failed` above the dense limit).

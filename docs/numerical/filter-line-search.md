@@ -193,7 +193,8 @@ raises `SolveError` when `debug ≥ 1`.
 
 ## 8. Known limitations
 
-- Dense KKT factorization (n + m ≤ 2000); see ADR-0007 for the sparse decision.
+- KKT factorization: dense Bunch–Kaufman for n + m ≤ 50, sparse `LDLᵀ` without pivoting above
+  (ADR-0007 and its 2026-12-06 amendment).
 - Local method: nonconvex problems end at a local optimum, or at a local minimizer of the
   infeasibility (`locally_infeasible`) that a different start may avoid.
 - Only the objective is scaled (below); constraints are not, and GEKKO's `SCALING` option is ignored.

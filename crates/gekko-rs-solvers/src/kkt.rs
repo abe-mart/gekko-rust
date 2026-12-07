@@ -8,7 +8,7 @@
 //! held as coordinate entries of the lower triangle in a fixed order: Hessian structure,
 //! `n` diagonal entries, Jacobian structure (rows shifted by `n`), `m` diagonal entries.
 //!
-//! Backends (ADR-0007): dense Bunch–Kaufman ([`gekko_rs_linalg::Ldlt`], `n + m ≤ 2000`) and sparse
+//! Backends (ADR-0007): dense Bunch–Kaufman ([`gekko_rs_linalg::Ldlt`], by default for `n + m ≤ 50`, at most 2000) and sparse
 //! `LDLᵀ` without numerical pivoting ([`gekko_rs_linalg::SparseLdlt`]). Both report the inertia
 //! the inertia correction needs.
 //!
@@ -42,6 +42,23 @@ pub(crate) struct Kkt {
     backend: Backend,
 }
 
+/// Whether a symmetric system of dimension `dim` is factored by the sparse `LDLᵀ` under
+/// `choice`. `Auto` is dense only up to `n + m = AUTO_DENSE_MAX`.
+pub(crate) fn use_sparse(choice: LinearSolver, dim: usize) -> bool {
+    match choice {
+        LinearSolver::Dense => false,
+        LinearSolver::Sparse => true,
+        LinearSolver::Auto => dim > AUTO_DENSE_MAX,
+    }
+}
+
+/// Largest `n + m` that `LinearSolver::Auto` factors densely. Measured on every reference-corpus
+/// model with n + m <= 2000 (ADR-0007 amendment, 2026-12-06): the sparse `LDLᵀ` is as fast as
+/// the dense code from n + m of about 25, 3x faster at 100-200 and 15-100x faster above 200,
+/// with the same solve status on all 266 models. The dense Bunch–Kaufman code (with pivoting)
+/// is kept for the small systems where it costs nothing.
+pub(crate) const AUTO_DENSE_MAX: usize = 50;
+
 impl Kkt {
     /// Choose the backend and analyze the pattern.
     pub(crate) fn new(
@@ -57,11 +74,7 @@ impl Kkt {
         coords.extend(jac.iter().map(|&(r, c)| (n + r, c)));
         coords.extend((0..m).map(|r| (n + r, n + r)));
         let dim = n + m;
-        let sparse = match choice {
-            LinearSolver::Dense => false,
-            LinearSolver::Sparse => true,
-            LinearSolver::Auto => dim > MAX_DENSE_N,
-        };
+        let sparse = use_sparse(choice, dim);
         let backend = if sparse {
             Backend::Sparse(Box::new(SparseLdlt::analyze(dim, &coords)?))
         } else {
@@ -181,5 +194,31 @@ impl Kkt {
             *v *= d;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backend_choice_follows_linear_solver_and_auto_cutoff() {
+        // Regression (2026-12-06): `ls_multipliers` built a dense matrix for n + m <= 2000 even
+        // with `LinearSolver::Sparse`; it now shares this function with `Kkt::new`.
+        for dim in [
+            1,
+            AUTO_DENSE_MAX,
+            AUTO_DENSE_MAX + 1,
+            MAX_DENSE_N,
+            MAX_DENSE_N + 1,
+        ] {
+            assert!(use_sparse(LinearSolver::Sparse, dim));
+            assert!(!use_sparse(LinearSolver::Dense, dim));
+            assert_eq!(use_sparse(LinearSolver::Auto, dim), dim > AUTO_DENSE_MAX);
+        }
+        let k = Kkt::new(60, 0, &[], &[], LinearSolver::Auto).unwrap();
+        assert!(k.backend_name().starts_with("sparse"));
+        let k = Kkt::new(10, 0, &[], &[], LinearSolver::Auto).unwrap();
+        assert!(k.backend_name().starts_with("dense"));
     }
 }

@@ -9,7 +9,7 @@
 //! (§3.6). The method runs over any [`Nlp`]; the restoration phase is the same method applied to
 //! [`RestorationNlp`]. Deviations and constants: `docs/numerical/filter-line-search.md`.
 //!
-//! The KKT system is factored densely up to n + m = 2000 and by the sparse `LDLᵀ` above
+//! The KKT system is factored densely up to n + m = 50 (`kkt::AUTO_DENSE_MAX`) and by the sparse `LDLᵀ` above
 //! (`crate::kkt`, `SolveOptions::linear_solver`).
 
 #![allow(clippy::needless_range_loop)]
@@ -18,11 +18,11 @@ use std::time::Instant;
 
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::ModelError;
-use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError, SparseLdlt, MAX_DENSE_N};
+use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError, SparseLdlt};
 
 use crate::kkt::Kkt;
 
-use crate::ipm::{IterationRecord, SolveOptions, SolveReport, SolveStatus};
+use crate::ipm::{IterationRecord, LinearSolver, SolveOptions, SolveReport, SolveStatus};
 use crate::nlp::{ModelNlp, Nlp, RestorationNlp, RESTORATION_RHO};
 
 // Barrier and step (W&B 2006 §3, same values as the interim method).
@@ -271,13 +271,22 @@ fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
 }
 
 /// Least-squares constraint multipliers (W&B §3.6, eq. 36).
-fn ls_multipliers(nlp: &dyn Nlp, e: &Ev, vl: &[f64], vu: &[f64]) -> Option<Vec<f64>> {
+///
+/// Uses the same dense/sparse choice as the KKT factorization (`kkt::use_sparse`), so
+/// `LinearSolver::Sparse` never builds a dense `n + m` matrix here.
+fn ls_multipliers(
+    nlp: &dyn Nlp,
+    e: &Ev,
+    vl: &[f64],
+    vu: &[f64],
+    choice: LinearSolver,
+) -> Option<Vec<f64>> {
     let (n, m) = (nlp.n(), nlp.m());
     let mut rhs: Vec<f64> = (0..n)
         .map(|k| -(e.grad[k] - vl[k] + vu[k]))
         .chain(std::iter::repeat(0.0).take(m))
         .collect();
-    if n + m <= MAX_DENSE_N {
+    if !crate::kkt::use_sparse(choice, n + m) {
         let mut a = DenseMatrix::zeros(n + m);
         for k in 0..n {
             a.add(k, k, 1.0);
@@ -360,7 +369,7 @@ fn run(
     let mut e = eval(nlp, &z)?;
     let mut lambda = match lambda {
         Some(l) => l,
-        None => ls_multipliers(nlp, &e, &vl, &vu)
+        None => ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver)
             .filter(|l| inf_norm(l) <= LAMBDA_MAX)
             .unwrap_or_else(|| vec![0.0; m]),
     };
@@ -525,7 +534,7 @@ fn run(
                 vu = wd.vu;
                 filter = wd.filter;
                 e = eval(nlp, &z)?;
-                if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu) {
+                if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver) {
                     lambda = l;
                 }
                 shortened = 0;
@@ -906,7 +915,7 @@ fn run(
                 filter.entries.clear();
             }
             e = eval(nlp, &z)?;
-            lambda = ls_multipliers(nlp, &e, &vl, &vu)
+            lambda = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver)
                 .filter(|l| inf_norm(l) <= LAMBDA_MAX)
                 .unwrap_or_else(|| vec![0.0; m]);
             last = (0.0, 0.0, 0, 0.0);
@@ -945,7 +954,7 @@ fn run(
         e = eval(nlp, &z)?;
         // Multiplier reset as in the interim method (interior-point.md §5).
         if m > 0 && inf_norm(&lambda) > LAMBDA_RESET {
-            if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu) {
+            if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver) {
                 if inf_norm(&l) < inf_norm(&lambda) {
                     lambda = l;
                 }

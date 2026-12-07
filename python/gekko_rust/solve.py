@@ -275,7 +275,7 @@ def solve(
 
     ``algorithm`` is ``"filter"`` (the robust method with feasibility restoration, used by
     ``m.solve()``) or ``"interim"`` (the Phase 3 method, kept as an oracle; ADR-0007).
-    ``linear_solver`` is ``"auto"`` (dense up to n + m = 2000, sparse above), ``"dense"`` or
+    ``linear_solver`` is ``"auto"`` (dense up to n + m = 50, sparse above), ``"dense"`` or
     ``"sparse"``.
     """
     raw = extract(m)
