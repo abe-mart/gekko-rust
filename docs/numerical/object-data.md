@@ -1,6 +1,7 @@
 # Data-defined GEKKO objects: cspline, bspline, pwl
 
-**Status:** cspline and bspline (knots form) semantics settled (A-29, A-30); pwl open.
+**Status:** cspline and bspline (knots form) semantics settled (A-29, A-30); pwl is the exact
+interpolant without APMonitor's objective terms (A-32).
 IR design: [ADR-0015](../decisions/0015-data-defined-functions.md). Data files: ADR-0009.
 
 ## Evidence
@@ -38,12 +39,25 @@ it stopped at z = 1 from the same start.
 `m.bspline(..., data=True)` asks APMonitor to fit a smoothing spline (FITPACK `surfit` with
 `sf`); that fit is not implemented and is rejected before solving.
 
-### pwl (open)
+### pwl
 
 `pwl_probe.py`: APMonitor's y values are the piecewise-linear interpolant, continued linearly
 outside the data, but the objective gains a term the user did not write. For data
 x = (1, 2, 3, 3.5, 4, 5) the reported objective with no `Obj` is 5.5 at x = 4.5, 6.5 at 1.5
 and 12.5 at 0, which equals Σ |x − x_i| over the interior break points. With `Minimize(y)`
 APMonitor reports x = 3, y = 0 and objective 3.5, which is not a point of the function (y(3) = 2),
-so its slack formulation is not exact under optimization. Reproducing that is a modeling choice
-for the owner; `pwl` stays unsupported until then.
+so its slack formulation is not exact under optimization.
+
+Decision (owner, 2026-12-07; contracts A-32): the Rust path evaluates `pwl` exactly, as the
+interpolant through the sorted data with the first and last segments continued outside, and adds
+no objective terms. Consequences:
+
+- Values agree with APMonitor everywhere the probe looked (IMODE 2, 25 points in [0, 6], and
+  fixed inputs); reported objectives differ by APMonitor's Σ |x − x_i| (165 vs 0 for the IMODE 2
+  probe, 5.5 vs 0 for test_pwl.py).
+- L is not differentiable at a break point; the derivative used there is the slope of the
+  segment to the right (`Table::PiecewiseLinear`, second derivative 0). Solves whose answer
+  lies on a segment converge normally. An optimum at a kink (for example `Minimize(y)` with the
+  probe data, minimum at x = 2) has no KKT point, so the solver stops at the iteration limit
+  and the solve fails; it is never reported as a success. An exact smooth reformulation of a
+  general (nonconvex) pwl would need complementarity or integer variables (P4 MPCC, MINLP).

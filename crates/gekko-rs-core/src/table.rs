@@ -48,6 +48,15 @@ pub enum Table {
         /// Second derivatives at `x`.
         m: Vec<f64>,
     },
+    /// Piecewise-linear interpolant through `(x[i], y[i])`, `x` strictly increasing; the first
+    /// and last segments continue outside the data (contracts A-32). Not differentiable at the
+    /// interior break points: there the slope of the segment to the right is used.
+    PiecewiseLinear {
+        /// Abscissae, strictly increasing, at least 2.
+        x: Vec<f64>,
+        /// Ordinates.
+        y: Vec<f64>,
+    },
     /// Tensor-product B-spline `z(x, y)` of degrees `kx`, `ky` (FITPACK convention).
     BSpline2 {
         /// Knots in x (non-decreasing).
@@ -88,27 +97,8 @@ impl Table {
     /// Natural cubic spline through the points, which must have strictly increasing, finite `x`
     /// and finite `y` (at least two points).
     pub fn natural_cubic(x: Vec<f64>, y: Vec<f64>) -> Result<Table, ModelError> {
+        check_points(&x, &y, "a cubic spline")?;
         let n = x.len();
-        if n != y.len() {
-            return Err(invalid(format!(
-                "spline data have {n} x values and {} y values",
-                y.len()
-            )));
-        }
-        if n < 2 {
-            return Err(invalid(format!(
-                "a cubic spline needs at least 2 data points, got {n}"
-            )));
-        }
-        if x.iter().chain(&y).any(|v| !v.is_finite()) {
-            return Err(invalid("spline data must be finite".into()));
-        }
-        if let Some(w) = x.windows(2).find(|w| w[1] <= w[0]) {
-            return Err(invalid(format!(
-                "spline x data must be strictly increasing (got {} then {})",
-                w[0], w[1]
-            )));
-        }
         let mut m = vec![0.0; n];
         if n > 2 {
             // Interior equations i = 1..n-2:
@@ -130,6 +120,13 @@ impl Table {
             }
         }
         Ok(Table::NaturalCubic { x, y, m })
+    }
+
+    /// Piecewise-linear interpolant through the points (same requirements as
+    /// [`Self::natural_cubic`]).
+    pub fn piecewise_linear(x: Vec<f64>, y: Vec<f64>) -> Result<Table, ModelError> {
+        check_points(&x, &y, "a piecewise-linear function")?;
+        Ok(Table::PiecewiseLinear { x, y })
     }
 
     /// Tensor-product B-spline from knots and coefficients (FITPACK `bispev` convention).
@@ -182,7 +179,7 @@ impl Table {
     /// Number of arguments (1 or 2).
     pub fn arity(&self) -> usize {
         match self {
-            Table::NaturalCubic { .. } => 1,
+            Table::NaturalCubic { .. } | Table::PiecewiseLinear { .. } => 1,
             Table::BSpline2 { .. } => 2,
         }
     }
@@ -194,12 +191,7 @@ impl Table {
     pub fn eval1(&self, t: f64) -> (f64, f64, f64) {
         match self {
             Table::NaturalCubic { x, y, m } => {
-                let n = x.len();
-                // Piece i covers [x[i], x[i+1]]; the end pieces continue outside the data.
-                let i = match x.partition_point(|&v| v <= t) {
-                    0 => 0,
-                    p => (p - 1).min(n - 2),
-                };
+                let i = segment(x, t);
                 let h = x[i + 1] - x[i];
                 let d = t - x[i];
                 let c3 = (m[i + 1] - m[i]) / (6.0 * h);
@@ -208,6 +200,11 @@ impl Table {
                 let d1 = b + d * (m[i] + 3.0 * c3 * d);
                 let d2 = m[i] + 6.0 * c3 * d;
                 (v, d1, d2)
+            }
+            Table::PiecewiseLinear { x, y } => {
+                let i = segment(x, t);
+                let slope = (y[i + 1] - y[i]) / (x[i + 1] - x[i]);
+                (y[i] + slope * (t - x[i]), slope, 0.0)
             }
             Table::BSpline2 { .. } => panic!("eval1 on a two-argument table"),
         }
@@ -239,9 +236,45 @@ impl Table {
                 }
                 p
             }
-            Table::NaturalCubic { .. } => panic!("eval2 on a one-argument table"),
+            Table::NaturalCubic { .. } | Table::PiecewiseLinear { .. } => {
+                panic!("eval2 on a one-argument table")
+            }
         }
     }
+}
+
+/// Piece `i` of data `x` that holds `t` (`[x[i], x[i+1])`; the end pieces continue outside).
+fn segment(x: &[f64], t: f64) -> usize {
+    match x.partition_point(|&v| v <= t) {
+        0 => 0,
+        p => (p - 1).min(x.len() - 2),
+    }
+}
+
+/// At least two finite points with strictly increasing x.
+fn check_points(x: &[f64], y: &[f64], what: &str) -> Result<(), ModelError> {
+    let n = x.len();
+    if n != y.len() {
+        return Err(invalid(format!(
+            "{what} has {n} x values and {} y values",
+            y.len()
+        )));
+    }
+    if n < 2 {
+        return Err(invalid(format!(
+            "{what} needs at least 2 data points, got {n}"
+        )));
+    }
+    if x.iter().chain(y).any(|v| !v.is_finite()) {
+        return Err(invalid(format!("the data of {what} must be finite")));
+    }
+    if let Some(w) = x.windows(2).find(|w| w[1] <= w[0]) {
+        return Err(invalid(format!(
+            "the x data of {what} must be strictly increasing (got {} then {})",
+            w[0], w[1]
+        )));
+    }
+    Ok(())
 }
 
 /// Knot span `l` (`t[l] <= u < t[l+1]`, `k <= l <= n-k-2`) of the clamped argument and the
@@ -378,6 +411,35 @@ mod tests {
         }
         // Natural end conditions.
         assert!(t.eval1(-1.0).2.abs() < 1e-14 && t.eval1(3.0).2.abs() < 1e-13);
+    }
+
+    /// APMonitor's pwl values (tools/reference/probes/pwl_probe.py, IMODE 2, x = 0..6 step
+    /// 0.25) are the interpolant continued linearly; checked here at the probe's points.
+    #[test]
+    fn piecewise_linear_matches_the_apmonitor_probe() {
+        let t = Table::piecewise_linear(
+            vec![1.0, 2.0, 3.0, 3.5, 4.0, 5.0],
+            vec![1.0, 0.0, 2.0, 2.5, 2.8, 3.0],
+        )
+        .unwrap();
+        for (u, want) in [
+            (0.0, 2.0),
+            (1.5, 0.5),
+            (2.0, 0.0),
+            (2.75, 1.5),
+            (3.75, 2.65),
+            (4.5, 2.9),
+            (6.0, 3.2),
+        ] {
+            let (v, _, d2) = t.eval1(u);
+            assert!((v - want).abs() < 1e-14, "pwl({u}) = {v}, APMonitor {want}");
+            assert_eq!(d2, 0.0);
+        }
+        // Slope of the segment to the right at a break point, of the end segments outside.
+        assert_eq!(t.eval1(2.0).1, 2.0);
+        assert_eq!(t.eval1(-3.0).1, -1.0);
+        assert!((t.eval1(9.0).1 - 0.2).abs() < 1e-15);
+        assert!(Table::piecewise_linear(vec![1.0, 1.0], vec![0.0, 1.0]).is_err());
     }
 
     #[test]

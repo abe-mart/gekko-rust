@@ -722,10 +722,17 @@ notes = "A-21, MPCC"
 id = "obj.pwl"
 category = "object"
 gekko_api = "m.pwl"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 9
-tests = ["tests/python/test_splines.py::test_pwl_is_still_rejected"]
-notes = "Data in files (ADR-0009). APMonitor adds objective terms (sum of |x - x_i| over interior break points) and its slack form is not exact under optimization; open, see docs/numerical/object-data.md"
+tests = [
+  "tests/python/test_splines.py::test_pwl_imode2_matches_apmonitor_values",
+  "tests/python/test_splines.py::test_pwl_fixed_input",
+  "tests/python/test_splines.py::test_pwl_unsorted_data_and_inverse",
+  "tests/python/test_splines.py::test_pwl_duplicate_x_is_rejected_before_solving",
+  "tests/python/test_splines.py::test_pwl_optimum_at_a_break_point_is_reported_as_a_failure",
+]
+limitations = "Exact interpolant (A-32): APMonitor's added objective terms (sum of |x - x_i| over interior break points) are not reproduced, so OBJFCNVAL differs; an optimum at a break point has no KKT point and fails at the iteration limit"
+notes = "Data in files (ADR-0009); docs/numerical/object-data.md"
 
 [[feature]]
 id = "obj.cspline"

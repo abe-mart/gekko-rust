@@ -1,7 +1,9 @@
-"""GEKKO spline objects through ``m.solve()`` in Rust: ``m.cspline`` and ``m.bspline`` (knots).
+"""GEKKO spline objects through ``m.solve()`` in Rust: ``m.cspline``, ``m.pwl`` and ``m.bspline``
+(knots).
 
-Semantics: docs/numerical/object-data.md (contracts A-29, A-30; ADR-0015). Expected values come
-from SciPy (``CubicSpline(bc_type="natural")``, FITPACK ``bisplev``), closed forms, and the frozen
+Semantics: docs/numerical/object-data.md (contracts A-29, A-30, A-32; ADR-0015). Expected values
+come from SciPy (``CubicSpline(bc_type="natural")``, FITPACK ``bisplev``), ``numpy.interp``,
+closed forms, and the frozen
 APMonitor probe outputs in ``tests/fixtures/reference/local/objects/`` (ADR-0011). Every test
 runs under ``no_apmonitor``.
 """
@@ -14,7 +16,7 @@ import pytest
 
 gekko = pytest.importorskip("gekko")
 gekko_rust = pytest.importorskip("gekko_rust")
-from gekko import GEKKO
+from gekko import GEKKO  # noqa: E402
 
 interpolate = pytest.importorskip("scipy.interpolate")
 
@@ -164,14 +166,90 @@ def test_bspline_from_raw_data_is_rejected_before_solving(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
-def test_pwl_is_still_rejected(no_apmonitor, ext):
-    # APMonitor adds objective terms for pwl (docs/numerical/object-data.md); not modelled yet.
+PWL_X = [1, 2, 3, 3.5, 4, 5]
+PWL_Y = [1, 0, 2, 2.5, 2.8, 3]
+
+
+def _pwl_line(x):
+    # numpy.interp inside the data, the end segments continued outside (A-32).
+    xp, yp = np.array(PWL_X, float), np.array(PWL_Y, float)
+    x = np.asarray(x, float)
+    lo = yp[0] + (x - xp[0]) * (yp[1] - yp[0]) / (xp[1] - xp[0])
+    hi = yp[-1] + (x - xp[-1]) * (yp[-1] - yp[-2]) / (xp[-1] - xp[-2])
+    return np.where(x < xp[0], lo, np.where(x > xp[-1], hi, np.interp(x, xp, yp)))
+
+
+def test_pwl_imode2_matches_apmonitor_values(no_apmonitor, ext):
+    # tools/reference/probes/pwl_probe.py: 25 points in [0, 6], inside and outside the data.
+    # The y values match APMonitor's; the objective does not (A-32: APMonitor adds the sum of
+    # |x - x_i| over the interior break points, 165 here; the Rust pwl adds no terms).
+    ref = _probe("pwl_probe.json")["results"]["imode2_s1"]
     m = GEKKO(remote=False)
-    x = m.FV(value=4.5)
+    m.options.IMODE = 2
+    x = m.Param(value=ref["x"])
     y = m.Var()
-    m.pwl(x, y, [1, 2, 3, 3.5, 4, 5], [1, 0, 2, 2.5, 2.8, 3])
+    m.pwl(x, y, PWL_X, PWL_Y)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert list(y.value) == pytest.approx(ref["y"], abs=1e-9)
+    assert list(y.value) == pytest.approx(list(_pwl_line(ref["x"])), abs=1e-9)
+    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-12)
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("x0", [4.5, 1.5, 0.0, 2.0, 7.0])
+def test_pwl_fixed_input(no_apmonitor, ext, x0):
+    # Values at fixed x (APMonitor: 2.9, 0.5, 2.0 at 4.5, 1.5, 0), a break point and beyond the
+    # data on the right.
+    m = GEKKO(remote=False)
+    x = m.FV(value=x0)
+    y = m.Var()
+    m.pwl(x, y, PWL_X, PWL_Y)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert y.value[0] == pytest.approx(float(_pwl_line(x0)), abs=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+def test_pwl_unsorted_data_and_inverse(no_apmonitor, ext):
+    # GEKKO sorts the data by x; solving y = L(x) for x on a monotone segment (closed form:
+    # L(x) = 2.65 on [3.5, 4] at x = 3.75).
+    m = GEKKO(remote=False)
+    x = m.Var(value=3.6, lb=3, ub=5)
+    y = m.Var()
+    m.pwl(x, y, PWL_X[::-1], PWL_Y[::-1])
+    m.Equation(y == 2.65)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert x.value[0] == pytest.approx(3.75, abs=1e-7)
+    no_apmonitor.assert_clean(m)
+
+
+def test_pwl_duplicate_x_is_rejected_before_solving(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    x = m.FV(value=1.0)
+    y = m.Var()
+    m.pwl(x, y, [0, 1, 1, 2], [0, 1, 2, 3])
     m.options.SOLVER_EXTENSION = "RUST"
     with pytest.raises(gekko_rust.ModelError) as ei:
         m.solve(disp=False)
-    assert "obj.pwl" in [d["feature"] for d in ei.value.diagnostics]
+    assert any("strictly increasing" in d["message"] for d in ei.value.diagnostics)
+    no_apmonitor.assert_clean(m)
+
+
+def test_pwl_optimum_at_a_break_point_is_reported_as_a_failure(no_apmonitor, ext):
+    # A-32 limitation: minimizing y = L(x) on [0, 6] puts the optimum at the kink x = 2, where
+    # no KKT point exists for a smooth solver. The Rust path must stop with a failure status,
+    # never a success. (APMonitor reports x = 3, y = 0, which is not on the function.)
+    m = GEKKO(remote=False)
+    x = m.Var(value=4.5, lb=0, ub=6)
+    y = m.Var()
+    m.pwl(x, y, PWL_X, PWL_Y)
+    m.Minimize(y)
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(Exception, match="Solution Not Found"):
+        m.solve(disp=False)
+    assert m.options.APPSTATUS != 1
     no_apmonitor.assert_clean(m)

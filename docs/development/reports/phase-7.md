@@ -85,5 +85,5 @@ carried over from Phase 6.
 ## Recommended next task
 
 hw_HIV call 2 needs a robustness change other than scaling (for example a better multiplier
-start or restoration from a badly scaled point); `pwl` needs the owner's decision on
-reproducing APMonitor's objective terms.
+start or restoration from a badly scaled point). `pwl` was added after this report as the
+exact interpolant without APMonitor's objective terms (A-32).

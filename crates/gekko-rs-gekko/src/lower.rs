@@ -403,7 +403,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     // `sign` objects (m.sign2: y = sign(x) by complementarity) with their x and y connections.
     let mut signs: std::collections::BTreeMap<String, (Vec<String>, Vec<String>)> =
         Default::default();
-    // `cspline` (y = S(x)) and `bspline` (z = S(x, y)) objects with their ports (A-29, A-30):
+    // `cspline` (y = S(x)), `pwl` (y = L(x)) and `bspline` (z = S(x, y)) objects with their
+    // ports (A-29, A-32, A-30):
     // attribute name → connected variables.
     let mut splines: std::collections::BTreeMap<
         String,
@@ -438,6 +439,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
             ("bspline", None) => {
                 splines.insert(name.to_string(), (SplineKind::BSpline, HashMap::new()));
+            }
+            ("pwl", None) => {
+                splines.insert(name.to_string(), (SplineKind::Linear, HashMap::new()));
             }
             _ => {
                 unsupported_objects.push(name.to_string());
@@ -1238,7 +1242,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         );
     }
 
-    // ---- spline objects: y = S(x) (cspline, A-29), z = S(x, y) (bspline, A-30; ADR-0015) --------
+    // ---- spline objects: y = S(x) (cspline A-29, pwl A-32), z = S(x, y) (bspline A-30; ADR-0015) -
     for (name, (kind, binds)) in &splines {
         let label = format!("object {name}");
         let table = match kind.read(name, &raw.object_files) {
@@ -1327,10 +1331,11 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     }
 }
 
-/// GEKKO spline objects (gekko.py 1.3.3 `cspline`, `bspline`).
+/// GEKKO spline objects (gekko.py 1.3.3 `cspline`, `pwl`, `bspline`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum SplineKind {
     Cubic,
+    Linear,
     BSpline,
 }
 
@@ -1338,6 +1343,7 @@ impl SplineKind {
     fn gekko(self) -> &'static str {
         match self {
             SplineKind::Cubic => "cspline",
+            SplineKind::Linear => "pwl",
             SplineKind::BSpline => "bspline",
         }
     }
@@ -1346,12 +1352,14 @@ impl SplineKind {
     fn ports(self) -> &'static [&'static str] {
         match self {
             SplineKind::Cubic => &["x_data", "y_data"],
+            SplineKind::Linear => &["x", "y"],
             SplineKind::BSpline => &["x", "y", "z"],
         }
     }
 
     /// The table from the files the object wrote: `<name>.csv` (header `x_data,y_data`, then
-    /// one point per line) for cspline; `<name>_tx.csv`, `_ty.csv`, `_c.csv` (numbers) and
+    /// one point per line) for cspline; `<name>.txt` (`x,y` per line, no header) for pwl;
+    /// `<name>_tx.csv`, `_ty.csv`, `_c.csv` (numbers) and
     /// `_info.csv` (kx, ky, sf) for a bspline built from knots and coefficients.
     fn read(self, name: &str, files: &BTreeMap<String, String>) -> Result<Table, Diagnostic> {
         let bad = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg);
@@ -1378,6 +1386,19 @@ impl SplineKind {
                 .next()
                 .unwrap_or_else(|| bad(format!("invalid data for '{name}'")))
         };
+        let points = |f: &str, lines: &mut dyn Iterator<Item = &str>| {
+            let (mut x, mut y) = (Vec::new(), Vec::new());
+            for l in lines {
+                match numbers(f, l)?.as_slice() {
+                    [a, b] => {
+                        x.push(*a);
+                        y.push(*b);
+                    }
+                    _ => return Err(bad(format!("{f}: expected 'x,y' per line, got '{l}'"))),
+                }
+            }
+            Ok((x, y))
+        };
         match self {
             SplineKind::Cubic => {
                 let f = format!("{name}.csv");
@@ -1387,17 +1408,15 @@ impl SplineKind {
                 if header.replace(' ', "") != "x_data,y_data" {
                     return Err(bad(format!("{f}: expected the header 'x_data,y_data'")));
                 }
-                let (mut x, mut y) = (Vec::new(), Vec::new());
-                for l in lines {
-                    match numbers(&f, l)?.as_slice() {
-                        [a, b] => {
-                            x.push(*a);
-                            y.push(*b);
-                        }
-                        _ => return Err(bad(format!("{f}: expected 'x,y' per line, got '{l}'"))),
-                    }
-                }
+                let (x, y) = points(&f, &mut lines)?;
                 Table::natural_cubic(x, y).map_err(as_model)
+            }
+            SplineKind::Linear => {
+                let f = format!("{name}.txt");
+                let text = file(f.clone())?;
+                let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+                let (x, y) = points(&f, &mut lines)?;
+                Table::piecewise_linear(x, y).map_err(as_model)
             }
             SplineKind::BSpline => {
                 if files.contains_key(&format!("{name}_x.csv")) {
@@ -2536,14 +2555,14 @@ mod tests {
         iv.integer = true;
         r.variables = vec![var("x", 1.0), var("x", 2.0), iv];
         r.equations = vec!["y=1".into(), "(x+".into(), "$x=1".into()];
-        r.objects = vec!["pwl_1 = pwl".into()];
+        r.objects = vec!["vsum_1 = vsum".into()];
         // Attribute connections of an unsupported object are covered by the object's own
-        // diagnostic (test_mixer.py, test_pwl.py in the corpus).
+        // diagnostic (test_mixer.py, test_vsum.py in the corpus).
         r.connections = vec![
             "p(1).n(end).x = fixed".into(),
-            "x = pwl_1.x".into(),
-            "pwl_1.y=0".into(),
-            "pwl_1.*=pwl_1.inlet[1].*".into(),
+            "x = vsum_1.x".into(),
+            "vsum_1.y=0".into(),
+            "vsum_1.*=vsum_1.inlet[1].*".into(),
         ];
         r.raw_apm = vec!["Model\nEnd Model".into()];
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
@@ -2560,7 +2579,7 @@ mod tests {
             Some("model.remote_true")
         ));
         assert!(has(ErrorKind::UnsupportedFeature, Some("entity.integer")));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("obj.pwl")));
+        assert!(has(ErrorKind::UnsupportedFeature, Some("obj.vsum")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("conn.position")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("model.raw")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("expr.derivative")));

@@ -33,5 +33,6 @@ expressions would need conditionals the IR does not have.
   those at the clamped point. The derivatives are then not those of the function (they are
   consistent only inside); this is deliberate, to reproduce where APMonitor's solves end
   (`test_bspline.py` reaches the variable bounds, which zero partials would not do).
-- `pwl` is not a table: APMonitor models it with slack variables and adds objective terms, which
-  is a modeling choice to reproduce separately, not a function evaluation.
+- `pwl` is a table too (`Table::PiecewiseLinear`, amended 2026-12-07): the owner chose the
+  exact interpolant over APMonitor's slack variables and added objective terms (contracts A-32).
+  It is not differentiable at its break points; an optimum at one fails instead of converging.
