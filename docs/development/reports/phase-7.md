@@ -66,8 +66,15 @@ carried over from Phase 6.
    (APMonitor 333.27286253), so the model is right and the start is the problem. A prototype
    combining GEKKO-style variable scaling (divide by |initial value| when > 1, as GEKKO's
    SCALING = 1 documents) and IPOPT gradient-based row scaling (max 100) reaches 333.2728626194
-   in 79 iterations; neither alone does. It is set aside until it is a real option tied to
-   GEKKO's SCALING and measured against the whole reference set.
+   in 79 iterations; neither alone does. Follow-up (same day, on main after 8d6ee82, whose
+   least-squares multipliers now use the sparse factorization): the prototype made into an
+   option tied to GEKKO's SCALING no longer solves hw_HIV call 2 (it ends locally infeasible
+   after 273 iterations; row scaling alone fails in restoration, variable scaling alone hits
+   the iteration limit), and turning it on by default lowers IMODE 6 agreement from 33/37 to
+   32/37 and breaks recorded cycle chains (hw_NMPC IMODE 6 5/10, hw_MHEandMPC IMODE 5 22/50,
+   mhe_example IMODE 5 27/50). The earlier success depended on the multiplier start, so it is
+   not a fix; the option is shelved (patch kept outside the repository) and GEKKO's SCALING
+   stays ignored.
 2. The remote (MA57 server) multi-call capture is unusable (the server session is lost after
    call 1), so cycling is checked against local references only.
 3. IMODE 2 references are mostly blocked by unsupported objects (`cspline`, `vsum`, `min2`,
@@ -77,5 +84,6 @@ carried over from Phase 6.
 
 ## Recommended next task
 
-Make the scaling a supported solver option (GEKKO SCALING, default 1, plus constraint row
-scaling), measure it across all frozen references, and close the hw_HIV gap.
+hw_HIV call 2 needs a robustness change other than scaling (for example a better multiplier
+start or restoration from a badly scaled point); `pwl` needs the owner's decision on
+reproducing APMonitor's objective terms.
