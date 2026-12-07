@@ -79,6 +79,25 @@ def test_mv_meas_in_simulation(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
+def test_fv_meas_in_simulation(no_apmonitor, ext):
+    # An FV's MEAS replaces its unchanged value over the whole horizon (IMODE 4, A-26), like an
+    # MV's. x' = p − x, implicit Euler with h = 1 from the shifted x(t_1) of solve 1 (= 0).
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    p = m.FV(value=0.0)
+    x = m.Var(value=0.0)
+    m.Equation(x.dt() == p - x)
+    m.options.IMODE = 4
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    p.MEAS = 2.0
+    m.solve(disp=False)
+    assert list(p.value) == pytest.approx([2.0, 2.0, 2.0])
+    assert list(x.value) == pytest.approx([0.0, 1.0, 1.5], abs=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
 def _mpc(sphi, splo):
     m = GEKKO(remote=False)
     m.time = np.linspace(0, 2, 5)
@@ -116,6 +135,83 @@ def test_cv_bias_in_control(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
+@pytest.mark.parametrize("fstatus", [None, 0])
+def test_mv_decision_t0_after_a_cycle(no_apmonitor, ext, fstatus):
+    # IMODE 6, MV decision: with FSTATUS = 1 (default) u(t_0) keeps its measured value, here the
+    # first solve's 0, as hw_NMPC.py's Tc(t_0) = 300 on every cycle; with FSTATUS = 0 it is the
+    # first solve's u(t_1), shifted (mpc_closedloop.py, hw_LMPC.py). A-26.
+    m, u, _ = _mpc(1.1, 0.9)
+    if fstatus is not None:
+        u.FSTATUS = fstatus
+    m.solve(disp=False)
+    u1 = u.value[1]
+    assert abs(u1) > 0.1
+    m.solve(disp=False)
+    assert u.value[0] == pytest.approx(0.0 if fstatus is None else u1, abs=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+def test_unmonitored_cv_starts_from_its_measurement_in_control(no_apmonitor, ext):
+    # IMODE 6, a CV with STATUS = 0: after the first solve its MEAS becomes its value at t_0 and
+    # BIAS stays 0 (hw_NMPC.py's Ca on every recorded cycle, A-26). z' = −z, implicit Euler, h = 0.5.
+    m, _, _ = _mpc(1.1, 0.9)
+    z = m.CV(value=1.0)
+    z.FSTATUS = 1
+    m.Equation(z.dt() == -z)
+    m.solve(disp=False)
+    z.MEAS = 5.0
+    m.solve(disp=False)
+    assert z.value[0] == pytest.approx(5.0)
+    assert z.value[1] == pytest.approx(5.0 / 1.5, rel=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("tr_init", [1, 2])
+def test_reference_trajectory_continues_with_tr_init_1(no_apmonitor, ext, tr_init):
+    # IMODE 6, nothing to decide: y' = −y, implicit Euler (NODES = 2, h = 0.5), so y_k = y_0 / 1.5^k
+    # and a trajectory τ r' + r = target (τ = 1) gives r_k = target + (r_0 − target) / 1.5^k. The
+    # objective is Σ_k max(0, y_k − r_hi,k) + max(0, r_lo,k − y_k), k = 1..4. TR_INIT = 2 starts the
+    # band at y(t_0) ± 0.1 on every solve; TR_INIT = 1 on the first two only, and on the third
+    # continues the second solve's band from its value at t_1 (A-28, hw_NMPC.py).
+    m = GEKKO(remote=False)
+    m.time = [0, 0.5, 1.0, 1.5, 2.0]
+    y = m.CV(value=1.0)
+    m.Equation(y.dt() == -y)
+    y.STATUS = 1
+    y.FSTATUS = 0
+    y.SPHI, y.SPLO = 0.6, 0.4
+    y.WSPHI = y.WSPLO = 1.0
+    y.TR_INIT = tr_init
+    y.TAU = 1.0
+    m.options.IMODE = 6
+    m.options.NODES = 2
+    m.options.CV_TYPE = 1
+    m.options.SOLVER_EXTENSION = "RUST"
+
+    def band(y0, start, k):
+        return 0.6 + (start + 0.1 - 0.6) / 1.5**k, 0.4 + (start - 0.1 - 0.4) / 1.5**k
+
+    def objective(y0, start):
+        f = 0.0
+        for k in range(1, 5):
+            hi, lo = band(y0, start, k)
+            yk = y0 / 1.5**k
+            f += max(0.0, yk - hi) + max(0.0, lo - yk)
+        return f
+
+    for n in range(3):
+        m.solve(disp=False)
+        y0 = 1.5**-n  # each solve starts at the previous y(t_1)
+        if tr_init == 1 and n == 2:
+            start = 0.5 + (1.5**-1 - 0.5) / 1.5  # the second solve's band center at t_1
+        else:
+            start = y0
+        assert y.value[0] == pytest.approx(y0, rel=1e-12)
+        # Slack variables of the ℓ₁ band stop at the solver tolerance (RTOL = 1e-6).
+        assert m.options.OBJFCNVAL == pytest.approx(objective(y0, start), rel=1e-5, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
 def _mhe():
     # y = p at every point; the fit chooses one p. EV_TYPE = 2: WMEAS (p − ŷ)² + WMODEL (p − prior)².
     m = GEKKO(remote=False)
@@ -142,6 +238,28 @@ def test_mhe_window_moves_and_takes_meas(no_apmonitor, ext):
     p_ref = (20 * w.sum() + 2 * 3 * 3.0) / (20 * 3 + 2 * 3)
     assert p.value[0] == pytest.approx(p_ref, rel=1e-7)
     f_ref = 20 * np.sum((p_ref - w) ** 2) + 2 * 3 * (p_ref - 3.0) ** 2
+    assert m.options.OBJFCNVAL == pytest.approx(f_ref, rel=1e-7)
+    no_apmonitor.assert_clean(m)
+
+
+def test_mhe_window_at_interior_nodes(no_apmonitor, ext):
+    # A-27, NODES = 3: the window has a slot at every collocation node. The first solve has data
+    # at the grid points only (p = mean of 2, 3, 4). On the second, the old grid slots move one
+    # interval toward t_0, each takes the solution (3) as its prior where it had data, and the
+    # new interval's interior node copies the grid point before it (measurement 4, prior 3);
+    # t_N gets MEAS = 10 and the previous solution at t_N as prior. Nodes t_1..t_3 then carry
+    # (ŷ, prior) = (-, -), (3, 3), (-, -), (4, 3), (4, 3), (10, 3).
+    m, p, y = _mhe()
+    m.options.NODES = 3
+    y.value = [1.0, 2.0, 3.0, 4.0]
+    m.solve(disp=False)
+    assert p.value[0] == pytest.approx(3.0, abs=1e-7)
+    y.MEAS = 10.0
+    m.solve(disp=False)
+    w = np.array([3.0, 4.0, 4.0, 10.0])
+    p_ref = (20 * w.sum() + 2 * 3.0 * len(w)) / (22 * len(w))
+    assert p.value[0] == pytest.approx(p_ref, rel=1e-7)
+    f_ref = 20 * np.sum((p_ref - w) ** 2) + 2 * len(w) * (p_ref - 3.0) ** 2
     assert m.options.OBJFCNVAL == pytest.approx(f_ref, rel=1e-7)
     no_apmonitor.assert_clean(m)
 

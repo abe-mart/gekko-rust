@@ -1,0 +1,81 @@
+# Phase 7 report: estimation (IMODE 2, MHE), COLDSTART and cycling
+
+**Date:** 2026-12-07 · **Status:** IMODE 2 and IMODE 5 solves, COLDSTART 1 and 2, and repeated
+solves (cycling) of IMODE 4, 5 and 6 run in Rust through `m.solve()` with
+`SOLVER_EXTENSION="RUST"`. Every semantic choice is an assumption checked against frozen local
+APMonitor references, recorded as contracts A-23 to A-28 with tests. Spec:
+[estimation.md](../numerical/estimation.md); option table:
+[mpc-option-semantics.md](../numerical/mpc-option-semantics.md) part 3.
+Known gap: the second solve of `hw_HIV` (an IMODE 5 fit with badly scaled variables) stalls; a
+scaling fix is prototyped but not yet a supported option (see "Known gaps").
+
+## What was added
+
+| Area | Contract | Evidence |
+|---|---|---|
+| IMODE 2: one model copy per data row; STATUS=1 FV is one value for all rows, MV one per row | A-23 | `test_estimation.py` closed forms; `exam_2015_2`, `test_regression` references |
+| Measurement objective (IMODE 2 and 5): WMEAS, WMODEL prior, MEAS_GAP/2 band for EV_TYPE 1, CV FSTATUS default 1, fixed-MV DCOST constant | A-24 | closed-form tests; `exam_2015_2` IMODE 5 |
+| COLDSTART 1 and 2: decisions, set points and measurement terms off; COLDSTART 2 solves interval by interval (`gekko_rs_solvers::sequential`) | A-25 | `hw_HIV` call 1: objective 0 as APMonitor |
+| Cycling: TIME_SHIFT, FV/MV MEAS, CV BIAS in IMODE 6, the IMODE 5 measurement window kept between solves (`m._gekko_rust_meas`) | A-26 | `mpc_closedloop`, `hw_MHEandMPC`, `mhe_example` chains |
+| IMODE 5 window at every collocation node (NODES ≥ 3) | A-27 | `mhe_example` chain, see table |
+| IMODE 6 TR_INIT = 1 on repeated solves: references restart at y(t_0)+BIAS on solves 1–2 and after COLDSTART, then continue from the previous solve's trajectory at t_s (`m._gekko_rust_tr`) | A-28 | fitted carry ratio 0.9048724 equals the NODES = 3 collocation step for h/τ = 0.1; `hw_NMPC` 10/10 |
+
+OQ-3 (MEAS/FSTATUS/TIME_SHIFT on MHE cycling) is resolved by A-26 and A-27.
+
+## Call-by-call agreement on recorded cycles
+
+`tools/reference/chain_cycles.py` replays each recorded GEKKO call in order, carrying the Rust
+measurement windows and reference starts from one call to the next, and compares each call's
+objective and variables with the frozen local APMonitor answer (relative 1e-6, or as good or
+better).
+
+| Example | Mode | Calls that agree | Worst disagreement |
+|---|---|---|---|
+| hw_NMPC | IMODE 6 | 10/10 | — |
+| mpc_nonlinear | IMODE 6 | 59/60 | one call |
+| hw_LMPC | IMODE 6 | 60/60 | — |
+| hw_MHEandMPC | IMODE 6 | 50/50 | — |
+| hw_MHEandMPC | IMODE 5 | 48/50 | two calls |
+| mpc_closedloop | IMODE 6 | 19/50 | relative 4.3e-5 |
+| mhe_example | IMODE 5 | 46/50 | relative 3.5e-5 |
+| hw_HIV | IMODE 5 | call 1 agrees; call 2 stalls | see "Known gaps" |
+
+The mpc_closedloop and mhe_example differences are small (≤ 4.3e-5 relative) and grow from
+calls where the two solvers stop at slightly different points of a flat optimum; they are not
+semantic differences.
+
+## Tests
+
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`: pass.
+- `cargo test --workspace`: 113 passed.
+- `pytest tests/python`: 1207 passed (21 min); new tests in `test_cycling.py` (TR_INIT = 1 closed form
+  for y' = −y, h = 0.5) and `test_estimation.py` (`test_coldstart_drops_measurement_terms`).
+
+## Not re-measured in this phase
+
+The steady-state drop-in rate (181/210) and steady-state reference agreement (182/212) were not
+re-run: the drop-in runner (`tools/corpus/run_examples.py`) runs only on Linux, and Phase 7 did
+not touch the steady-state path. The IMODE 4/6 single-solve agreement (18/22, 33/37) is also
+carried over from Phase 6.
+
+## Known gaps
+
+1. **hw_HIV call 2.** Jacobian rows span 1e-7 to 1e8; the least-squares multiplier estimate
+   fails, the first direction is huge, and the line search cuts steps to α ≈ 5e-7 for 1000
+   iterations. From APMonitor's own point Rust converges in 11 iterations to 333.2728626
+   (APMonitor 333.27286253), so the model is right and the start is the problem. A prototype
+   combining GEKKO-style variable scaling (divide by |initial value| when > 1, as GEKKO's
+   SCALING = 1 documents) and IPOPT gradient-based row scaling (max 100) reaches 333.2728626194
+   in 79 iterations; neither alone does. It is set aside until it is a real option tied to
+   GEKKO's SCALING and measured against the whole reference set.
+2. The remote (MA57 server) multi-call capture is unusable (the server session is lost after
+   call 1), so cycling is checked against local references only.
+3. IMODE 2 references are mostly blocked by unsupported objects (`cspline`, `vsum`, `min2`,
+   integer variables), carried over from P0-15.
+4. Still open from earlier phases: P0-15 (remaining object parsers), P4-C, P5-M,
+   CV_WGT_SLOPE.
+
+## Recommended next task
+
+Make the scaling a supported solver option (GEKKO SCALING, default 1, plus constraint row
+scaling), measure it across all frozen references, and close the hw_HIV gap.

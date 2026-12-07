@@ -185,6 +185,30 @@ def test_coldstart_2_sequential_start_simulation(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
+def test_coldstart_drops_measurement_terms(no_apmonitor, ext):
+    # IMODE 5 with COLDSTART = 2 is a simulation: the CV (FSTATUS at its default 1) is not fitted,
+    # so the objective is 0 (hw_HIV.py's first solve, APMonitor objective 0; A-25). The next solve
+    # fits it: y = p everywhere, so p is the mean of the values at t_1..t_3.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2, 3]
+    p = m.FV(value=0)
+    p.STATUS = 1
+    y = m.CV(value=[1.0, 2.0, 3.0, 4.0])
+    m.Equation(y == p)
+    m.options.IMODE = 5
+    m.options.EV_TYPE = 2
+    m.options.COLDSTART = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-12)
+    assert list(p.value) == pytest.approx([0.0] * 4)
+    assert m.options.COLDSTART == 0
+    y.value = [1.0, 2.0, 3.0, 4.0]
+    m.solve(disp=False)
+    assert p.value[0] == pytest.approx(3.0, abs=1e-7)
+    no_apmonitor.assert_clean(m)
+
+
 @pytest.mark.parametrize(
     "setup,feature",
     [

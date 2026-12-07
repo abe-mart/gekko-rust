@@ -6,7 +6,7 @@
 A-25 in the contracts table), each with a test. The frozen IMODE 2/5 references
 (`tests/fixtures/reference/<backend>/imode2456-calls/`, approved 2026-11-25) will confirm or revise
 them. Cycling (MEAS, TIME_SHIFT, BIAS and the measurement window over repeated solves) is in the
-last part, assumption A-26.
+last part, assumptions A-26 and A-27.
 
 ## Documented facts
 
@@ -52,8 +52,9 @@ value); an MV with `STATUS=1` is one free variable per row; `COST` adds `cost ·
 value. Measurement terms are added in every row. Results go back as one value per row.
 
 **IMODE 5**: the IMODE 6 transcription (collocation, decisions as in mpc-option-semantics.md part
-3, including DCOST and DMAX) with measurement terms at the grid points `t_1 … t_N` instead of
-set-point terms.
+3, including DCOST and DMAX) with measurement terms at the collocation nodes after `t_0` instead of
+set-point terms (the grid points `t_1 … t_N` on a first solve; interior nodes join on later cycles,
+A-27).
 
 ## Assumptions
 
@@ -62,7 +63,9 @@ set-point terms.
 | A-23 | IMODE 2: rows are independent copies; MV moves between rows cost nothing (no DCOST); a CV is fitted with `FSTATUS=1` (default 1, A-24); fix/free/position connections are rejected | imode.rst describes rows as separate data sets | `test_imode2_regression_matches_least_squares`, `test_imode2_mv_per_row` |
 | A-24 | Measurement terms as above, CV `FSTATUS` default 1; `MEAS_GAP` default `1e-3` (CV_options.rst; tuning_params.rst says 1.0); IMODE 5 penalizes `t_1 … t_N` (`t_0` is fixed, its term would be a constant) | Docs leave the weight placement, band width and points open; the references settle them (below) | `test_imode5_decay_rate_l2`, `test_imode5_l1_dead_band`, references |
 | A-26 | Cycling as in the last part | Reproduces the recorded cycles below | `tests/python/test_cycling.py`, references |
-| A-25 | `COLDSTART ≥ 1` turns FV/MV decisions and CV set points off for that solve and is reset to 0 after success; `COLDSTART = 2` also starts the full solve from an interval-by-interval solve (`gekko_rs_solvers::sequential`), which changes only the starting point | global.rst | `test_coldstart_turns_decisions_off`, `sequential_start_is_the_implicit_euler_solution` |
+| A-27 | Estimation window at every collocation node, as in "Interior collocation nodes" | mhe_example.py's 50 recorded cycles | `test_mhe_window_at_interior_nodes`, `tools/reference/chain_cycles.py` |
+| A-28 | TR_INIT = 1 continues the reference trajectories after the second solve (Cycling item 9) | hw_NMPC.py and mpc_nonlinear.py recorded cycles | `test_reference_trajectory_continues_with_tr_init_1`, `tools/reference/chain_cycles.py` |
+| A-25 | `COLDSTART ≥ 1` turns FV/MV decisions, CV set points and measurement terms off for that solve (hw_HIV.py: APMonitor objective 0) and is reset to 0 after success; `COLDSTART = 2` also starts the full solve from an interval-by-interval solve (`gekko_rs_solvers::sequential`), which changes only the starting point | global.rst | `test_coldstart_turns_decisions_off`, `test_coldstart_drops_measurement_terms`, `sequential_start_is_the_implicit_euler_solution` |
 
 ## Evidence (frozen local references, `imode2456-calls`)
 
@@ -81,8 +84,9 @@ set-point terms.
 
 GEKKO's APMonitor path writes only the values a user changed (`value.change`) to the csv; APMonitor
 keeps everything else from its previous solve. The Rust path reproduces that state from GEKKO's own
-VALUE arrays, which hold the previous solution, plus one piece of state the adapter keeps (the IMODE
-5 measurement windows, `m._gekko_rust_meas`). On a solve with `CYCLECOUNT ≥ 1` in a dynamic mode:
+VALUE arrays, which hold the previous solution, plus the state the adapter keeps (the IMODE 5
+measurement windows, `m._gekko_rust_meas`, and the IMODE 6 TR_INIT = 1 trajectory starts,
+`m._gekko_rust_tr`). On a solve with `CYCLECOUNT ≥ 1` in a dynamic mode:
 
 1. **TIME_SHIFT** (default 1): an entity whose values were not set is its previous solution moved
    `s` steps toward `t_0`, the last value repeated. FV/MV values are clipped to their bounds
@@ -107,11 +111,63 @@ VALUE arrays, which hold the previous solution, plus one piece of state the adap
    the WMODEL terms at `t_1 … t_4` alone (0.157521 at its point); call 2 matches with that empty
    point carried to `t_4` (331.606691 against 331.606701).
 6. A CV MEAS in IMODE 4 is ignored (APMonitor reports it without using it).
+7. **IMODE 6, CV without set-point terms** (STATUS = 0): its MEAS becomes its value at `t_0`, with
+   BIAS 0 (hw_NMPC.py: Ca(t_0) equals each cycle's MEAS in APMonitor's solution, while the
+   controlled T keeps its shifted value and gets a BIAS).
+8. **IMODE 6, MV decision with FSTATUS = 1** (the default): `u(t_0)` is not shifted; it keeps the
+   last measured value, which is its value at the first solve until a MEAS arrives (hw_NMPC.py:
+   Tc(t_0) = 300 = LSTVAL on every cycle). With FSTATUS = 0, `t_0` shifts like the other points
+   (mpc_closedloop.py, hw_LMPC.py, mpc_nonlinear.py set FSTATUS = 0).
+9. **IMODE 6, TR_INIT = 1** (A-28): the reference trajectories of SP, SPHI and SPLO start at
+   `y(t_0) + BIAS` on the first two solves and after a cold start (COLDSTART ≥ 1), as TR_INIT = 2
+   does on every solve. On later solves they continue from where the previous solve's
+   trajectories were at the new `t_0` (their values at `t_s`, TIME_SHIFT `s`, in the same
+   collocation discretization; the adapter keeps them in `m._gekko_rust_tr`). See the evidence
+   below this list.
 
-**Open**: mhe_example.py from call 3 on. The Rust objective is lower than APMonitor's (411.2 against
-481.0 in call 3, 336.4 against 431.0 in call 4) while the estimated UA agrees at call 4 (5e-5), so
-APMonitor adds terms we do not model, probably at the window point GEKKO left empty in call 1. The
-call-by-call comparison of all recorded cycles is in the phase 7 report.
+**TR_INIT = 1 evidence (A-28).** Re-centering at the measured value on every solve reproduced only
+the first two of hw_NMPC.py's ten recorded IMODE 6 cycles (call 3: 58.11 against APMonitor's 12.55).
+Holding everything else fixed and solving for the trajectory start that reproduces each recorded
+objective gave starts that follow `r_{k+1}(t_0) − 310 = 0.9048724 (r_k(t_0) − 310)` from call 3 to
+call 10 (ratios 0.9048722 to 0.9048726). 0.9048724 is the NODES = 3 collocation step of
+`τ r' + r = target` for `h/τ = 0.1` that the Rust path already uses inside a horizon (A-18); the
+exact exponential (0.9048374) misses by 7e-4 to 6e-3. mpc_nonlinear.py (NODES = 2) confirms both
+the step (call 4: 13.767681 against 13.767690 with implicit Euler, 14.45 with the exponential) and
+the second solve's restart. Call by call (`tools/reference/chain_cycles.py`), hw_NMPC.py now agrees
+on 10 of 10 calls (worst 7.1e-6) and mpc_nonlinear.py on 59 of 60 (one call at 1.7e-5 on an
+objective of about 1e-4, where APMonitor's own value is slightly negative). Why APMonitor also
+re-centers on the second solve is not documented; both references show it.
+
+### Interior collocation nodes (A-27)
+
+With NODES ≥ 3 the window lives at every collocation node, not only at the grid points, and the
+measurement and prior terms are summed over every node after `t_0` (like the IMODE 6 set-point
+terms, mpc-option-semantics.md part 3). Each node has a measurement slot and a prior slot (either
+may be empty):
+
+1. A first solve, or one after the user set the CV's values, has data at the grid points only: the
+   values as measurements and priors (item 5 above for the "measurement" cell). Interior nodes are
+   empty, which is why single-solve references (test_3rd_order_ODE.py, NODES = 3) match with grid
+   terms alone.
+2. After a solve, every slot that had a measurement or a prior takes the solution at that node as
+   its prior. The adapter keeps measurements, priors and the solution at every node
+   (`m._gekko_rust_meas`).
+3. The next solve moves all slots TIME_SHIFT intervals toward `t_0`. In each new interval the grid
+   point repeats the last measurement and takes the previous solution at `t_N` as its prior; an
+   interior node copies the measurement and prior of the grid point before it (data are held over
+   an interval like a parameter, A-15). A MEAS that applies then replaces the measurement at
+   `t_{N−FDELAY}`.
+
+This was found from mhe_example.py (NODES = 3, EV_TYPE = 1, 50 cycles): with only one decision (UA)
+the recorded trajectory is a function of UA, so the interior node values at APMonitor's point
+follow from a Rust simulation at APMonitor's UA (grid points agree to 2e-7). Evaluated at those
+points, the rule above gives every recorded objective to 3.5e-5 relative; grid-only terms miss by
+up to 219 (call 6), and the steady phase (calls 7–50) also fixed the interior measurement as the
+value held from `t_{k−1}` (5e-6 against 61 for the value at `t_k`). The empty first-solve cell
+explains calls 2–6: it carries no prior into the interval after it as it moves toward `t_0`.
+Solved call by call (`tools/reference/chain_cycles.py`), all 50 calls agree with APMonitor
+(objective within 3.4e-5, UA within 1.5e-7). Not covered by a reference: a cycle without a new MEAS
+(the last measurement is repeated, as before).
 
 ## Not supported yet (rejected before solving)
 

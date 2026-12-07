@@ -8,7 +8,8 @@
 use crate::lexer::Rel;
 use crate::parser::{parse_equation, parse_expression, parse_objective, Ast, AstKind, ObjSense};
 use crate::raw::{
-    EntityClass, OptionValue, RawChange, RawEntity, RawModel, RawValue, RAW_SCHEMA_VERSION,
+    EntityClass, OptionValue, RawChange, RawEntity, RawModel, RawValue, RawWindow,
+    RAW_SCHEMA_VERSION,
 };
 use gekko_rs_core::builder::origin;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
@@ -747,6 +748,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         if let Some(mut spec) = dynamic_control(raw, v, imode) {
             // IMODE 6: a CV with STATUS=1 adds set-point objective terms.
             spec.bias = cv_bias(v, first_solve);
+            if spec.tr_init == 1 && !first_solve && cold_start(raw) == 0 {
+                spec.tr_start = raw.reference_starts.get(&v.name).copied();
+            }
             b.set_control(id, spec);
         }
         if let Some(spec) = estimate_spec(raw, v, imode) {
@@ -755,7 +759,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             // hw_HIV_test.py's APMonitor objective is (WMEAS + WMODEL) Σ (y − ŷ)²).
             match measurements(v, n_pts) {
                 Some(prior) => {
-                    let (window, prior) = measurement_window(raw, v, prior, imode, first_solve);
+                    let (window, prior) =
+                        measurement_window(raw, v, prior, imode, first_solve, nodes_of(raw));
                     b.set_estimate(id, spec, window, prior)
                 }
                 None => diags.push(
@@ -1570,7 +1575,27 @@ fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlS
         cost: opt(e, "COST").unwrap_or(0.0),
         weight_start: global(raw, "CV_WGT_START").unwrap_or(0.0).max(0.0) as usize,
         bias: 0.0,
+        tr_start: None,
     })
+}
+
+/// IMODE 6, TR_INIT = 1 (A-28): where a CV's reference trajectories `[SP, SPHI, SPLO]` start on
+/// the next solve, given their values `refs` at the grid points of this one: their values at
+/// `t_s`, TIME_SHIFT `s` steps on. APMonitor re-centers them at the measured value on a cold
+/// start only, and the first solve counts as one for the next solve too: in `hw_NMPC.py` and
+/// `mpc_nonlinear.py` the second solve starts at `y(t_0)` again and the later ones continue.
+/// `None` when the next solve re-centers.
+pub fn next_reference_start(
+    raw: &RawModel,
+    spec: &ControlSpec,
+    refs: &[Vec<f64>; 3],
+) -> Option<[f64; 3]> {
+    let first_solve = global(raw, "CYCLECOUNT").unwrap_or(0.0) == 0.0;
+    if spec.tr_init != 1 || first_solve || cold_start(raw) >= 1 {
+        return None;
+    }
+    let at = |r: &Vec<f64>| r[time_shift(raw).min(r.len().saturating_sub(1))];
+    Some([at(&refs[0]), at(&refs[1]), at(&refs[2])])
 }
 
 /// IMODE 2 and 5: the measurement objective of a CV with `FSTATUS=1` (imode.rst "Estimation";
@@ -1581,6 +1606,9 @@ fn estimate_spec(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<EstimateSp
         // tuning_params.rst documents FSTATUS default 1.0 (CV_options.rst says 0); the APMonitor
         // reference of exam_2015_2.py (IMODE 5) fits a CV that leaves FSTATUS unset (A-24).
         || opt(e, "FSTATUS").unwrap_or(1.0) == 0.0
+        // A cold start is a simulation: hw_HIV.py's COLDSTART = 2 solve fits nothing (APMonitor
+        // objective 0 with the CV's FSTATUS at its default 1; A-25).
+        || cold_start(raw) >= 1
     {
         return None;
     }
@@ -1605,6 +1633,11 @@ fn measurements(e: &RawEntity, n: usize) -> Option<Vec<f64>> {
         RawValue::Array(a) if a.len() == n => Some(a.clone()),
         _ => None,
     }
+}
+
+/// NODES, collocation points per interval including both ends (default 2, as in transcription).
+fn nodes_of(raw: &RawModel) -> usize {
+    global(raw, "NODES").unwrap_or(2.0).max(0.0) as usize
 }
 
 /// TIME_SHIFT in time steps (default 1; global.rst).
@@ -1670,6 +1703,17 @@ fn cycled(
         if let RawValue::Array(a) = &e.value {
             if a.len() == n_time {
                 let mut out: Vec<f64> = shifted(a, s).into_iter().map(clip).collect();
+                // IMODE 6: an MV decision that receives measurements (FSTATUS = 1, the default)
+                // keeps its value at t_0, the last measured one (its value at the first solve
+                // until a MEAS arrives): hw_NMPC.py's Tc(t_0) stays 300 on every recorded cycle.
+                // With FSTATUS = 0 t_0 shifts like the rest (mpc_closedloop.py, hw_LMPC.py).
+                if e.class == EntityClass::MV
+                    && imode == 6
+                    && fstatus(&e) != 0.0
+                    && dynamic_decision(raw, &e, imode).is_some()
+                {
+                    out[0] = a[0];
+                }
                 if let RawChange::Indices(ix) = &e.change {
                     for &i in ix {
                         if let (Some(o), Some(&v)) = (out.get_mut(i), a.get(i)) {
@@ -1682,6 +1726,25 @@ fn cycled(
         }
     }
     if !is_param {
+        // IMODE 6: a measured CV without set-point terms (STATUS = 0) starts from its measurement
+        // (hw_NMPC.py: Ca(t_0) = MEAS with BIAS 0 on every cycle, while the controlled T keeps
+        // its shifted value and gets a BIAS; A-26).
+        if e.class == EntityClass::CV
+            && imode == 6
+            && !first_solve
+            && opt(&e, "STATUS").unwrap_or(0.0) == 0.0
+        {
+            if let Some(meas) = meas_applies(&e) {
+                let mut a = match &e.value {
+                    RawValue::Scalar(v) => vec![*v; n_time],
+                    RawValue::Array(a) if a.len() == 1 => vec![a[0]; n_time],
+                    RawValue::Array(a) if a.len() == n_time => a.clone(),
+                    _ => return e,
+                };
+                a[0] = meas;
+                e.value = RawValue::Array(a);
+            }
+        }
         return e;
     }
     let Some(meas) = meas_applies(&e) else {
@@ -1724,46 +1787,100 @@ fn cv_bias(e: &RawEntity, first_solve: bool) -> f64 {
     }
 }
 
-/// IMODE 5: the measurements a CV is fitted to on this solve and the prior model values, NaN
-/// where a point has none (A-26). On a first solve, or when the user set the CV's values, the
-/// measurements are those values; after that, the previous solve's window moved TIME_SHIFT steps
-/// (APMonitor keeps it; the adapter passes it back in `RawModel::measurement_windows`). A MEAS
-/// that applies is the newest measurement, at `t_{N − FDELAY}` (mhe_example.py and
-/// hw_MHEandMPC.py, calls 1 to 50). A MEAS set together with new values never reaches APMonitor:
-/// GEKKO's `_write_csv` puts the text "measurement" in that cell and clears MEAS before writing
-/// measurements.dbs, so that point has neither a measurement nor a prior (mhe_example.py call 1:
-/// APMonitor's objective 0.157532 is the WMODEL terms at t_1..t_4 alone). IMODE 2 uses the values
-/// as they are.
+/// IMODE 5: the measurements a CV is fitted to on this solve and the prior model values, one
+/// entry per collocation node (`t_0`, then each interval's interior nodes and end point), NaN
+/// where a node has none (A-26, A-27). IMODE 2 uses the values as they are, one per row.
+///
+/// - On a first solve, or when the user set the CV's values, the grid points take those values
+///   as measurements and priors and the interior nodes have neither. A MEAS set together with new
+///   values never reaches APMonitor: GEKKO's `_write_csv` puts the text "measurement" in the cell
+///   `t_{N − FDELAY}` and clears MEAS before writing measurements.dbs, so that node has neither a
+///   measurement nor a prior (mhe_example.py call 1: APMonitor's objective 0.157532 is the
+///   WMODEL terms at t_1..t_4 alone).
+/// - After that, the previous solve's window ([`cycle_window`]); a MEAS that applies is the
+///   newest measurement, at the grid point `t_{N − FDELAY}`.
 fn measurement_window(
     raw: &RawModel,
     e: &RawEntity,
-    mut prior: Vec<f64>,
+    values: Vec<f64>,
     imode: i64,
     first_solve: bool,
+    nodes: usize,
 ) -> (Vec<f64>, Vec<f64>) {
     if imode != 5 {
-        return (prior.clone(), prior);
+        return (values.clone(), values);
     }
-    let n = prior.len();
+    let n = values.len();
+    let m = nodes.max(2) - 1;
+    let nn = 1 + n.saturating_sub(1) * m;
     let delay = opt(e, "FDELAY").unwrap_or(0.0).max(0.0) as usize;
-    let newest = n.checked_sub(1 + delay);
-    if e.change != RawChange::Unchanged && e.options.contains_key("MEAS") {
-        if let Some(p) = newest.and_then(|i| prior.get_mut(i)) {
-            *p = f64::NAN;
+    let newest = n.checked_sub(1 + delay).map(|k| k * m);
+    let state = raw.measurement_windows.get(&e.name).filter(|w| {
+        !first_solve
+            && e.change == RawChange::Unchanged
+            && [w.measurements.len(), w.prior.len(), w.solution.len()] == [nn; 3]
+    });
+    let (mut w, p) = match state {
+        Some(st) => cycle_window(st, time_shift(raw), m),
+        None => {
+            let mut p = vec![f64::NAN; nn];
+            for (k, v) in values.iter().enumerate() {
+                p[k * m] = *v;
+            }
+            if e.change != RawChange::Unchanged && e.options.contains_key("MEAS") {
+                if let Some(x) = newest.and_then(|i| p.get_mut(i)) {
+                    *x = f64::NAN;
+                }
+            }
+            (p.clone(), p)
         }
-    }
-    let mut w = match raw.measurement_windows.get(&e.name) {
-        Some(prev) if !first_solve && e.change == RawChange::Unchanged && prev.len() == n => {
-            shifted(prev, time_shift(raw))
-        }
-        _ => prior.clone(),
     };
-    if let Some(m) = meas_applies(e) {
+    if let Some(meas) = meas_applies(e) {
         if let Some(x) = newest.and_then(|i| w.get_mut(i)) {
-            *x = m;
+            *x = meas;
         }
     }
-    (w, prior)
+    (w, p)
+}
+
+/// The estimation window of the next solve from the previous one (`m` nodes per interval after
+/// its start, TIME_SHIFT `s` intervals), as APMonitor keeps it: reproduces all 50 recorded
+/// objectives of mhe_example.py (NODES = 3) at APMonitor's points to 3.5e-5 (A-27).
+///
+/// 1. A node that had a measurement or a prior takes the previous solution as its prior.
+/// 2. Measurements and priors move `s · m` nodes toward `t_0`.
+/// 3. In the new intervals, a grid point repeats the last measurement and takes the previous
+///    solution at `t_N` as its prior; an interior node copies both from the grid point before it
+///    (data are held over an interval like a parameter, A-15).
+fn cycle_window(st: &RawWindow, s: usize, m: usize) -> (Vec<f64>, Vec<f64>) {
+    let nn = st.measurements.len();
+    let prior: Vec<f64> = (0..nn)
+        .map(|i| {
+            if st.prior[i].is_nan() && st.measurements[i].is_nan() {
+                f64::NAN
+            } else {
+                st.solution[i]
+            }
+        })
+        .collect();
+    let off = s * m;
+    let (last_meas, last_sol) = (st.measurements[nn - 1], st.solution[nn - 1]);
+    let mut w = vec![f64::NAN; nn];
+    let mut p = vec![f64::NAN; nn];
+    for i in 0..nn {
+        if i + off < nn {
+            w[i] = st.measurements[i + off];
+            p[i] = prior[i + off];
+        } else if i % m == 0 {
+            w[i] = last_meas;
+            p[i] = last_sol;
+        } else {
+            let g = i - i % m;
+            w[i] = w[g];
+            p[i] = p[g];
+        }
+    }
+    (w, p)
 }
 
 /// Estimation options with no supported meaning yet are rejected before solving.
@@ -2436,5 +2553,32 @@ mod tests {
         let d = &e.diagnostics[0];
         assert_eq!(d.feature.as_deref(), Some("mv.meas"));
         assert_eq!(d.entity.as_deref(), Some("parameter u"));
+    }
+
+    #[test]
+    fn cycle_window_moves_node_slots_and_holds_data_in_the_new_interval() {
+        // NODES = 3 (m = 2), 3 grid points: nodes t_0, t_1.1, t_1, t_2.1, t_2 (A-27).
+        let nan = f64::NAN;
+        let st = RawWindow {
+            measurements: vec![1.0, nan, 2.0, nan, nan],
+            prior: vec![1.0, nan, 2.0, nan, nan],
+            solution: vec![10.0, 11.0, 12.0, 13.0, 14.0],
+        };
+        let (w, p) = cycle_window(&st, 1, 2);
+        let same = |a: &[f64], b: &[f64]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(x, y)| x == y || (x.is_nan() && y.is_nan()))
+        };
+        // Moved by one interval (old t_2, without data, is now t_1, so no prior there); the new
+        // interior node copies t_1, the new t_2 repeats the last measurement (none) and takes
+        // the solution at old t_2 as its prior.
+        assert!(same(&w, &[2.0, nan, nan, nan, nan]), "{w:?}");
+        assert!(same(&p, &[12.0, nan, nan, nan, 14.0]), "{p:?}");
+        // TIME_SHIFT = 0: nothing moves; priors become the solution where data existed.
+        let (w0, p0) = cycle_window(&st, 0, 2);
+        assert!(same(&w0, &st.measurements));
+        assert!(same(&p0, &[10.0, nan, 12.0, nan, nan]), "{p0:?}");
     }
 }

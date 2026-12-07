@@ -7,7 +7,7 @@
 
 use crate::lower::{
     check, cold_start, connection_aliases, data_rows, imode, lower, lower_dynamic_parts,
-    LowerPurpose,
+    next_reference_start, LowerPurpose,
 };
 use crate::parser::parse_expression;
 use crate::raw::*;
@@ -265,10 +265,37 @@ fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
             _ => BTreeMap::new(),
         },
         measurement_windows: match d.get_item("measurement_windows")? {
+            Some(f) if !f.is_none() => windows(&f)?,
+            _ => BTreeMap::new(),
+        },
+        reference_starts: match d.get_item("reference_starts")? {
             Some(f) if !f.is_none() => f.extract()?,
             _ => BTreeMap::new(),
         },
     })
+}
+
+/// `{cv: {"measurements": [...], "prior": [...], "solution": [...]}}` (IMODE 5 cycling).
+fn windows(f: &Bound<'_, PyAny>) -> PyResult<BTreeMap<String, crate::raw::RawWindow>> {
+    let d = f.downcast::<PyDict>()?;
+    let mut out = BTreeMap::new();
+    for (k, v) in d.iter() {
+        let w = v.downcast::<PyDict>()?;
+        let field = |name: &str| -> PyResult<Vec<f64>> {
+            w.get_item(name)?
+                .ok_or_else(|| PyValueError::new_err(format!("measurement window lacks '{name}'")))?
+                .extract()
+        };
+        out.insert(
+            k.extract()?,
+            crate::raw::RawWindow {
+                measurements: field("measurements")?,
+                prior: field("prior")?,
+                solution: field("solution")?,
+            },
+        );
+    }
+    Ok(out)
 }
 
 fn purpose(p: &str) -> PyResult<LowerPurpose> {
@@ -294,6 +321,9 @@ pub struct PyCompiledModel {
     cold: Option<(usize, Option<usize>)>,
 }
 
+/// `(cv, measurements, prior, node variable indices)`, one entry per collocation node.
+type MeasWindow = (String, Vec<f64>, Vec<f64>, Vec<usize>);
+
 /// Where a dynamic model's entities went after transcription (indices into the static model).
 struct Dynamic {
     time: Vec<f64>,
@@ -301,10 +331,13 @@ struct Dynamic {
     parameters: Vec<(String, Vec<usize>)>,
     intermediates: Vec<(String, Vec<usize>)>,
     decisions: Vec<(String, Vec<usize>)>,
-    /// IMODE 5: each measured CV's measurement window on this solve (kept for the next one).
-    windows: Vec<(String, Vec<f64>)>,
+    /// IMODE 5: each measured CV's measurements and prior on this solve, and its static
+    /// variable at every collocation node (the adapter keeps them for the next solve).
+    windows: Vec<MeasWindow>,
     /// IMODE 6: each controlled CV's BIAS on this solve.
     biases: Vec<(String, f64)>,
+    /// IMODE 6, TR_INIT = 1: where each CV's reference trajectories start on the next solve.
+    references: Vec<(String, [f64; 3])>,
 }
 
 impl PyCompiledModel {
@@ -384,11 +417,11 @@ impl PyCompiledModel {
         self.cold
     }
 
-    /// Time grid of a dynamic (transcribed) model, `None` for a steady-state model.
-    /// IMODE 5: `(cv, window)` measurement windows used by this solve (A-26); the adapter
-    /// passes them back on the next solve. Empty otherwise.
+    /// IMODE 5: `(cv, measurements, prior, node variable indices)` of each measured CV on this
+    /// solve, one entry per collocation node (A-26, A-27); the adapter adds the solution at
+    /// those nodes and passes them back on the next solve. Empty otherwise.
     #[getter]
-    fn measurement_windows(&self) -> Vec<(String, Vec<f64>)> {
+    fn measurement_windows(&self) -> Vec<MeasWindow> {
         self.dynamic
             .as_ref()
             .map_or_else(Vec::new, |d| d.windows.clone())
@@ -402,6 +435,16 @@ impl PyCompiledModel {
             .map_or_else(Vec::new, |d| d.biases.clone())
     }
 
+    /// IMODE 6: `(cv, [sp, sphi, splo])`, where each CV with TR_INIT = 1 starts its reference
+    /// trajectories on the next solve (A-28); the adapter passes them back. Empty otherwise.
+    #[getter]
+    fn reference_starts(&self) -> Vec<(String, [f64; 3])> {
+        self.dynamic
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.references.clone())
+    }
+
+    /// Time grid of a dynamic (transcribed) model, `None` for a steady-state model.
     #[getter]
     fn time(&self) -> Option<Vec<f64>> {
         self.dynamic.as_ref().map(|d| d.time.clone())
@@ -905,6 +948,8 @@ fn compile_raw(
                     (
                         lowered.variables[e.var].name.clone(),
                         e.measurements.clone(),
+                        e.prior.clone(),
+                        index(&t.nodes[e.var.index()]),
                     )
                 })
                 .collect();
@@ -912,6 +957,15 @@ fn compile_raw(
                 .controls
                 .iter()
                 .map(|c| (lowered.variables[c.var].name.clone(), c.spec.bias))
+                .collect();
+            let references = lowered
+                .controls
+                .iter()
+                .zip(&t.references)
+                .filter_map(|(c, r)| {
+                    next_reference_start(&raw, &c.spec, r)
+                        .map(|s| (lowered.variables[c.var].name.clone(), s))
+                })
                 .collect();
             let d = Dynamic {
                 // IMODE 2 reports one value per data row; its "time" is the row number.
@@ -926,6 +980,7 @@ fn compile_raw(
                 decisions,
                 windows,
                 biases,
+                references,
             };
             (t.model, Some(d))
         };

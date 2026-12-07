@@ -185,9 +185,27 @@ pub struct RawModel {
     /// (ADR-0009). Absent in captures made before it was added.
     #[serde(default)]
     pub object_files: BTreeMap<String, String>,
-    /// IMODE 5 cycling: each measured CV's measurement window from the previous solve of this
-    /// model, CV name → one value per time point (docs/numerical/estimation.md "Cycling"). Kept
-    /// by the Python adapter between solves; empty on a first solve.
+    /// IMODE 5 cycling: each measured CV's estimation window from the previous solve of this
+    /// model, CV name → [`RawWindow`] (docs/numerical/estimation.md "Cycling"). Kept by the
+    /// Python adapter between solves; empty on a first solve.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub measurement_windows: BTreeMap<String, Vec<f64>>,
+    pub measurement_windows: BTreeMap<String, RawWindow>,
+    /// IMODE 6 cycling with TR_INIT = 1: where each CV's reference trajectories `[SP, SPHI,
+    /// SPLO]` start on this solve, carried from the previous solve of this model (A-28). Kept by
+    /// the Python adapter between solves; empty on a first solve and after a cold start.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reference_starts: BTreeMap<String, [f64; 3]>,
+}
+
+/// The IMODE 5 state APMonitor keeps for one measured CV between solves (A-26, A-27): one entry
+/// per collocation node in time order (`t_0`, then each interval's interior nodes and end point),
+/// NaN where there is none. Written by the adapter from the previous Rust solve.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct RawWindow {
+    /// The measurements that solve used.
+    pub measurements: Vec<f64>,
+    /// The prior model values that solve used.
+    pub prior: Vec<f64>,
+    /// The CV's solution at every node.
+    pub solution: Vec<f64>,
 }

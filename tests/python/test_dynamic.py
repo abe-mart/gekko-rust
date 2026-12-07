@@ -469,18 +469,14 @@ def _cv_model(meas):
 
 def test_cv_measurement_before_first_solve_has_no_effect(no_apmonitor, ext):
     # A-22: before the first solve APMonitor leaves BIAS at 0 and starts the CV from its value
-    # (hw_LMPC.py, hw_NMPC.py, mpc_closedloop.py, mpc_nonlinear.py). A later solve with MEAS
-    # needs measurement feedback (Phase 7) and is rejected.
+    # (hw_LMPC.py, hw_NMPC.py, mpc_closedloop.py, mpc_nonlinear.py). Later solves apply the
+    # measurement through BIAS (A-26): test_cycling.py::test_cv_bias_in_control.
     m0, x0 = _cv_model(None)
     gekko_rust.solve(m0, disp=False)
     m1, x1 = _cv_model(0.3)
     gekko_rust.solve(m1, disp=False)
     assert list(x1.value) == pytest.approx(list(x0.value), abs=1e-12)
     assert m1.options.OBJFCNVAL == pytest.approx(m0.options.OBJFCNVAL, abs=1e-12)
-    x1.MEAS = 0.4
-    with pytest.raises(gekko_rust.ModelError) as ei:
-        gekko_rust.solve(m1, disp=False)
-    assert "cv.meas" in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m0)
     no_apmonitor.assert_clean(m1)
 

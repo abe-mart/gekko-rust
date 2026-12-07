@@ -10,18 +10,20 @@ A Rust-native numerical backend for Python GEKKO (pinned reference: **gekko 1.3.
 runs APMonitor or talks to an APMonitor server. Python adapter → Rust frontend (GEKKO string
 parser + semantics) → GEKKO-independent IR → compiler → numerical crates → results back to GEKKO.
 
-**Current phase:** Phase 6 in progress. Done: steady-state models (IMODE 1/3), dynamic simulation
-(IMODE 4, Gauss–Lobatto collocation, [collocation.md](docs/numerical/collocation.md)) and one
-IMODE 6 solve (MV/FV decisions, CV set-point objectives, contracts A-18 to A-22,
-[mpc-option-semantics.md](docs/numerical/mpc-option-semantics.md) part 3) through `m.solve()` with
-`SOLVER_EXTENSION="RUST"`, using the filter line-search IPM with feasibility restoration, soft
-restoration and objective scaling ([filter-line-search.md](docs/numerical/filter-line-search.md))
-and a dense or in-house sparse LDLᵀ (ADR-0007); the Phase 3 interim IPM is an oracle only
-(`algorithm="interim"`). Drop-in rate 181/210 KKT-verified ([drop-in.md](docs/compatibility/drop-in.md)).
-Against frozen APMonitor references ([reference-agreement.md](docs/compatibility/reference-agreement.md)):
-182/212 steady-state, 18/22 IMODE 4 and 33/37 IMODE 6 models are as good
-or better (owner's rule: a better answer than APMonitor's is fine, only a worse one is a failure).
-Open: P0-15 (remaining parsers), P4-C, P5-M, CV_WGT_SLOPE. See roadmap §0.
+**Current phase:** Phase 7 in progress. Done: steady-state models (IMODE 1/3), dynamic simulation
+(IMODE 4, Gauss–Lobatto collocation, [collocation.md](docs/numerical/collocation.md)), IMODE 6
+dynamic optimization ([mpc-option-semantics.md](docs/numerical/mpc-option-semantics.md) part 3) and
+estimation and cycling (IMODE 2, IMODE 5/MHE, COLDSTART, repeated solves; contracts A-23 to A-28,
+[estimation.md](docs/numerical/estimation.md)) through `m.solve()` with `SOLVER_EXTENSION="RUST"`,
+using the filter line-search IPM with feasibility restoration, soft restoration and objective scaling
+([filter-line-search.md](docs/numerical/filter-line-search.md)) and a dense or in-house sparse LDLᵀ
+(ADR-0007); the Phase 3 interim IPM is an oracle only (`algorithm="interim"`). Drop-in rate
+181/210 KKT-verified ([drop-in.md](docs/compatibility/drop-in.md)). Against frozen APMonitor
+references ([reference-agreement.md](docs/compatibility/reference-agreement.md)): 182/212
+steady-state, 18/22 IMODE 4 and 33/37 IMODE 6 models are as good or better (owner's rule: a better
+answer than APMonitor's is fine, only a worse one is a failure); recorded cycles agree call by call
+on most calls ([phase-7 report](docs/development/reports/phase-7.md)).
+Open: hw_HIV call 2 (solver scaling), P0-15 (remaining parsers), P4-C, P5-M, CV_WGT_SLOPE. See roadmap §0.
 Keep build output small (CONTRIBUTING.md "Keeping the project folder small").
 
 ## Read before working

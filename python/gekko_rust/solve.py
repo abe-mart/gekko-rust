@@ -20,7 +20,7 @@ from typing import Any
 
 from . import _native
 from ._native import GekkoRustError, ModelError
-from .model_adapter import MEAS_WINDOWS_ATTR, extract
+from .model_adapter import MEAS_WINDOWS_ATTR, REF_STARTS_ATTR, extract
 
 #: Iteration log columns (in the order the Rust solver reports them).
 LOG_COLUMNS = (
@@ -221,23 +221,40 @@ def _clear_dropped_meas(m: Any) -> None:
     # GEKKO's _write_csv clears MEAS on an entity whose values the user set, before
     # measurements.dbs is written, so APMonitor never sees that measurement (A-26).
     for v in list(m._parameters) + list(m._variables):
-        if v.__dict__.get("MEAS") is not None and v.value.__dict__.get("change", False) is not False:
+        if (
+            v.__dict__.get("MEAS") is not None
+            and v.value.__dict__.get("change", False) is not False
+        ):
             v.__dict__["MEAS"] = None
 
 
-def _write_cycle_state(m: Any, compiled: Any) -> None:
+def _write_cycle_state(m: Any, compiled: Any, res: RustSolveResult) -> None:
     # Cycling (A-26): BIAS is an inout CV option that GEKKO's load_JSON refreshes after every
-    # solve, and the IMODE 5 measurement windows are the state APMonitor keeps for the next one.
+    # solve, and the IMODE 5 estimation windows (measurements, priors and the solution at every
+    # collocation node, A-27) and the IMODE 6 reference trajectory starts (TR_INIT = 1, A-28) are
+    # the state APMonitor keeps for the next one.
     biases = dict(compiled.cv_biases)
     for v in m._variables:
         name = v.__dict__["NAME"]
         if name in biases:
             v.__dict__["BIAS"] = biases[name]
-    windows = dict(compiled.measurement_windows)
+    windows = {
+        name: {
+            "measurements": list(meas),
+            "prior": list(prior),
+            "solution": [res.x[i] for i in ix],
+        }
+        for name, meas, prior, ix in compiled.measurement_windows
+    }
     if windows:
         m.__dict__[MEAS_WINDOWS_ATTR] = windows
     else:
         m.__dict__.pop(MEAS_WINDOWS_ATTR, None)
+    starts = {name: list(s) for name, s in compiled.reference_starts}
+    if starts:
+        m.__dict__[REF_STARTS_ATTR] = starts
+    else:
+        m.__dict__.pop(REF_STARTS_ATTR, None)
 
 
 def solve(
@@ -283,7 +300,7 @@ def solve(
     _set_output(m, "SOLVETIME", res.solve_time)
     if res.success:
         _write_back(m, res)
-        _write_cycle_state(m, compiled)
+        _write_cycle_state(m, compiled, res)
         _set_output(m, "OBJFCNVAL", res.objective)
         _set_output(m, "APPSTATUS", 1)
         _set_output(m, "SOLVESTATUS", 1)

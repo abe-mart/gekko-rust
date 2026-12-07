@@ -111,6 +111,10 @@ pub struct Transcription {
     pub model: Model,
     /// For every original variable, its static variable at each grid point `t_0 … t_N`.
     pub variables: Vec<Vec<VariableId>>,
+    /// For every original variable, its static variable at every collocation node in time order:
+    /// `t_0`, then for each interval its interior nodes and its end point (`1 + N (NODES − 1)`
+    /// entries; the same as `variables` for NODES = 2 and for estimation over data rows).
+    pub nodes: Vec<Vec<VariableId>>,
     /// For every original parameter, its static parameter at each grid point `t_0 … t_N`.
     pub parameters: Vec<Vec<ParameterId>>,
     /// For every original intermediate, its static intermediate at each grid point.
@@ -119,6 +123,11 @@ pub struct Transcription {
     /// variable that holds its value at each grid point (`None` for fixed parameters). Its entry
     /// in `parameters` is then unused by the equations.
     pub decisions: Vec<Option<Vec<VariableId>>>,
+    /// For every controlled variable (in the order of [`Model::controls`]), its reference
+    /// trajectories `[sp, sphi, splo]` at each grid point `t_0 … t_N`, in the biased units of
+    /// the objective (`y + bias`). A cycle with TIME_SHIFT = s continues them from their values
+    /// at `t_s` (TR_INIT = 1, A-28). Empty for estimation over data rows.
+    pub references: Vec<[Vec<f64>; 3]>,
 }
 
 /// A parameter leaf at one node: a fixed value or a decision variable.
@@ -546,8 +555,9 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         }
     }
     // ---- set-point objectives of controlled variables ----------------------------------------
+    let mut references = Vec::with_capacity(src.controls.len());
     for c in &src.controls {
-        control_terms(
+        references.push(control_terms(
             &mut b,
             src,
             c,
@@ -555,41 +565,66 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             &node_var[c.var.index()],
             time,
             &nc,
-        )?;
+        )?);
     }
     for (c, o) in &src.objective_constants {
         let e = b.num(*c);
         b.objective(e, Sense::Minimize, o.clone());
     }
     // ---- measurement objectives (estimation, docs/numerical/estimation.md) ---------------------
-    // t_0 is fixed (ICD_CALC = 0), so its error is a constant and is left out (A-24).
+    // t_0 is fixed (ICD_CALC = 0), so its error is a constant and is left out (A-24). Given at
+    // every collocation node, the terms cover the interior nodes too (A-27).
+    let all_nodes: Vec<Vec<VariableId>> = (0..nv)
+        .map(|i| {
+            std::iter::once(at_grid[i][0])
+                .chain(node_var[i].iter().flatten().copied())
+                .collect()
+        })
+        .collect();
+    let n_nodes = 1 + (np - 1) * m;
     for e in &src.estimates {
         let i = e.var.index();
-        if e.measurements.len() != np || e.prior.len() != np {
+        let len = e.measurements.len();
+        if (len != np && len != n_nodes) || e.prior.len() != len {
             return Err(invalid(format!(
-                "'{}' has {} measurements but the time grid has {np} points",
+                "'{}' has {len} measurements but the time grid has {np} points                  and {n_nodes} collocation nodes",
                 src.variables[e.var].name,
-                e.measurements.len()
             )));
         }
-        let points: Vec<Point> = (1..np)
-            .map(|k| {
-                (
-                    format!("[{k}]"),
-                    at_grid[i][k],
-                    e.measurements[k],
-                    e.prior[k],
-                )
-            })
-            .collect();
+        let points: Vec<Point> = if len == n_nodes {
+            (1..n_nodes)
+                .map(|p| {
+                    let (k, j) = ((p - 1) / m + 1, (p - 1) % m + 1);
+                    let tag = if j == m {
+                        format!("[{k}]")
+                    } else {
+                        format!("[{k}.{j}]")
+                    };
+                    (tag, all_nodes[i][p], e.measurements[p], e.prior[p])
+                })
+                .collect()
+        } else {
+            (1..np)
+                .map(|k| {
+                    (
+                        format!("[{k}]"),
+                        at_grid[i][k],
+                        e.measurements[k],
+                        e.prior[k],
+                    )
+                })
+                .collect()
+        };
         estimate_terms(&mut b, &src.variables[e.var].name, e.spec, &points)?;
     }
     Ok(Transcription {
         model: b.finish(),
         variables: at_grid,
+        nodes: all_nodes,
         parameters: params,
         intermediates: inter,
         decisions,
+        references,
     })
 }
 
@@ -864,10 +899,12 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
     }
     Ok(Transcription {
         model: b.finish(),
+        nodes: vars.clone(),
         variables: vars,
         parameters: params,
         intermediates: inter,
         decisions,
+        references: Vec::new(),
     })
 }
 
@@ -1128,7 +1165,7 @@ fn reference_nodes(
 
 /// Objective terms of one controlled variable at the collocation nodes of steps
 /// `k ≥ max(1, start)` (mpc-option-semantics.md part 3; ℓ₁ dead band through slacks, or squared
-/// error).
+/// error). Returns its reference trajectories `[sp, sphi, splo]` at the grid points, biased.
 fn control_terms(
     b: &mut ModelBuilder,
     src: &Model,
@@ -1137,7 +1174,7 @@ fn control_terms(
     nodes: &[Vec<VariableId>],
     time: &[f64],
     nc: &[Vec<f64>],
-) -> Result<(), ModelError> {
+) -> Result<[Vec<f64>; 3], ModelError> {
     let s = c.spec;
     let name = &src.variables[c.var].name;
     // The objective sees the biased value y + BIAS (cycling, estimation.md); comparing y with
@@ -1150,14 +1187,26 @@ fn control_terms(
     } else {
         0.0
     };
-    let (sp0, hi0, lo0) = if s.tr_init == 0 {
-        (s.sp, s.sphi, s.splo)
-    } else {
-        (y0, y0 + half, y0 - half)
+    // TR_INIT = 1 re-centers only on a cold start; on later cycles the trajectories continue from
+    // where the previous solve left them at the new t_0 (A-28: hw_NMPC.py, mpc_nonlinear.py).
+    let (sp0, hi0, lo0) = match (s.tr_init, s.tr_start) {
+        (0, _) => (s.sp, s.sphi, s.splo),
+        (1, Some([a, b, c])) => (a, b, c),
+        _ => (y0, y0 + half, y0 - half),
     };
     let r_sp = reference_nodes(s.sp, sp0, s.tau, time, nc);
     let r_hi = reference_nodes(s.sphi, hi0, s.tau, time, nc);
     let r_lo = reference_nodes(s.splo, lo0, s.tau, time, nc);
+    let at_grid = |start: f64, r: &[Vec<f64>]| -> Vec<f64> {
+        std::iter::once(start)
+            .chain(r.iter().map(|row| *row.last().expect("NODES >= 2")))
+            .collect()
+    };
+    let references = [
+        at_grid(sp0, &r_sp),
+        at_grid(hi0, &r_hi),
+        at_grid(lo0, &r_lo),
+    ];
     let unbias = |r: Vec<Vec<f64>>| -> Vec<Vec<f64>> {
         r.into_iter()
             .map(|row| row.into_iter().map(|v| v - s.bias).collect())
@@ -1242,7 +1291,7 @@ fn control_terms(
             );
         }
     }
-    Ok(())
+    Ok(references)
 }
 
 /// Reassemble trajectories from a static solution `x` (indexed like the transcribed model's

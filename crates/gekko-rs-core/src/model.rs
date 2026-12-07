@@ -138,6 +138,11 @@ pub struct ControlSpec {
     /// Measurement bias added to the model value in the objective, `y + bias` (BIAS; cycling,
     /// docs/numerical/estimation.md). 0 without measurement feedback.
     pub bias: f64,
+    /// `tr_init = 1` on a warm cycle: where the reference trajectories of `sp`, `sphi` and
+    /// `splo` start at `t_0`, carried from the previous solve (their values at the new `t_0`,
+    /// [`crate::transcribe::Transcription::references`]; A-28). `None` starts them at the value
+    /// at `t_0`, as `tr_init = 2` always does.
+    pub tr_start: Option<[f64; 3]>,
 }
 
 /// A controlled variable: a variable with a set-point objective.
@@ -176,9 +181,10 @@ pub struct Estimate {
     pub var: VariableId,
     /// Its objective.
     pub spec: EstimateSpec,
-    /// One measurement per data row (IMODE 2) or grid point `t_0 … t_N` (IMODE 5).
+    /// One measurement per data row (IMODE 2), or per grid point `t_0 … t_N` or per collocation
+    /// node (`Transcription::nodes` order, interior nodes included) in IMODE 5. NaN: none.
     pub measurements: Vec<f64>,
-    /// The prior model values at the same points (for `model_weight`).
+    /// The prior model values at the same points (for `model_weight`; NaN: none).
     pub prior: Vec<f64>,
 }
 

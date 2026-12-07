@@ -35,6 +35,9 @@ class UnsupportedGekkoVersion(RuntimeError):
 #: Attribute of a GEKKO model where the Rust path keeps IMODE 5 measurement windows between
 #: solves (APMonitor keeps the same state on its side; A-26).
 MEAS_WINDOWS_ATTR = "_gekko_rust_meas"
+#: Attribute where it keeps, for each CV with TR_INIT = 1, where its reference trajectories
+#: start on the next solve (A-28).
+REF_STARTS_ATTR = "_gekko_rust_tr"
 
 
 def check_gekko_version() -> str:
@@ -199,6 +202,7 @@ def extract(m: Any) -> dict:
         "solver_options": [str(s) for s in (solver_options or [])],
         "object_files": _object_files(m),
         **_measurement_windows(m),
+        **_reference_starts(m),
     }
 
 
@@ -206,7 +210,15 @@ def _measurement_windows(m: Any) -> dict:
     # IMODE 5 cycling: the windows of the previous Rust solve of this model (A-26). The key is
     # left out when there are none, so first-solve captures are unchanged.
     w = m.__dict__.get(MEAS_WINDOWS_ATTR)
-    return {"measurement_windows": {k: list(v) for k, v in w.items()}} if w else {}
+    if not w:
+        return {}
+    return {"measurement_windows": {k: {f: list(x) for f, x in v.items()} for k, v in w.items()}}
+
+
+def _reference_starts(m: Any) -> dict:
+    # IMODE 6 cycling with TR_INIT = 1 (A-28); left out when there are none.
+    r = m.__dict__.get(REF_STARTS_ATTR)
+    return {"reference_starts": {k: list(v) for k, v in r.items()}} if r else {}
 
 
 #: Upper limit on the total size of captured object data files (bytes).
