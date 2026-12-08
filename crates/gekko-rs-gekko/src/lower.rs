@@ -305,10 +305,106 @@ pub fn connection_aliases(raw: &RawModel) -> Vec<(String, String)> {
     out
 }
 
+/// What `lower` derives from the model as a whole: the mode and the size of the horizon.
+#[derive(Clone, Copy)]
+struct Setting {
+    imode: i64,
+    dynamic: bool,
+    first_solve: bool,
+    n_time: usize,
+    /// Whether entity values are arrays (dynamic modes and IMODE 2) and how many points they have.
+    arrays: bool,
+    n_pts: usize,
+}
+
+/// GEKKO objects (`raw.objects`) with the connections that bind their ports, and the
+/// connection data the later stages need.
+struct Objects<'a> {
+    /// `sum` objects (y = Σ xᵢ) and their port bindings: x[1..n] and y.
+    sums: Vec<(String, usize)>,
+    ports: HashMap<String, (Vec<Vec<String>>, Vec<String>)>,
+    /// `periodic` objects (x(t_N) = x(t_0), dynamic only) and the variables connected to them.
+    periodic: BTreeMap<String, Vec<String>>,
+    /// `lti` objects (m.state_space) with their (port, index, variable) connections.
+    lti: BTreeMap<String, Vec<(char, usize, String)>>,
+    /// `sign` objects (m.sign2) with their x and y connections.
+    signs: BTreeMap<String, (Vec<String>, Vec<String>)>,
+    /// `cspline`, `pwl` and `bspline` objects: attribute name → connected variables.
+    splines: BTreeMap<String, (SplineKind, HashMap<String, Vec<String>>)>,
+    /// Values that `Connection(x, value)` writes, and parameters freed over the whole horizon.
+    overrides: HashMap<String, Vec<(usize, f64)>>,
+    freed: std::collections::HashSet<String>,
+    conns: Vec<Conn>,
+    var_class: HashMap<&'a str, EntityClass>,
+    aliases: HashMap<String, String>,
+}
+
+/// The model being built, its symbol table and the diagnostics collected so far.
+struct Lowering {
+    b: ModelBuilder,
+    syms: HashMap<String, Sym>,
+    diags: Vec<Diagnostic>,
+}
+
+/// Add a name to the symbol table; a name used twice is a diagnostic.
+fn define(
+    syms: &mut HashMap<String, Sym>,
+    diags: &mut Vec<Diagnostic>,
+    name: &str,
+    s: Sym,
+    what: &str,
+) {
+    if syms.insert(name.to_string(), s).is_some() {
+        diags.push(
+            Diagnostic::new(
+                ErrorKind::DuplicateName,
+                format!("name '{name}' is used by more than one entity"),
+            )
+            .entity(format!("{what} {name}"))
+            .remedy("give entities distinct name= arguments"),
+        );
+    }
+}
+
 /// Lower a raw GEKKO model to the IR.
+///
+/// The stages run in a fixed order, each adding to the model and the diagnostics: the order is
+/// part of the result (entity ids, equation order), so it must not change (review R-23).
 pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError> {
     let mut diags: Vec<Diagnostic> = Vec::new();
+    let s = model_checks(raw, &mut diags)?;
+    let ob = collect_objects(raw, &s, &mut diags);
+    if purpose == LowerPurpose::Solve && !raw.solver_options.is_empty() {
+        diags.push(
+            unsupported("m.solver_options (APOPT/IPOPT option strings) are not forwarded to the Rust solvers", "model.solver_options")
+                .remedy("remove m.solver_options"),
+        );
+    }
+    let mut lw = Lowering {
+        b: ModelBuilder::new(),
+        syms: HashMap::new(),
+        diags,
+    };
+    define_entities(&mut lw, raw, &s, &ob);
+    apply_connections(&mut lw, raw, &s, &ob);
+    pin_periodic(&mut lw, &s, &ob);
+    lower_intermediates(&mut lw, raw, &s);
+    lower_equations(&mut lw, raw, &s);
+    expand_sums(&mut lw, &ob);
+    expand_state_space(&mut lw, raw, &ob);
+    expand_signs(&mut lw, &s, &ob);
+    expand_splines(&mut lw, raw, &ob);
+    lower_objectives(&mut lw, raw, &s);
+    let Lowering { b, diags, .. } = lw;
+    if diags.is_empty() {
+        Ok(b.finish())
+    } else {
+        Err(ModelError { diagnostics: diags })
+    }
+}
 
+/// Model-level checks and the mode and horizon of the model.
+fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, ModelError> {
     // ---- model-level checks ---------------------------------------------------------------
     if raw.schema_version != RAW_SCHEMA_VERSION {
         return Err(Diagnostic::new(
@@ -367,7 +463,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     } else {
         (imode == 2, n_rows)
     };
-    estimation_options(raw, imode, &mut diags);
+    estimation_options(raw, imode, diags);
     if !SUPPORTED_IMODES.contains(&imode) {
         diags.push(
             unsupported(
@@ -392,6 +488,22 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             .entity("m.options.CV_WGT_SLOPE"),
         );
     }
+    Ok(Setting {
+        imode,
+        dynamic,
+        first_solve,
+        n_time,
+        arrays,
+        n_pts,
+    })
+}
+
+/// Objects and connections (contracts §7–§8): which objects exist and what their ports are
+/// connected to.
+fn collect_objects<'a>(raw: &'a RawModel, s: &Setting, diags: &mut Vec<Diagnostic>) -> Objects<'a> {
+    let Setting {
+        dynamic, n_time, ..
+    } = *s;
     // ---- objects and connections (contracts §7–§8) ------------------------------------------
     // Supported: `sum` objects (y = Σ xᵢ) and `Connection(a, b)` between two m.Var (A-14).
     let mut sums: Vec<(String, usize)> = Vec::new();
@@ -463,9 +575,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         .collect();
     let aliases: HashMap<String, String> = connection_aliases(raw).into_iter().collect();
     // Port bindings per sum object: x[1..n] and y.
-    let mut ports: HashMap<&str, (Vec<Vec<String>>, Vec<String>)> = sums
+    let mut ports: HashMap<String, (Vec<Vec<String>>, Vec<String>)> = sums
         .iter()
-        .map(|(name, n)| (name.as_str(), (vec![Vec::new(); *n], Vec::new())))
+        .map(|(name, n)| (name.clone(), (vec![Vec::new(); *n], Vec::new())))
         .collect();
     let conns: Vec<Conn> = raw
         .connections
@@ -474,20 +586,20 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         .collect();
     // Values that `Connection(x, value)` writes into GEKKO's csv, and parameters freed over the
     // whole horizon (`m.free(p)`), which become variables (A-20).
-    let mut overrides: HashMap<&str, Vec<(usize, f64)>> = HashMap::new();
-    let mut freed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    let mut overrides: HashMap<String, Vec<(usize, f64)>> = HashMap::new();
+    let mut freed: std::collections::HashSet<String> = std::collections::HashSet::new();
     for conn in &conns {
         if let Conn::Pin { name, pos, action } = conn {
             match action {
                 PinAction::Value(v) => overrides
-                    .entry(name.as_str())
+                    .entry(name.clone())
                     .or_default()
                     .push((override_index(*pos, n_time), *v)),
                 PinAction::Calculated
                     if pos.is_none()
                         && var_class.get(name.as_str()) == Some(&EntityClass::Param) =>
                 {
-                    freed.insert(name.as_str());
+                    freed.insert(name.clone());
                 }
                 _ => {}
             }
@@ -629,32 +741,41 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             Conn::Malformed => diags.push(bad("unrecognized connection string".into())),
         }
     }
-    if purpose == LowerPurpose::Solve && !raw.solver_options.is_empty() {
-        diags.push(
-            unsupported("m.solver_options (APOPT/IPOPT option strings) are not forwarded to the Rust solvers", "model.solver_options")
-                .remedy("remove m.solver_options"),
-        );
+    Objects {
+        sums,
+        ports,
+        periodic,
+        lti,
+        signs,
+        splines,
+        overrides,
+        freed,
+        conns,
+        var_class,
+        aliases,
     }
+}
 
+/// Constants, parameters and variables, in declaration order, and the aliases of connected
+/// variables.
+fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting {
+        imode,
+        dynamic,
+        first_solve,
+        n_time,
+        arrays,
+        n_pts,
+        ..
+    } = *s;
+    let Objects {
+        overrides,
+        freed,
+        aliases,
+        ..
+    } = ob;
     // ---- symbol table -----------------------------------------------------------------------
-    let mut b = ModelBuilder::new();
-    let mut syms: HashMap<String, Sym> = HashMap::new();
-    let define = |syms: &mut HashMap<String, Sym>,
-                  diags: &mut Vec<Diagnostic>,
-                  name: &str,
-                  s: Sym,
-                  what: &str| {
-        if syms.insert(name.to_string(), s).is_some() {
-            diags.push(
-                Diagnostic::new(
-                    ErrorKind::DuplicateName,
-                    format!("name '{name}' is used by more than one entity"),
-                )
-                .entity(format!("{what} {name}"))
-                .remedy("give entities distinct name= arguments"),
-            );
-        }
-    };
 
     for c in &raw.constants {
         let value = match &c.expr {
@@ -665,7 +786,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 let folded = parse_expression(text)
                     .map_err(|d| d.entity(label.clone()))
                     .and_then(|(ast, root)| {
-                        resolve(&ast, root, &syms, &mut b, text, &label, false)
+                        resolve(&ast, root, syms, b, text, &label, false)
                     })
                     .and_then(|e| match b.model().exprs.node(e) {
                         gekko_rs_core::Node::Const(v) => Ok(v),
@@ -686,13 +807,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
         };
         b.constant(&c.name, value);
-        define(
-            &mut syms,
-            &mut diags,
-            &c.name,
-            Sym::Const(value),
-            "constant",
-        );
+        define(syms, diags, &c.name, Sym::Const(value), "constant");
     }
     let no_overrides = Vec::new();
     for p in &raw.parameters {
@@ -703,33 +818,33 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             dynamic,
             n_time,
         );
-        let value = entity_scalar(p, imode, &mut diags);
-        check_entity(p, imode, &mut diags);
+        let value = entity_scalar(p, imode, diags);
+        check_entity(p, imode, diags);
         if freed.contains(p.name.as_str()) {
             // m.free(p): the solver computes the parameter at every point (A-20).
-            check_bounds(p, &mut diags);
+            check_bounds(p, diags);
             let id = b.variable(&p.name, value, p.lower, p.upper);
-            if let Some(t) = trajectory(p, arrays, n_pts, &mut diags) {
+            if let Some(t) = trajectory(p, arrays, n_pts, diags) {
                 b.set_variable_values(id, t);
             }
-            define(&mut syms, &mut diags, &p.name, Sym::Var(id), "parameter");
+            define(syms, diags, &p.name, Sym::Var(id), "parameter");
         } else if let Some(spec) = dynamic_decision(raw, p, imode) {
             // IMODE 6: an FV or MV with STATUS=1 is chosen by the optimizer.
-            check_bounds(p, &mut diags);
+            check_bounds(p, diags);
             let id = b.parameter(&p.name, value, p.lower, p.upper);
-            if let Some(t) = trajectory(p, arrays, n_pts, &mut diags) {
+            if let Some(t) = trajectory(p, arrays, n_pts, diags) {
                 b.set_parameter_values(id, t);
             }
             b.set_parameter_role(id, ParameterRole::Decision(spec));
-            define(&mut syms, &mut diags, &p.name, Sym::Param(id), "parameter");
+            define(syms, diags, &p.name, Sym::Param(id), "parameter");
         } else if is_decision_fv(p, imode) && cold_start(raw) == 0 {
             // IMODE 3: an FV with STATUS=1 is a single decision value (contracts §13 A-11).
-            check_bounds(p, &mut diags);
+            check_bounds(p, diags);
             let id = b.variable(&p.name, value, p.lower, p.upper);
-            define(&mut syms, &mut diags, &p.name, Sym::Var(id), "parameter");
+            define(syms, diags, &p.name, Sym::Var(id), "parameter");
         } else {
             let id = b.parameter(&p.name, value, p.lower, p.upper);
-            let traj = trajectory(p, arrays, n_pts, &mut diags);
+            let traj = trajectory(p, arrays, n_pts, diags);
             if imode == 5 && p.class == EntityClass::MV && dynamic {
                 let vals = match &traj {
                     Some(Values::Trajectory(v)) => v.clone(),
@@ -746,7 +861,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             if let Some(t) = traj {
                 b.set_parameter_values(id, t);
             }
-            define(&mut syms, &mut diags, &p.name, Sym::Param(id), "parameter");
+            define(syms, diags, &p.name, Sym::Param(id), "parameter");
         }
     }
     for v in &raw.variables {
@@ -757,8 +872,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             dynamic,
             n_time,
         );
-        let value = entity_scalar(v, imode, &mut diags);
-        check_entity(v, imode, &mut diags);
+        let value = entity_scalar(v, imode, diags);
+        check_entity(v, imode, diags);
         if aliases.contains_key(&v.name) {
             // Merged into its target by Connection (A-14): no variable of its own.
             continue;
@@ -775,7 +890,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
         }
         let id = b.variable(&v.name, value, v.lower, v.upper);
-        if let Some(t) = trajectory(v, arrays, n_pts, &mut diags) {
+        if let Some(t) = trajectory(v, arrays, n_pts, diags) {
             b.set_variable_values(id, t);
         }
         if let Some(mut spec) = dynamic_control(raw, v, imode) {
@@ -808,14 +923,27 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 ),
             }
         }
-        define(&mut syms, &mut diags, &v.name, Sym::Var(id), "variable");
+        define(syms, diags, &v.name, Sym::Var(id), "variable");
     }
-    for (alias, target) in &aliases {
+    for (alias, target) in aliases {
         if let Some(t) = syms.get(target).copied() {
-            define(&mut syms, &mut diags, alias, t, "variable");
+            define(syms, diags, alias, t, "variable");
         }
     }
+}
 
+/// Fix, free and position connections (A-20).
+fn apply_connections(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting {
+        imode,
+        dynamic,
+        n_time,
+        ..
+    } = *s;
+    let Objects {
+        conns, var_class, ..
+    } = ob;
     // ---- fix / free / position connections (A-20) ---------------------------------------------
     let nodes = global(raw, "NODES").unwrap_or(2.0).max(0.0) as usize;
     let raw_entity: HashMap<&str, &RawEntity> = raw
@@ -824,7 +952,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         .chain(&raw.parameters)
         .map(|e| (e.name.as_str(), e))
         .collect();
-    for (c, conn) in raw.connections.iter().zip(&conns) {
+    for (c, conn) in raw.connections.iter().zip(conns) {
         let here = |d: Diagnostic| d.entity("connection").at(c.clone(), None);
         // The entity a connection names and the horizon point of its position.
         let side = |name: &str,
@@ -894,7 +1022,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                     ));
                     continue;
                 }
-                let Some((target, at)) = side(name, *pos, &mut diags) else {
+                let Some((target, at)) = side(name, *pos, diags) else {
                     continue;
                 };
                 let pin = match action {
@@ -913,7 +1041,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 if dynamic {
                     b.pin(pin);
                 } else {
-                    static_pin(&mut b, &pin, raw_entity.get(name.as_str()).copied());
+                    static_pin(b, &pin, raw_entity.get(name.as_str()).copied());
                 }
             }
             Conn::Tie { a, b: rhs } => {
@@ -928,8 +1056,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                         ok = false;
                     }
                 }
-                let sa = side(&a.0, a.1, &mut diags);
-                let sb = side(&rhs.0, rhs.1, &mut diags);
+                let sa = side(&a.0, a.1, diags);
+                let sb = side(&rhs.0, rhs.1, diags);
                 if let (true, Some(sa), Some(sb)) = (ok, sa, sb) {
                     b.pin(Pin::Equal {
                         a: sa,
@@ -941,10 +1069,16 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             _ => {}
         }
     }
+}
 
+/// Periodic objects.
+fn pin_periodic(lw: &mut Lowering, s: &Setting, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting { n_time, .. } = *s;
+    let Objects { periodic, .. } = ob;
     // ---- periodic objects: x(t_N) = x(t_0), the initial value staying as it is (gekko.py
     // `periodic`; periodic_test.py and Energy_Dispatch.ipynb end where they start) -------------
-    for (name, xs) in &periodic {
+    for (name, xs) in periodic {
         let label = format!("object {name}");
         let target = match xs.as_slice() {
             [v] => match syms.get(v.as_str()) {
@@ -972,30 +1106,32 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             ),
         }
     }
+}
 
+/// Intermediates.
+fn lower_intermediates(lw: &mut Lowering, raw: &RawModel, s: &Setting) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting { dynamic, .. } = *s;
     // ---- intermediates (in declaration order; may reference earlier ones) -------------------
     for it in &raw.intermediates {
         let label = format!("intermediate {}", it.name);
         match parse_expression(&it.expr) {
-            Ok((ast, root)) => {
-                match resolve(&ast, root, &syms, &mut b, &it.expr, &label, dynamic) {
-                    Ok(e) => {
-                        b.intermediate(&it.name, e);
-                        define(
-                            &mut syms,
-                            &mut diags,
-                            &it.name,
-                            Sym::Inter(e),
-                            "intermediate",
-                        );
-                    }
-                    Err(d) => diags.push(d),
+            Ok((ast, root)) => match resolve(&ast, root, syms, b, &it.expr, &label, dynamic) {
+                Ok(e) => {
+                    b.intermediate(&it.name, e);
+                    define(syms, diags, &it.name, Sym::Inter(e), "intermediate");
                 }
-            }
+                Err(d) => diags.push(d),
+            },
             Err(d) => diags.push(d.entity(label)),
         }
     }
+}
 
+/// Equations.
+fn lower_equations(lw: &mut Lowering, raw: &RawModel, s: &Setting) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting { dynamic, .. } = *s;
     // ---- equations ----------------------------------------------------------------------------
     for (k, src) in raw.equations.iter().enumerate() {
         let label = format!("equation {}", k + 1);
@@ -1006,8 +1142,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 continue;
             }
         };
-        let lhs = resolve(&pe.ast, pe.lhs, &syms, &mut b, src, &label, dynamic);
-        let rhs = resolve(&pe.ast, pe.rhs, &syms, &mut b, src, &label, dynamic);
+        let lhs = resolve(&pe.ast, pe.lhs, syms, b, src, &label, dynamic);
+        let rhs = resolve(&pe.ast, pe.rhs, syms, b, src, &label, dynamic);
         match (lhs, rhs) {
             (Ok(l), Ok(r)) => {
                 let o = origin(label, Some(src));
@@ -1024,9 +1160,14 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             }
         }
     }
+}
 
+/// Sum objects.
+fn expand_sums(lw: &mut Lowering, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Objects { sums, ports, .. } = ob;
     // ---- sum objects: y = x[1] + ... + x[n] --------------------------------------------------
-    for (name, _) in &sums {
+    for (name, _) in sums {
         let (xs, ys) = &ports[name.as_str()];
         let label = format!("object {name}");
         let one = |names: &[String], port: String, diags: &mut Vec<Diagnostic>| match names {
@@ -1045,11 +1186,11 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 None
             }
         };
-        let y = one(ys, "y".into(), &mut diags);
+        let y = one(ys, "y".into(), diags);
         let x: Vec<Option<String>> = xs
             .iter()
             .enumerate()
-            .map(|(i, v)| one(v, format!("x[{}]", i + 1), &mut diags))
+            .map(|(i, v)| one(v, format!("x[{}]", i + 1), diags))
             .collect();
         let (Some(y), Some(x)) = (y, x.into_iter().collect::<Option<Vec<String>>>()) else {
             continue;
@@ -1063,12 +1204,12 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         let mut total = b.num(0.0);
         let mut ok = true;
         for n in &x {
-            match expr_of(&mut b, n) {
+            match expr_of(b, n) {
                 Some(e) => total = b.add(total, e),
                 None => ok = false,
             }
         }
-        match (ok, expr_of(&mut b, &y)) {
+        match (ok, expr_of(b, &y)) {
             (true, Some(ye)) => {
                 let src = format!("{y} = sum({})", x.join(", "));
                 b.equal(ye, total, origin(label, Some(&src)));
@@ -1082,9 +1223,14 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             ),
         }
     }
+}
 
+/// State-space objects.
+fn expand_state_space(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Objects { lti, .. } = ob;
     // ---- state-space objects (m.state_space): E x' = A x + B u, y = C x + D u (ADR-0009) -----
-    for (name, binds) in &lti {
+    for (name, binds) in lti {
         let label = format!("object {name}");
         let err = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg).entity(label.clone());
         let ss = match StateSpace::read(name, &raw.object_files) {
@@ -1139,8 +1285,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
                 _ => ok = false,
             }
         }
-        let us: Vec<Option<ExprId>> = (1..=ss.m).map(|i| expr_of(&mut b, 'u', i)).collect();
-        let ys: Vec<Option<ExprId>> = (1..=ss.p).map(|i| expr_of(&mut b, 'y', i)).collect();
+        let us: Vec<Option<ExprId>> = (1..=ss.m).map(|i| expr_of(b, 'u', i)).collect();
+        let ys: Vec<Option<ExprId>> = (1..=ss.p).map(|i| expr_of(b, 'y', i)).collect();
         let (Some(us), Some(ys), true) = (
             us.into_iter().collect::<Option<Vec<_>>>(),
             ys.into_iter().collect::<Option<Vec<_>>>(),
@@ -1162,11 +1308,11 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
         };
         for i in 0..ss.n {
             let lhs = match &ss.e {
-                Some(e) => lin(&mut b, &e[i], &dxs),
+                Some(e) => lin(b, &e[i], &dxs),
                 None => dxs[i],
             };
-            let ax = lin(&mut b, &ss.a[i], &xs);
-            let bu = lin(&mut b, &ss.b[i], &us);
+            let ax = lin(b, &ss.a[i], &xs);
+            let bu = lin(b, &ss.b[i], &us);
             let rhs = b.add(ax, bu);
             b.equal(
                 lhs,
@@ -1175,8 +1321,8 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             );
         }
         for (l, &yl) in ys.iter().enumerate() {
-            let cx = lin(&mut b, &ss.c[l], &xs);
-            let du = lin(&mut b, &ss.d[l], &us);
+            let cx = lin(b, &ss.c[l], &xs);
+            let du = lin(b, &ss.d[l], &us);
             let rhs = b.add(cx, du);
             b.equal(
                 yl,
@@ -1185,10 +1331,18 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             );
         }
     }
+}
 
+/// Sign objects.
+fn expand_signs(lw: &mut Lowering, s: &Setting, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting {
+        dynamic, n_time, ..
+    } = *s;
+    let Objects { signs, .. } = ob;
     // ---- sign objects (m.sign2): x = s_b − s_a, s_a, s_b ≥ 0, −1 ≤ y ≤ 1 and the complementarity
     // objective s_a (1 + y) + s_b (1 − y) (APMonitor's MPEC sign model, A-21) ---------------------
-    for (name, (xs, ys)) in &signs {
+    for (name, (xs, ys)) in signs {
         let label = format!("object {name}");
         let one = |v: &[String]| match v {
             [n] => syms.get(n.as_str()).copied(),
@@ -1241,9 +1395,14 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             origin(label, Some("s_a*(1+y) + s_b*(1-y)")),
         );
     }
+}
 
+/// Spline objects.
+fn expand_splines(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Objects { splines, .. } = ob;
     // ---- spline objects: y = S(x) (cspline A-29, pwl A-32), z = S(x, y) (bspline A-30; ADR-0015) -
-    for (name, (kind, binds)) in &splines {
+    for (name, (kind, binds)) in splines {
         let label = format!("object {name}");
         let table = match kind.read(name, &raw.object_files) {
             Ok(t) => t,
@@ -1303,31 +1462,28 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
             ),
         );
     }
+}
 
+/// Objectives.
+fn lower_objectives(lw: &mut Lowering, raw: &RawModel, s: &Setting) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting { dynamic, .. } = *s;
     // ---- objectives -----------------------------------------------------------------------------
     for (k, src) in raw.objectives.iter().enumerate() {
         let label = format!("objective {}", k + 1);
         match parse_objective(src) {
-            Ok((sense, ast, root, _)) => {
-                match resolve(&ast, root, &syms, &mut b, src, &label, dynamic) {
-                    Ok(e) => {
-                        let s = match sense {
-                            ObjSense::Minimize => Sense::Minimize,
-                            ObjSense::Maximize => Sense::Maximize,
-                        };
-                        b.objective(e, s, origin(label, Some(src)));
-                    }
-                    Err(d) => diags.push(d),
+            Ok((sense, ast, root, _)) => match resolve(&ast, root, syms, b, src, &label, dynamic) {
+                Ok(e) => {
+                    let s = match sense {
+                        ObjSense::Minimize => Sense::Minimize,
+                        ObjSense::Maximize => Sense::Maximize,
+                    };
+                    b.objective(e, s, origin(label, Some(src)));
                 }
-            }
+                Err(d) => diags.push(d),
+            },
             Err(d) => diags.push(d.entity(label)),
         }
-    }
-
-    if diags.is_empty() {
-        Ok(b.finish())
-    } else {
-        Err(ModelError { diagnostics: diags })
     }
 }
 
