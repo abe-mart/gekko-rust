@@ -21,8 +21,16 @@ use gekko_rs_linalg::{DenseMatrix, Inertia, Ldlt, LinalgError, SparseLdlt, MAX_D
 
 use crate::ipm::LinearSolver;
 
-/// Iterative refinement steps after a sparse solve.
+/// Iterative refinement steps inside a sparse solve (on the scaled matrix).
 const REFINE: usize = 3;
+/// Largest normwise backward error of a solve accepted as accurate (review R-02). Above it,
+/// [`Kkt::solve`] refines against the unscaled matrix, and the caller rejects the step if the
+/// error stays above it.
+pub(crate) const BACKWARD_ERROR_MAX: f64 = 1e-10;
+/// Most extra refinement steps for an inaccurate solve (IPOPT's `max_refinement_steps`).
+const EXTRA_REFINE: usize = 10;
+/// Extra refinement stops once the backward error is this small.
+const BACKWARD_ERROR_TARGET: f64 = 1e-14;
 /// Ruiz passes when zero pivots appear.
 const PASSES: usize = 6;
 
@@ -42,6 +50,8 @@ pub(crate) struct Kkt {
     backend: Backend,
     /// Numeric factorizations so far (each `factor` call does one or two; for diagnostics).
     pub(crate) factorizations: usize,
+    /// `‖K‖∞` of the last factored (unscaled) matrix, for the backward error.
+    norm: f64,
 }
 
 /// Whether a symmetric system of dimension `dim` is factored by the sparse `LDLᵀ` under
@@ -100,6 +110,7 @@ impl Kkt {
             d: vec![1.0; dim],
             backend,
             factorizations: 0,
+            norm: 0.0,
         })
     }
 
@@ -130,6 +141,14 @@ impl Kkt {
         self.values[nh + n..nh + n + nj].copy_from_slice(jv);
         self.values[nh + n + nj..].iter_mut().for_each(|v| *v = -dc);
         self.d.iter_mut().for_each(|v| *v = 1.0);
+        let mut rows = vec![0.0f64; n + m];
+        for (&(i, j), v) in self.coords.iter().zip(&self.values) {
+            rows[i] += v.abs();
+            if i != j {
+                rows[j] += v.abs();
+            }
+        }
+        self.norm = rows.iter().fold(0.0, |a, &b| a.max(b));
         // Unscaled first: for the dense code scaling changes Bunch–Kaufman's pivot order and
         // can destroy band structure (measured 25× slower on chained Rosenbrock n = 1000).
         let inr = self.factor_values(&self.values.clone())?;
@@ -189,8 +208,8 @@ impl Kkt {
         }
     }
 
-    /// Solve with the last factorization (requires zero zero-pivots).
-    pub(crate) fn solve(&self, b: &mut [f64]) -> Result<(), LinalgError> {
+    /// One solve with the last factorization (of `D K D` when it was rescaled).
+    fn solve_once(&self, b: &mut [f64]) -> Result<(), LinalgError> {
         for (v, d) in b.iter_mut().zip(&self.d) {
             *v *= d;
         }
@@ -205,6 +224,66 @@ impl Kkt {
             *v *= d;
         }
         Ok(())
+    }
+
+    /// `K x` with the unscaled values of the last factorization.
+    fn mul(&self, x: &[f64]) -> Vec<f64> {
+        let mut y = vec![0.0; x.len()];
+        for (&(i, j), &v) in self.coords.iter().zip(&self.values) {
+            y[i] += v * x[j];
+            if i != j {
+                y[j] += v * x[i];
+            }
+        }
+        y
+    }
+
+    /// Normwise backward error `‖b − K x‖∞ / (‖K‖∞ ‖x‖∞ + ‖b‖∞)` (Rigal and Gaches, J. ACM 14
+    /// (1967) 543–548; Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., §7.1)
+    /// and the residual `b − K x`.
+    fn backward_error(&self, b: &[f64], x: &[f64]) -> (f64, Vec<f64>) {
+        let inf = |v: &[f64]| v.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+        let kx = self.mul(x);
+        let r: Vec<f64> = b.iter().zip(&kx).map(|(a, c)| a - c).collect();
+        let den = self.norm * inf(x) + inf(b);
+        let e = if den > 0.0 { inf(&r) / den } else { inf(&r) };
+        (if e.is_nan() { f64::INFINITY } else { e }, r)
+    }
+
+    /// Solve `K x = b` in place with the last factorization (requires zero zero-pivots) and
+    /// return the normwise backward error reached, so the caller can reject an inaccurate step
+    /// (review R-02): a factorization without pivoting can lose accuracy silently. A solve whose
+    /// backward error exceeds [`BACKWARD_ERROR_MAX`] gets up to `EXTRA_REFINE` refinement steps
+    /// against the **unscaled** `K`, stopping at [`BACKWARD_ERROR_TARGET`] or when the error
+    /// stops improving; an accurate solve is returned unchanged.
+    pub(crate) fn solve(&self, b: &mut [f64]) -> Result<f64, LinalgError> {
+        let rhs = b.to_vec();
+        self.solve_once(b)?;
+        if b.iter().any(|v| !v.is_finite()) {
+            return Err(LinalgError::NonFinite);
+        }
+        let (mut err, mut r) = self.backward_error(&rhs, b);
+        if err <= BACKWARD_ERROR_MAX {
+            return Ok(err);
+        }
+        for _ in 0..EXTRA_REFINE {
+            if err <= BACKWARD_ERROR_TARGET {
+                break;
+            }
+            self.solve_once(&mut r)?;
+            let trial: Vec<f64> = b.iter().zip(&r).map(|(x, d)| x + d).collect();
+            let (e2, r2) = self.backward_error(&rhs, &trial);
+            if e2 >= err {
+                break;
+            }
+            b.copy_from_slice(&trial);
+            err = e2;
+            r = r2;
+        }
+        if b.iter().any(|v| !v.is_finite()) {
+            return Err(LinalgError::NonFinite);
+        }
+        Ok(err)
     }
 }
 
@@ -245,5 +324,32 @@ mod tests {
         assert_eq!(k.factorizations, 1);
         let inr = k.factor(&[], &[1.0, 1.0], &[1.0, 1.0], 0.0, 1e-8).unwrap();
         assert_eq!((inr.positive, inr.negative, inr.zero), (n, m, 0));
+    }
+
+    /// Review R-02: `solve` reports the normwise backward error against the unscaled matrix,
+    /// and an accurate solve satisfies `K x = b` to that error.
+    #[test]
+    fn solve_reports_its_backward_error() {
+        for choice in [LinearSolver::Dense, LinearSolver::Sparse] {
+            let (n, m) = (3, 1);
+            let mut k = Kkt::new(n, m, &[(1, 0)], &[(0, 0), (0, 2)], choice).unwrap();
+            let inr = k
+                .factor(&[0.5], &[2.0, 3.0, 1.0], &[1.0, -1.0], 0.0, 0.0)
+                .unwrap();
+            assert_eq!((inr.positive, inr.negative, inr.zero), (n, m, 0));
+            let b = [1.0, -2.0, 0.5, 3.0];
+            let mut x = b.to_vec();
+            let err = k.solve(&mut x).unwrap();
+            assert!(err <= BACKWARD_ERROR_MAX, "{err:e}");
+            let (again, _) = k.backward_error(&b, &x);
+            assert_eq!(err, again);
+            let r: f64 = k
+                .mul(&x)
+                .iter()
+                .zip(&b)
+                .map(|(a, c)| (a - c).abs())
+                .fold(0.0, f64::max);
+            assert!(r <= 1e-14, "{r:e}");
+        }
     }
 }

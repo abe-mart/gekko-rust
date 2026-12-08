@@ -20,7 +20,7 @@ use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::ModelError;
 use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError, SparseLdlt};
 
-use crate::kkt::Kkt;
+use crate::kkt::{Kkt, BACKWARD_ERROR_MAX};
 
 use crate::ipm::{IterationRecord, LinearSolver, SolveOptions, SolveReport, SolveStatus};
 use crate::nlp::{ModelNlp, Nlp, RestorationNlp, RESTORATION_RHO};
@@ -593,6 +593,7 @@ fn run(
             0.0
         };
         let mut attempt = 0;
+        let mut sol: Vec<f64> = Vec::new();
         let factored = loop {
             let t0 = std::time::Instant::now();
             let fr = kkt.factor(&hv, &sigma, &e.jac, dw, dc);
@@ -608,10 +609,33 @@ fn run(
                 Ok(i) => i,
                 Err(err) => return Ok(out!(Exit::LinearSolverFailed(err.to_string()))),
             };
+            // A factorization with the right inertia must also solve accurately: without
+            // pivoting the sparse LDLᵀ can meet tiny pivots and return a poor step silently. A
+            // backward error above BACKWARD_ERROR_MAX after refinement is handled like a
+            // singular matrix (IPOPT's `residual_ratio_singular` rule; review R-02).
+            let mut singular = inr.zero > 0;
             if inr.positive == n && inr.negative == m && inr.zero == 0 {
-                break true;
+                sol = rhs_z
+                    .iter()
+                    .copied()
+                    .chain(e.g.iter().map(|v| -v))
+                    .collect();
+                match kkt.solve(&mut sol) {
+                    Ok(be) if be <= BACKWARD_ERROR_MAX => {
+                        if dbg {
+                            eprintln!("solve backward error {be:.2e}");
+                        }
+                        break true;
+                    }
+                    other => {
+                        if dbg {
+                            eprintln!("solve rejected: {other:?}");
+                        }
+                        singular = true;
+                    }
+                }
             }
-            if inr.zero > 0 && m > 0 && dc == 0.0 {
+            if singular && m > 0 && dc == 0.0 {
                 // W&B §3.1: a singular KKT matrix first gets δc alone (δw unchanged).
                 dc = DELTA_C_BAR * mu.powf(KAPPA_C);
                 continue;
@@ -627,7 +651,7 @@ fn run(
             } else {
                 KAPPA_W_PLUS * dw
             };
-            if inr.zero > 0 && m > 0 {
+            if singular && m > 0 {
                 // Deviation (filter-line-search.md §3): zero pivots are judged relative to
                 // max|K| ≥ δw, so δc must keep pace with δw or a large δw makes the constraint
                 // block look singular forever.
@@ -645,15 +669,6 @@ fn run(
         }
         if dw > 0.0 {
             delta_w_last = dw;
-        }
-        let mut sol: Vec<f64> = rhs_z
-            .iter()
-            .copied()
-            .chain(e.g.iter().map(|v| -v))
-            .collect();
-        if kkt.solve(&mut sol).is_err() || sol.iter().any(|v| !v.is_finite()) {
-            let msg = "KKT solve failed".to_string();
-            return Ok(out!(Exit::LinearSolverFailed(msg)));
         }
         dc_streak = if dc > 0.0 { dc_streak + 1 } else { 0 };
         let (dz, dl) = sol.split_at(n);
