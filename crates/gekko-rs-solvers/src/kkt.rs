@@ -40,6 +40,8 @@ pub(crate) struct Kkt {
     n_hess: usize,
     d: Vec<f64>,
     backend: Backend,
+    /// Numeric factorizations so far (each `factor` call does one or two; for diagnostics).
+    pub(crate) factorizations: usize,
 }
 
 /// Whether a symmetric system of dimension `dim` is factored by the sparse `LDLᵀ` under
@@ -97,6 +99,7 @@ impl Kkt {
             coords,
             d: vec![1.0; dim],
             backend,
+            factorizations: 0,
         })
     }
 
@@ -133,6 +136,13 @@ impl Kkt {
         if inr.zero == 0 {
             return Ok(inr);
         }
+        // Review R-01: on the sparse backend, zero pivots with δc = 0 and constraints present are
+        // almost always structural (a zero constraint diagonal met before the rows that fill it,
+        // as there is no pivoting), and scaling cannot fix a structural zero. Report them now and
+        // let the caller add δc instead of spending a second factorization.
+        if dc == 0.0 && m > 0 && matches!(self.backend, Backend::Sparse(_)) {
+            return Ok(inr);
+        }
         let dim = n + m;
         let mut vals = self.values.clone();
         let mut r = vec![0.0f64; dim];
@@ -163,6 +173,7 @@ impl Kkt {
     }
 
     fn factor_values(&mut self, vals: &[f64]) -> Result<Inertia, LinalgError> {
+        self.factorizations += 1;
         match &mut self.backend {
             Backend::Dense { a, f } => {
                 a.fill_zero();
@@ -220,5 +231,19 @@ mod tests {
         assert!(k.backend_name().starts_with("sparse"));
         let k = Kkt::new(10, 0, &[], &[], LinearSolver::Auto).unwrap();
         assert!(k.backend_name().starts_with("dense"));
+    }
+
+    /// Review R-01: with two identical constraint rows the KKT matrix is singular for δc = 0.
+    /// The sparse backend reports the zero pivot after one factorization (no rescaled retry,
+    /// which cannot fix a rank-deficient Jacobian), and δc > 0 gives the right inertia.
+    #[test]
+    fn sparse_zero_pivot_with_dc_zero_costs_one_factorization() {
+        let (n, m) = (2, 2);
+        let mut k = Kkt::new(n, m, &[], &[(0, 0), (1, 0)], LinearSolver::Sparse).unwrap();
+        let inr = k.factor(&[], &[1.0, 1.0], &[1.0, 1.0], 0.0, 0.0).unwrap();
+        assert!(inr.zero > 0, "{inr:?}");
+        assert_eq!(k.factorizations, 1);
+        let inr = k.factor(&[], &[1.0, 1.0], &[1.0, 1.0], 0.0, 1e-8).unwrap();
+        assert_eq!((inr.positive, inr.negative, inr.zero), (n, m, 0));
     }
 }

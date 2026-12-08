@@ -69,6 +69,10 @@ const DELTA_C_BAR: f64 = 1e-8;
 const KAPPA_C: f64 = 0.25;
 const DELTA_C_MAX: f64 = 1.0;
 const DELTA_C_REL: f64 = 1e-10;
+/// Consecutive iterations needing δc after which the Jacobian is treated as degenerate (R-01).
+const DEGENERATE_ITERS: usize = 3;
+/// While degenerate, δc = 0 is tried again on every iteration divisible by this.
+const DEGENERATE_RETRY: usize = 10;
 // Multipliers (W&B §3.6).
 const LAMBDA_MAX: f64 = 1e3;
 const LAMBDA_RESET: f64 = 1e6;
@@ -415,6 +419,8 @@ fn run(
     let mut watchdog: Option<Watchdog> = None;
     let mut force_ls = false;
     let mut soft = 0usize;
+    let mut dc_streak = 0usize;
+    let dbg = std::env::var_os("GKDBG").is_some();
 
     loop {
         // ---- optimality measures (W&B eq. 5) ----
@@ -575,17 +581,27 @@ fn run(
             .collect();
         let rhs_z: Vec<f64> = (0..n).map(|k| -(grad_phi[k] + jt_l[k])).collect();
         // ---- inertia correction (W&B §3.1) ----
+        // A Jacobian that needed δc on DEGENERATE_ITERS iterations in a row is treated as
+        // degenerate: later iterations start with δc > 0 instead of spending a factorization on
+        // δc = 0 (IPOPT's `jac_degenerate` heuristic; review R-01), and δc = 0 is tried again
+        // every DEGENERATE_RETRY iterations.
         let mut dw = 0.0;
-        let mut dc = 0.0;
+        let skip_dc0 = m > 0 && dc_streak >= DEGENERATE_ITERS && local_iter % DEGENERATE_RETRY != 0;
+        let mut dc = if skip_dc0 {
+            DELTA_C_BAR * mu.powf(KAPPA_C)
+        } else {
+            0.0
+        };
         let mut attempt = 0;
         let factored = loop {
             let t0 = std::time::Instant::now();
             let fr = kkt.factor(&hv, &sigma, &e.jac, dw, dc);
-            if std::env::var("GKDBG").is_ok() {
+            if dbg {
                 eprintln!(
-                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {fr:?} ({})",
+                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {fr:?} ({}, {} factorizations)",
                     t0.elapsed().as_secs_f64(),
-                    kkt.backend_name()
+                    kkt.backend_name(),
+                    kkt.factorizations
                 );
             }
             let inr = match fr {
@@ -639,6 +655,7 @@ fn run(
             let msg = "KKT solve failed".to_string();
             return Ok(out!(Exit::LinearSolverFailed(msg)));
         }
+        dc_streak = if dc > 0.0 { dc_streak + 1 } else { 0 };
         let (dz, dl) = sol.split_at(n);
         let dvl: Vec<f64> = (0..n)
             .map(|k| {
