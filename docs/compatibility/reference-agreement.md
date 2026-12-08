@@ -62,38 +62,38 @@ Fixtures in `tests/fixtures/reference/<backend>/imode4/`. Rust transcribes the m
 
 | Verdict | local | remote |
 |---|---|---|
-| blocked by unsupported feature | 4 | 4 |
-| match | 15 | 14 |
+| blocked by unsupported feature | 1 | 1 |
+| match | 18 | 17 |
 | rust more accurate | 2 | 2 |
 | rust solves, reference fails | 1 | 2 |
 | **total** | 22 | 22 |
 
-**Against `local` IMODE 4 references:** 15/22 agree; **18/22 are as good or better**.
+**Against `local` IMODE 4 references:** 18/22 agree; **21/22 are as good or better**.
 
-**Against `remote` IMODE 4 references:** 14/22 agree; **18/22 are as good or better**.
+**Against `remote` IMODE 4 references:** 17/22 agree; **21/22 are as good or better**.
 
 | Model | Grid | Rust status (iterations) | local verdict | local x err | remote verdict | remote x err |
 |---|---|---|---|---|---|---|
-| examples/gekko_18examples.ipynb#0139c71aad3d | 81 pts, NODES 2 | converged (1) | match | 4.3e-11 (v1[77]) | match | 4.3e-11 (v1[77]) |
-| examples/test_cstr_sim.py#0803d465060e | 21 pts, NODES 3 | converged (15) | match | 4.6e-09 (v3[2]) | match | 1.5e-11 (t[11]) |
+| examples/gekko_18examples.ipynb#0139c71aad3d | 81 pts, NODES 2 | converged (2) | match | 1.4e-07 (v1[2]) | match | 1.4e-07 (v1[2]) |
+| examples/test_cstr_sim.py#0803d465060e | 21 pts, NODES 3 | converged (7) | match | 4.6e-09 (v3[2]) | match | 1.5e-11 (t[11]) |
 | examples/pend2.py#098456595212 | 100 pts, NODES 3 | converged (5) | match | 3.6e-11 (v3[87]) | match | 3.6e-11 (v3[87]) |
 | examples/pend1.py#1d96b849cf33 | 100 pts, NODES 3 | converged (90) | rust solves, reference fails |  | rust solves, reference fails |  |
-| examples/hw_NMPC.py#2e3df2ba7ee0 | 2 pts, NODES 3 | blocked: mv.meas | | | | |
-| docs/gekko_examples.ipynb#498ddbef0539 | 50 pts, NODES 3 | converged (1) | match | 2.1e-11 (v1[9]) | match | 2.1e-11 (v1[9]) |
+| examples/hw_NMPC.py#2e3df2ba7ee0 | 2 pts, NODES 3 | converged (16) | match | 5.9e-08 (v3[1]) | match | 5.9e-08 (v3[1]) |
+| docs/gekko_examples.ipynb#498ddbef0539 | 50 pts, NODES 3 | converged (2) | match | 1.6e-09 (v1[33]) | match | 1.6e-09 (v1[33]) |
 | examples/test_delay.py#600e72ef48f1 | 9 pts, NODES 2 | blocked: obj.arx | | | | |
-| examples/exam_2015_2.py#6c786aeeaaae | 31 pts, NODES 3 | converged (7) | match | 1.5e-09 (v1[5]) | rust solves, reference fails |  |
+| examples/exam_2015_2.py#6c786aeeaaae | 31 pts, NODES 3 | converged (7) | match | 1.1e-09 (v1[5]) | rust solves, reference fails |  |
 | examples/pend3.py#72cb992f37e6 | 100 pts, NODES 3 | converged (5) | match | 2.1e-08 (v5[91]) | match | 2.1e-08 (v5[91]) |
 | examples/mpc_closedloop.py#873347a47b64 | 2 pts, NODES 4 | converged (1) | match | 4.6e-10 (v1[1]) | match | 4.6e-10 (v1[1]) |
-| examples/mhe_example.py#88938a0c1f0d | 2 pts, NODES 3 | blocked: mv.meas | | | | |
+| examples/mhe_example.py#88938a0c1f0d | 2 pts, NODES 3 | converged (6) | match | 6.5e-08 (v4[1]) | match | 6.5e-08 (v4[1]) |
 | examples/hw_skydive.py#8baba57d66a8 | 91 pts, NODES 2 | converged (11) | match | 1.4e-09 (v6[90]) | match | 1.4e-09 (v6[90]) |
-| docs/gekko_examples.ipynb#9a18f857e8e1 | 51 pts, NODES 2 | converged (1) | match | 1.8e-11 (v1[47]) | match | 1.8e-11 (v1[47]) |
-| examples/gekko_18examples.ipynb#b899dd353c06 | 51 pts, NODES 2 | converged (1) | match | 1.8e-11 (v1[47]) | match | 1.8e-11 (v1[47]) |
+| docs/gekko_examples.ipynb#9a18f857e8e1 | 51 pts, NODES 2 | converged (2) | match | 1.1e-09 (v2[39]) | match | 1.1e-09 (v2[39]) |
+| examples/gekko_18examples.ipynb#b899dd353c06 | 51 pts, NODES 2 | converged (2) | match | 1.1e-09 (v2[39]) | match | 1.1e-09 (v2[39]) |
 | examples/pend0.py#c4d2cab3f1f2 | 100 pts, NODES 3 | converged (25) | match | 5.1e-07 (v3[89]) | match | 5.1e-07 (v3[89]) |
-| examples/gekko_18examples.ipynb#c4f8c2a33e3f | 100 pts, NODES 2 | converged (1) | match | 2.0e-11 (v1[26]) | match | 2.0e-11 (v1[26]) |
+| examples/gekko_18examples.ipynb#c4f8c2a33e3f | 100 pts, NODES 2 | converged (2) | match | 6.7e-10 (v1[36]) | match | 6.7e-10 (v1[36]) |
 | examples/hw_collocation.py#c69c98c53e27 | 2 pts, NODES 2 | converged (4) | match | 2.1e-12 (v1[1]) | match | 2.1e-12 (v1[1]) |
-| examples/test_2nd_order_ODE.py#d7f312c22583 | 41 pts, NODES 3 | converged (2) | match | 2.1e-11 (v1[9]) | match | 2.1e-11 (v1[9]) |
-| examples/hw_MHEandMPC.py#d9072f870025 | 2 pts, NODES 2 | blocked: mv.meas | | | | |
-| docs/gekko_examples.ipynb#e141ec16a20e | 81 pts, NODES 2 | converged (1) | match | 4.3e-11 (v1[77]) | match | 4.3e-11 (v1[77]) |
+| examples/test_2nd_order_ODE.py#d7f312c22583 | 41 pts, NODES 3 | converged (3) | match | 3.4e-07 (v2[40]) | match | 3.4e-07 (v2[40]) |
+| examples/hw_MHEandMPC.py#d9072f870025 | 2 pts, NODES 2 | converged (1) | match | 1.4e-12 (v1[1]) | match | 1.4e-12 (v1[1]) |
+| docs/gekko_examples.ipynb#e141ec16a20e | 81 pts, NODES 2 | converged (2) | match | 1.4e-07 (v1[2]) | match | 1.4e-07 (v1[2]) |
 | e2e/hw_reservoirs_test.py#e77c34beda20 | 13 pts, NODES 2 | converged (7) | rust more accurate | 4.2e-04 (v12[12]); violation rust 3.0e-07, ref 8.1e-07 | rust more accurate | 4.3e-04 (v12[1]); violation rust 3.0e-07, ref 5.6e-07 |
 | examples/hw_reservoirs.py#e77c34beda20 | 13 pts, NODES 2 | converged (7) | rust more accurate | 4.2e-04 (v12[12]); violation rust 3.0e-07, ref 8.1e-07 | rust more accurate | 4.3e-04 (v12[1]); violation rust 3.0e-07, ref 5.6e-07 |
 
@@ -124,34 +124,34 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | examples/Energy_Dispatch.ipynb#42627d00b1ad | 101 pts, NODES 2, CV_TYPE 1 | converged (240) | 210818 | match | 210818 | 1.2e-05 (p2[59]) | rust objective lower | 221804 | 2.8e+00 (p2[50]) |
 | examples/hw_MHEandMPC.py#43c504b678f4 | 11 pts, NODES 2, CV_TYPE 1 | converged (19) | 0.495143 | match | 0.495134 | 1.8e-05 (p1[2]) | match | 0.495134 | 1.8e-05 (p1[2]) |
 | examples/periodic_test.py#58bfc511ea65 | 81 pts, NODES 2, CV_TYPE 1 | converged (25) | 33.7136 | same objective, other point | 33.7136 | 4.8e-04 (p1[63]) | same objective, other point | 33.7136 | 4.9e-04 (p1[63]) |
-| examples/exam_2015_2.py#59c12f6cce67 | 31 pts, NODES 2, CV_TYPE 1 | converged (100) | 882.12 | same objective, other point | 882.12 | 2.2e-04 (p6[11]) |  |  |  |
+| examples/exam_2015_2.py#59c12f6cce67 | 31 pts, NODES 2, CV_TYPE 1 | converged (99) | 882.12 | same objective, other point | 882.12 | 2.2e-04 (p6[11]) |  |  |  |
 | examples/hw_LMPC.py#5a989e65fe0f | 13 pts, NODES 2, CV_TYPE 2 | converged (7) | 0.000788266 | match | 0.000788266 | 4.2e-11 (p1[2]) | match | 0.000788266 | 4.2e-11 (p1[2]) |
 | e2e/cruisecontrol_test.py#66a27cab5ac9 | 41 pts, NODES 2, CV_TYPE 2 | converged (14) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
 | examples/hw_cruisecontrol.py#66a27cab5ac9 | 41 pts, NODES 2, CV_TYPE 2 | converged (14) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
 | examples/test_fix_free.py#777c0e8d4f72 | 11 pts, NODES 2, CV_TYPE 1 | converged (9) | 5.316 | same objective, other point | 5.316 | 2.0e-01 (p1[1]) | same objective, other point | 5.316 | 2.0e-01 (p1[1]) |
 | docs/gekko_examples.ipynb#81cbf4bf4415 | 41 pts, NODES 2, CV_TYPE 2 | converged (14) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
-| examples/test_if2.py#83f357248eaa | 50 pts, NODES 2, CV_TYPE 1 | converged (14) | 1.47002e-05 | reference objective lower | -0.00220037 | 9.9e-07 (v5[24]) | reference objective lower | -0.00220037 | 9.9e-07 (v5[24]) |
+| examples/test_if2.py#83f357248eaa | 50 pts, NODES 2, CV_TYPE 1 | converged (14) | 1.47008e-05 | reference objective lower | -0.00220037 | 9.9e-07 (v5[24]) | reference objective lower | -0.00220037 | 9.9e-07 (v5[24]) |
 | examples/stochastic_mpc.py#8984901e6761 | 41 pts, NODES 2, CV_TYPE 2 | converged (28) | 1.11447e+06 | match | 1.11447e+06 | 4.7e-08 (p1[11]) | match | 1.11447e+06 | 4.7e-08 (p1[11]) |
 | examples/gekko_18examples.ipynb#8bb09f977e60 | 501 pts, NODES 3, CV_TYPE 1 | converged (16) | -106906 | match | -106906 | 5.6e-06 (p1[116]) | match | -106906 | 5.6e-06 (p1[116]) |
-| examples/Energy_Dispatch.ipynb#942643c797c9 | 101 pts, NODES 2, CV_TYPE 1 | converged (27) | 76.2079 | reference objective lower | 76.2068 | 2.0e-05 (p2[51]) | reference objective lower | 76.2068 | 2.0e-05 (p2[51]) |
-| examples/benchmark_Bryson_Denham.ipynb#9a21f55bb849 | 101 pts, NODES 2, CV_TYPE 1 | converged (47) | 4.00796 | same objective, other point | 4.00796 | 2.8e-03 (v3[68]) | same objective, other point | 4.00796 | 2.8e-03 (v3[68]) |
+| examples/Energy_Dispatch.ipynb#942643c797c9 | 101 pts, NODES 2, CV_TYPE 1 | converged (27) | 76.2079 | reference objective lower | 76.2068 | 2.0e-05 (p2[50]) | reference objective lower | 76.2068 | 2.0e-05 (p2[50]) |
+| examples/benchmark_Bryson_Denham.ipynb#9a21f55bb849 | 101 pts, NODES 2, CV_TYPE 1 | converged (113) | 4.00796 | same objective, other point | 4.00796 | 2.8e-03 (v3[68]) | same objective, other point | 4.00796 | 2.8e-03 (v3[68]) |
 | docs/gekko_examples.ipynb#a3ee8b55311d | 101 pts, NODES 2, CV_TYPE 1 | converged (14) | 0.161705 | same objective, other point | 0.1617 | 5.8e-02 (v3[51]) | same objective, other point | 0.1617 | 5.8e-02 (v3[51]) |
 | examples/Energy_Dispatch.ipynb#a4847b70160f | 101 pts, NODES 3, CV_TYPE 1 | converged (15) | 2045.22 | match | 2045.22 | 1.9e-09 (v5[98]) | match | 2045.22 | 1.9e-09 (v5[98]) |
 | e2e/benchmark3_test.py#ad0496343dd4 | 101 pts, NODES 2, CV_TYPE 1 | converged (16) | -0.570855 | same objective, other point | -0.570855 | 4.7e-04 (v3[96]) | same objective, other point | -0.570855 | 4.7e-04 (v3[96]) |
 | e2e/fishing_optimization_test.py#b3206c627fda | 101 pts, NODES 3, CV_TYPE 1 | converged (19) | -21381.6 | match | -21381.6 | 1.7e-05 (p1[61]) | match | -21381.6 | 1.7e-05 (p1[61]) |
 | examples/mpc_closedloop.py#c0ead8455f35 | 11 pts, NODES 3, CV_TYPE 1 | converged (26) | 108.885 | same objective, other point | 108.885 | 1.0e-04 (p1[9]) | same objective, other point | 108.885 | 1.0e-04 (p1[9]) |
-| examples/hw_NMPC.py#c89b6e4fb2c4 | 21 pts, NODES 3, CV_TYPE 1 | converged (22) | 68.3064 | match | 68.3064 | 6.4e-08 (p1[5]) | match | 68.3064 | 6.4e-08 (p1[5]) |
+| examples/hw_NMPC.py#c89b6e4fb2c4 | 21 pts, NODES 3, CV_TYPE 1 | converged (24) | 68.3064 | match | 68.3064 | 6.4e-08 (p1[5]) | match | 68.3064 | 6.4e-08 (p1[5]) |
 | e2e/hw_flightcontrol_test.py#e2effd50517b | 11 pts, NODES 2, CV_TYPE 1 | blocked: InvalidModel | | | | | | | |
 | examples/hw_flightcontrol.py#e2effd50517b | 11 pts, NODES 2, CV_TYPE 1 | blocked: InvalidModel | | | | | | | |
 | examples/gekko_18examples.ipynb#e5bd467cc5fa | 101 pts, NODES 2, CV_TYPE 1 | converged (14) | 0.161705 | same objective, other point | 0.1617 | 5.8e-02 (v3[51]) | same objective, other point | 0.1617 | 5.8e-02 (v3[51]) |
 | e2e/benchmark_jennings_test.py#e6e29c88cb16 | 501 pts, NODES 2, CV_TYPE 1 | converged (23) | 50.0002 | rust objective lower | 50.0023 | 3.7e-03 (p1[1]) | rust objective lower | 50.0023 | 3.7e-03 (p1[1]) |
 | examples/gekko_18examples.ipynb#e996d6040aed | 41 pts, NODES 2, CV_TYPE 2 | converged (14) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
-| examples/gekko_18examples.ipynb#ea89e61e8762 | 501 pts, NODES 2, CV_TYPE 1 | converged (34) | 2158.13 | same objective, other point | 2158.13 | 1.8e-02 (p3[101]) | same objective, other point | 2158.13 | 1.8e-02 (p3[101]) |
-| docs/gekko_examples.ipynb#ec4ab8b59e11 | 501 pts, NODES 2, CV_TYPE 1 | converged (34) | 2158.13 | same objective, other point | 2158.13 | 1.8e-02 (p3[101]) | same objective, other point | 2158.13 | 1.8e-02 (p3[101]) |
-| examples/mpc_nonlinear.py#edf3485c60b6 | 9 pts, NODES 2, CV_TYPE 1 | converged (11) | 3.25252e-06 | same objective, other point | -4.55271e-07 | 8.8e-04 (p1[1]) | same objective, other point | -4.55271e-07 | 8.8e-04 (p1[1]) |
+| examples/gekko_18examples.ipynb#ea89e61e8762 | 501 pts, NODES 2, CV_TYPE 1 | converged (33) | 2158.13 | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) |
+| docs/gekko_examples.ipynb#ec4ab8b59e11 | 501 pts, NODES 2, CV_TYPE 1 | converged (33) | 2158.13 | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) |
+| examples/mpc_nonlinear.py#edf3485c60b6 | 9 pts, NODES 2, CV_TYPE 1 | converged (12) | 3.26255e-06 | same objective, other point | -4.55271e-07 | 8.8e-04 (p1[1]) | same objective, other point | -4.55271e-07 | 8.8e-04 (p1[1]) |
 | examples/exam_2016_2.py#efa29e8c3181 | 101 pts, NODES 3, CV_TYPE 1 | converged (16) | 35.687 | same objective, other point | 35.6871 | 1.1e-01 (v1[56]) | same objective, other point | 35.6871 | 1.1e-01 (v1[56]) |
-| examples/mpc_example.py#f10098ac66ee | 50 pts, NODES 2, CV_TYPE 1 | converged (31) | 70.8252 | match | 70.8252 | 9.6e-05 (v3[13]) | match | 70.8252 | 9.4e-05 (v3[13]) |
-| examples/hw_pendulum.py#f7245cd13800 | 71 pts, NODES 2, CV_TYPE 1 | converged (1) | 0.00167546 | match | 0.00167546 | 4.4e-12 (v1[22]) | match | 0.00167546 | 4.4e-12 (v1[22]) |
+| examples/mpc_example.py#f10098ac66ee | 50 pts, NODES 2, CV_TYPE 1 | converged (31) | 70.8252 | match | 70.8252 | 8.4e-05 (v3[13]) | match | 70.8252 | 8.1e-05 (v3[13]) |
+| examples/hw_pendulum.py#f7245cd13800 | 71 pts, NODES 2, CV_TYPE 1 | converged (3) | 0.00167546 | match | 0.00167546 | 5.2e-05 (v1[62]) | match | 0.00167546 | 5.2e-05 (v1[62]) |
 | examples/Energy_Dispatch.ipynb#f7b51660df38 | 101 pts, NODES 2, CV_TYPE 1 | converged (41) | 294.626 | match | 294.626 | 4.7e-05 (p4[28]) | match | 294.626 | 4.7e-05 (p4[28]) |
 
 ## Corpus models blocked in Rust
@@ -159,13 +159,12 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | Feature | Models |
 |---|---|
 | `entity.integer` | 10 |
+| `InvalidModel` | 2 |
 | `entity.sv` | 2 |
 | `model.compounds` | 2 |
 | `obj.unknown` | 2 |
 | `expr.derivative` | 1 |
-| `obj.cspline` | 1 |
 | `obj.axb` | 1 |
-| `obj.bspline` | 1 |
 | `obj.pwl` | 1 |
 
 ## Per model
@@ -367,14 +366,14 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | corpus | examples/rosenbrock_ndim.py#fd880d6916d1 | same objective, other point | 4.82384e-08 | APOPT (v1.0) | same objective, other point | 4.82384e-08 | APOPT (v1.0) | 8.10353e-21 | 4.8e-08 | 1.4e-04 |
 | corpus | examples/test_arc_hypbolics.py#c492668c560f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 1.1e-11 |
 | corpus | examples/test_arrays.py#bfab23db229d | blocked: obj.axb | | | | | | | | |
-| corpus | examples/test_bspline.py#e46e54cc3a6e | blocked: obj.bspline | | | | | | | | |
+| corpus | examples/test_bspline.py#e46e54cc3a6e | blocked: InvalidModel | | | | | | | | |
 | corpus | examples/test_count_bins.py#128aba39ddbe | blocked: entity.integer | | | | | | | | |
-| corpus | examples/test_cspline.py#8d6e56ab2ce1 | blocked: obj.cspline | | | | | | | | |
+| corpus | examples/test_cspline.py#8d6e56ab2ce1 | blocked: InvalidModel | | | | | | | | |
 | corpus | examples/test_directory.py#44dc83c1556c | match | 4 | IPOPT (v3.14) | match | 4 | IPOPT (v3.14.20) | 4 | 0.0e+00 | 0.0e+00 |
 | corpus | examples/test_function.py#6aa8bcf814e1 | match | 2.35152 | IPOPT (v3.14) | match | 2.35152 | IPOPT (v3.14.20) | 2.35152 | 3.0e-08 | 3.0e-08 |
 | corpus | examples/test_hs071.py#56ae7aea5c37 | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 2.0e-08 | 1.7e-08 |
 | corpus | examples/test_if3.py#2e23608d32f6 | blocked: entity.integer | | | | | | | | |
-| corpus | examples/test_matrix.py#2f544669a376 | match | 5 | IPOPT (v3.14) | match | 5 | IPOPT (v3.14.20) | 5 | 0.0e+00 | 2.4e-12 |
+| corpus | examples/test_matrix.py#2f544669a376 | match | 5 | IPOPT (v3.14) | match | 5 | IPOPT (v3.14.20) | 5 | 5.3e-13 | 2.6e-12 |
 | corpus | examples/test_mixer.py#b95c44383f18 | blocked: model.compounds, obj.unknown | | | | | | | | |
 | corpus | examples/test_pwl.py#f3133ed828c0 | blocked: obj.pwl | | | | | | | | |
 | corpus | examples/test_sigmoid.py#63ccff8f08b9 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 6.1e-12 |

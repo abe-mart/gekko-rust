@@ -20,7 +20,7 @@ using the filter line-search IPM with feasibility restoration, soft restoration 
 (ADR-0007); the Phase 3 interim IPM is an oracle only (`algorithm="interim"`). Drop-in rate
 181/210 KKT-verified ([drop-in.md](docs/compatibility/drop-in.md)). Against frozen APMonitor
 references ([reference-agreement.md](docs/compatibility/reference-agreement.md)): 182/212
-steady-state, 18/22 IMODE 4 and 33/37 IMODE 6 models are as good or better (owner's rule: a better
+steady-state, 21/22 IMODE 4 and 33/37 IMODE 6 models are as good or better (owner's rule: a better
 answer than APMonitor's is fine, only a worse one is a failure); recorded cycles agree call by call
 on most calls ([phase-7 report](docs/development/reports/phase-7.md)).
 Open: hw_HIV call 2 (solver scaling), P0-15 (remaining parsers), P4-C, P5-M, CV_WGT_SLOPE. See roadmap §0.
