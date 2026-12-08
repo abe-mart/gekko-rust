@@ -257,7 +257,7 @@ impl Nlp for ModelNlp<'_> {
     }
     fn objective(&mut self, z: &[f64]) -> Result<f64, ModelError> {
         self.fill_x(z);
-        Ok(self.obj_scale * self.d.compiled().evaluate_objective(&self.buf_x, &self.p)?)
+        Ok(self.obj_scale * self.d.objective_value(&self.buf_x, &self.p, &mut self.ws)?)
     }
     fn gradient(&mut self, z: &[f64], grad: &mut [f64]) -> Result<f64, ModelError> {
         self.fill_x(z);
@@ -272,12 +272,15 @@ impl Nlp for ModelNlp<'_> {
     }
     fn constraints(&mut self, z: &[f64], g: &mut [f64]) -> Result<(), ModelError> {
         self.fill_x(z);
-        let c = self
+        let mut c = std::mem::take(&mut self.buf_c);
+        let r = self
             .d
-            .compiled()
-            .evaluate_constraints(&self.buf_x, &self.p)?;
-        self.residuals_from_c(z, &c, g);
-        Ok(())
+            .constraint_values(&self.buf_x, &self.p, &mut self.ws, &mut c);
+        if r.is_ok() {
+            self.residuals_from_c(z, &c, g);
+        }
+        self.buf_c = c;
+        r
     }
     fn jacobian_structure(&self) -> &[(usize, usize)] {
         &self.jac_struct

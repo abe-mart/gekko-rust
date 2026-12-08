@@ -45,11 +45,26 @@ pub use pattern::CsrPattern;
 #[derive(Clone, Debug, Default)]
 pub struct AdWorkspace {
     eval: Workspace,
+    /// The `(x, p)` (as bit patterns) whose forward sweep `eval` holds, so that the value,
+    /// gradient, Jacobian and Hessian at one point share one sweep (review R-08). Cleared when
+    /// a sweep fails.
+    swept_x: Vec<u64>,
+    swept_p: Vec<u64>,
+    swept: bool,
+    sweeps: usize,
     tan: Vec<f64>,
     adj: Vec<f64>,
     adj_t: Vec<f64>,
     dir: Vec<f64>,
     hv: Vec<f64>,
+}
+
+impl AdWorkspace {
+    /// Forward sweeps run in this workspace (diagnostics; sweeps skipped because the workspace
+    /// already held the sweep at the same point are not counted).
+    pub fn sweeps(&self) -> usize {
+        self.sweeps
+    }
 }
 
 /// A compiled model plus everything needed to differentiate it.
@@ -352,12 +367,64 @@ impl DiffModel {
         self.color_cols.len()
     }
 
+    /// Forward sweep at `(x, p)` into `ws`, skipped when `ws` already holds the sweep at exactly
+    /// that point (bitwise equal inputs give bitwise equal slot values, so results are
+    /// unchanged).
+    fn ensure_swept(&self, x: &[f64], p: &[f64], ws: &mut AdWorkspace) -> Result<(), ModelError> {
+        let same = |key: &[u64], v: &[f64]| {
+            key.len() == v.len() && key.iter().zip(v).all(|(k, a)| *k == a.to_bits())
+        };
+        if ws.swept && same(&ws.swept_x, x) && same(&ws.swept_p, p) {
+            return Ok(());
+        }
+        ws.swept = false;
+        ws.sweeps += 1;
+        self.model.sweep(x, p, &mut ws.eval)?;
+        ws.swept_x.clear();
+        ws.swept_x.extend(x.iter().map(|v| v.to_bits()));
+        ws.swept_p.clear();
+        ws.swept_p.extend(p.iter().map(|v| v.to_bits()));
+        ws.swept = true;
+        Ok(())
+    }
+
+    /// Total objective value at `(x, p)` (as [`CompiledModel::evaluate_objective`]), sharing
+    /// the sweep with the other evaluations at the same point.
+    pub fn objective_value(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        ws: &mut AdWorkspace,
+    ) -> Result<f64, ModelError> {
+        self.ensure_swept(x, p, ws)?;
+        Ok(self.model.objective_from_values(ws.eval.values()))
+    }
+
+    /// Constraint residuals at `(x, p)` into `c` (as [`CompiledModel::evaluate_constraints`]),
+    /// sharing the sweep with the other evaluations at the same point.
+    pub fn constraint_values(
+        &self,
+        x: &[f64],
+        p: &[f64],
+        ws: &mut AdWorkspace,
+        c: &mut [f64],
+    ) -> Result<(), ModelError> {
+        self.check_len("residual output", c.len(), self.ncon())?;
+        self.ensure_swept(x, p, ws)?;
+        self.model.constraints_from_values(ws.eval.values(), c);
+        Ok(())
+    }
+
     /// A workspace sized for this model.
     pub fn workspace(&self) -> AdWorkspace {
         let n = self.model.tape_len();
         let nv = self.model.model().variables.len();
         AdWorkspace {
             eval: self.model.workspace(),
+            swept_x: Vec::new(),
+            swept_p: Vec::new(),
+            swept: false,
+            sweeps: 0,
             tan: vec![0.0; n],
             adj: vec![0.0; n],
             adj_t: vec![0.0; n],
@@ -488,7 +555,7 @@ impl DiffModel {
         out: &mut [f64],
     ) -> Result<f64, ModelError> {
         self.check_len("gradient output", out.len(), self.nvar())?;
-        self.model.sweep(x, p, &mut ws.eval)?;
+        self.ensure_swept(x, p, ws)?;
         let v = ws.eval.values();
         ws.adj.clear();
         ws.adj.resize(v.len(), 0.0);
@@ -527,7 +594,7 @@ impl DiffModel {
     ) -> Result<(), ModelError> {
         self.check_len("residual output", c.len(), self.ncon())?;
         self.check_len("Jacobian output", jac.len(), self.jac.nnz())?;
-        self.model.sweep(x, p, &mut ws.eval)?;
+        self.ensure_swept(x, p, ws)?;
         let v = ws.eval.values();
         ws.adj.clear();
         ws.adj.resize(v.len(), 0.0);
@@ -600,7 +667,7 @@ impl DiffModel {
     ) -> Result<(), ModelError> {
         self.check_len("direction", d.len(), self.nvar())?;
         self.check_len("JVP output", out.len(), self.ncon())?;
-        self.model.sweep(x, p, &mut ws.eval)?;
+        self.ensure_swept(x, p, ws)?;
         self.tangent_sweep(ws.eval.values(), d, &mut ws.tan)?;
         for (o, &s) in out.iter_mut().zip(self.model.constraint_slots()) {
             *o = ws.tan[s as usize];
@@ -619,7 +686,7 @@ impl DiffModel {
     ) -> Result<(), ModelError> {
         self.check_len("weights", w.len(), self.ncon())?;
         self.check_len("VJP output", out.len(), self.nvar())?;
-        self.model.sweep(x, p, &mut ws.eval)?;
+        self.ensure_swept(x, p, ws)?;
         let v = ws.eval.values();
         ws.adj.clear();
         ws.adj.resize(v.len(), 0.0);
@@ -652,7 +719,7 @@ impl DiffModel {
         self.check_len("multipliers", lambda.len(), self.ncon())?;
         self.check_len("direction", d.len(), self.nvar())?;
         self.check_len("HVP output", out.len(), self.nvar())?;
-        self.model.sweep(x, p, &mut ws.eval)?;
+        self.ensure_swept(x, p, ws)?;
         self.hvp_after_sweep(sigma, lambda, d, ws, out)
     }
 
@@ -798,7 +865,7 @@ impl DiffModel {
     ) -> Result<(), ModelError> {
         self.check_len("multipliers", lambda.len(), self.ncon())?;
         self.check_len("Hessian output", out.len(), self.hess.nnz())?;
-        self.model.sweep(x, p, &mut ws.eval)?;
+        self.ensure_swept(x, p, ws)?;
         let nv = self.nvar();
         let mut dir = std::mem::take(&mut ws.dir);
         let mut hv = std::mem::take(&mut ws.hv);

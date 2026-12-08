@@ -432,17 +432,29 @@ impl CompiledModel {
     pub fn evaluate_objective(&self, x: &[f64], p: &[f64]) -> Result<f64, ModelError> {
         let mut ws = self.workspace();
         self.sweep(x, p, &mut ws)?;
-        Ok(self
-            .obj_slots
+        Ok(self.objective_from_values(&ws.slots))
+    }
+
+    /// Total objective from the slot values of a finished [`Self::sweep`] (`values`, as
+    /// [`Workspace::values`] returns them).
+    pub fn objective_from_values(&self, values: &[f64]) -> f64 {
+        self.obj_slots
             .iter()
             .map(|(s, sense)| {
-                let v = ws.slots[*s as usize];
+                let v = values[*s as usize];
                 match sense {
                     Sense::Minimize => v,
                     Sense::Maximize => -v,
                 }
             })
-            .sum())
+            .sum()
+    }
+
+    /// Constraint residuals from the slot values of a finished [`Self::sweep`] into `out`.
+    pub fn constraints_from_values(&self, values: &[f64], out: &mut [f64]) {
+        for (o, s) in out.iter_mut().zip(&self.con_slots) {
+            *o = values[*s as usize];
+        }
     }
 
     /// Intermediate values in declaration order.
