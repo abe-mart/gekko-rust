@@ -385,6 +385,7 @@ fn run(
     };
     let mut delta_w_last = 0.0;
     let mut hv = vec![0.0; nlp.hessian_structure().len()];
+    let mut hv_next = hv.clone();
     let mut kkt = match Kkt::new(
         n,
         m,
@@ -554,7 +555,11 @@ fn run(
         let tau = TAU_MIN.max(1.0 - mu);
 
         // ---- primal-dual system ----
-        nlp.hessian(&z, 1.0, &lambda, &mut hv)?;
+        // A Hessian that cannot be evaluated here (finite first but infinite second derivatives,
+        // e.g. y^1.5 at 0) keeps the previous one; the inertia correction still applies (R-05).
+        if nlp.hessian(&z, 1.0, &lambda, &mut hv_next).is_ok() {
+            std::mem::swap(&mut hv, &mut hv_next);
+        }
         let sigma: Vec<f64> = (0..n)
             .map(|k| {
                 let mut s = 0.0;
@@ -748,11 +753,21 @@ fn run(
         let mut alpha = a_max;
         let mut trials = 0;
         let full: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
-        let watchdog_step = !tiny
-            && (watchdog.is_some() || (shortened >= WATCHDOG_TRIGGER && !force_ls))
-            && trial(nlp, &full).is_some();
-        let accepted: Option<(Vec<f64>, bool)> = if tiny {
-            Some((full, true))
+        // Every accepted point must also have finite derivatives: a point where they cannot be
+        // evaluated (e.g. sqrt at 0) is treated like a rejected trial point and the step is
+        // shortened, as IPOPT does for evaluation errors (review R-05). The full step skips the
+        // line search (tiny step, watchdog) only if its derivatives evaluate.
+        let watchdog_wanted =
+            !tiny && (watchdog.is_some() || (shortened >= WATCHDOG_TRIGGER && !force_ls));
+        let mut full_ev = if tiny || (watchdog_wanted && trial(nlp, &full).is_some()) {
+            eval(nlp, &full).ok()
+        } else {
+            None
+        };
+        let tiny = tiny && full_ev.is_some();
+        let watchdog_step = watchdog_wanted && full_ev.is_some();
+        let accepted: Option<(Vec<f64>, bool, Ev)> = if tiny {
+            full_ev.take().map(|ev| (full.clone(), true, ev))
         } else if watchdog_step {
             // Watchdog: take the full step unchecked (no filter entry); it must pay off within
             // WATCHDOG_TRIALS iterations or the iterate is restored.
@@ -767,7 +782,7 @@ fn run(
                 left: WATCHDOG_TRIALS,
             });
             wd.left -= 1;
-            Some((full, true))
+            full_ev.take().map(|ev| (full.clone(), true, ev))
         } else {
             'ls: loop {
                 let zt: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
@@ -775,7 +790,9 @@ fn run(
                     let th = one_norm(&gt);
                     let ph = barrier(&zt, ft, &lo, &hi, mu);
                     if let Some(ftype) = accept(alpha, th, ph, &filter) {
-                        break 'ls Some((zt, ftype));
+                        if let Ok(ev) = eval(nlp, &zt) {
+                            break 'ls Some((zt, ftype, ev));
+                        }
                     }
                     // ---- second-order correction (W&B §2.4) ----
                     if trials == 0 && th >= theta && m > 0 {
@@ -801,8 +818,11 @@ fn run(
                             let ths = one_norm(&gs);
                             let phs = barrier(&zs, fs, &lo, &hi, mu);
                             if let Some(ftype) = accept(alpha, ths, phs, &filter) {
-                                alpha = a_soc;
-                                break 'ls Some((zs, ftype));
+                                if let Ok(ev) = eval(nlp, &zs) {
+                                    alpha = a_soc;
+                                    break 'ls Some((zs, ftype, ev));
+                                }
+                                break;
                             }
                             if ths > KAPPA_SOC * theta_old {
                                 break;
@@ -819,14 +839,14 @@ fn run(
                     // level of the linear solve's rounding, so θ and φ only show noise; take the
                     // step for the sake of its multiplier and barrier progress.
                     if !resto && inf_pr <= opts.tol && rel_step <= STALL_STEP {
-                        break 'ls Some((full.clone(), true));
+                        break 'ls eval(nlp, &full).ok().map(|ev| (full.clone(), true, ev));
                     }
                     break 'ls None;
                 }
             }
         };
 
-        let Some((zt, ftype)) = accepted else {
+        let Some((zt, ftype, et)) = accepted else {
             // ---- feasibility restoration (W&B §3.3) ----
             if resto {
                 return Ok(out!(Exit::LineSearchFailed));
@@ -983,7 +1003,7 @@ fn run(
         last = (alpha, a_du, trials, dw);
         ctx.iter += 1;
         local_iter += 1;
-        e = eval(nlp, &z)?;
+        e = et;
         // Multiplier reset as in the interim method (interior-point.md §5).
         if m > 0 && inf_norm(&lambda) > LAMBDA_RESET {
             if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver) {
