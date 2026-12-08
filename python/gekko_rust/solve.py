@@ -16,6 +16,7 @@ contracts §9) without touching any file or any part of GEKKO's APMonitor path:
 from __future__ import annotations
 
 import math
+from time import perf_counter
 from typing import Any
 
 from . import _native
@@ -364,31 +365,47 @@ def _sequential_retry(raw: dict, compiled: Any, report: dict, options: dict, lin
         return None
     if int(_global(raw, "IMODE", 3)) != 4 or _global(raw, "COLDSTART", 0) >= 2:
         return None
-    raw2 = dict(raw, global_options=dict(raw["global_options"], COLDSTART=2))
-    seq = _native.compile_raw(raw2, "solve")
+    # The retry shares the MAX_ITER / MAX_TIME budget with the first solve (review R-14): the
+    # sequential start, its solve and the final solve together get what the first solve left.
+    iters_left = options["max_iter"] - int(report["iterations"])
+    time_left = options["max_time"] - float(report["solve_time"])
+    if iters_left <= 0 or not time_left > 0:
+        return None
+    raw2 = dict(raw, global_options=dict(raw["global_options"], COLDSTART=2, MAX_TIME=time_left))
+    t0 = perf_counter()
+    seq = _native.compile_raw(raw2, "solve")  # runs the interval-by-interval solves
+    seq_time = perf_counter() - t0
+    time_left -= seq_time
     if list(seq.variable_names) != list(compiled.variable_names):
         return None
-    kw = dict(
-        tol=options["tol"],
-        max_iter=options["max_iter"],
-        max_time=options["max_time"],
-        linear_solver=linear_solver,
-    )
-    start = seq.solve(log=False, **kw)
     retry = {
         "first_status": report["status"],
         "first_iterations": report["iterations"],
         "sequential": getattr(seq, "cold_start", None),
-        "sequential_status": start["status"],
+        "sequential_status": "time_limit",
+        "extra_iterations": 0,
+        "extra_solve_time": seq_time,
     }
-    if not start["success"]:
-        # The retry failed too: keep the first report and say so.
-        retry["extra_iterations"] = start["iterations"]
-        retry["extra_solve_time"] = start["solve_time"]
+    if not time_left > 0:
+        return report, retry
+    kw = dict(
+        tol=options["tol"],
+        max_iter=iters_left,
+        max_time=time_left,
+        linear_solver=linear_solver,
+    )
+    start = seq.solve(log=False, **kw)
+    retry["sequential_status"] = start["status"]
+    retry["extra_iterations"] = start["iterations"]
+    retry["extra_solve_time"] += start["solve_time"]
+    kw["max_iter"] = iters_left - int(start["iterations"])
+    kw["max_time"] = time_left - float(start["solve_time"])
+    if not start["success"] or kw["max_iter"] <= 0 or not kw["max_time"] > 0:
+        # The retry failed or used up the budget: keep the first report and say so.
         return report, retry
     second = compiled.solve(x=list(start["x"]), log=True, **kw)
-    retry["extra_iterations"] = report["iterations"] + start["iterations"]
-    retry["extra_solve_time"] = report["solve_time"] + start["solve_time"]
+    retry["extra_iterations"] += report["iterations"]
+    retry["extra_solve_time"] += report["solve_time"]
     return second, retry
 
 

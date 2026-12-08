@@ -605,6 +605,39 @@ def test_imode4_locally_infeasible_retries_from_sequential_start(no_apmonitor, e
     no_apmonitor.assert_clean(m)
 
 
+def test_imode4_retry_shares_the_iteration_and_time_budget(no_apmonitor):
+    # Review R-14: the retry gets only what the first solve left of MAX_ITER and MAX_TIME. Driven
+    # through the adapter's retry function with a stand-in first report, so the budget left over
+    # is exact rather than timing-dependent.
+    import importlib
+
+    rs = importlib.import_module("gekko_rust.solve")
+    from gekko_rust.model_adapter import extract
+
+    m = GEKKO(remote=False)
+    _vdp(m, 20.0, 201)
+    raw = extract(m)
+    compiled = gekko_rust._native.compile_raw(raw, "solve")
+    opts = {"tol": 1e-6, "max_iter": 100, "max_time": 60.0}
+    first = {"status": "locally_infeasible", "iterations": 100, "solve_time": 0.1}
+    assert rs._sequential_retry(raw, compiled, first, opts, "auto") is None  # no iterations left
+    first = dict(first, iterations=27, solve_time=60.0)
+    assert rs._sequential_retry(raw, compiled, first, opts, "auto") is None  # no time left
+    # A sliver of time: the sequential start itself is cut off at its first interval and the
+    # first report is kept, with the time spent counted.
+    first = dict(first, solve_time=60.0 - 1e-9)
+    report, retry = rs._sequential_retry(raw, compiled, first, opts, "auto")
+    assert report is first
+    assert retry["sequential"] == (0, 1) and retry["sequential_status"] == "time_limit"
+    assert retry["extra_iterations"] == 0 and retry["extra_solve_time"] > 0
+    # Enough budget: the retry solves, and its iterations stay within what was left.
+    first = dict(first, solve_time=0.1)
+    report, retry = rs._sequential_retry(raw, compiled, first, opts, "auto")
+    assert report["success"] and retry["sequential"] == (200, None)
+    assert report["iterations"] + retry["extra_iterations"] - 27 <= 100 - 27
+    no_apmonitor.assert_clean(m)
+
+
 def test_imode4_no_retry_when_first_solve_converges_or_coldstart_2(no_apmonitor, ext):
     m = GEKKO(remote=False)
     _vdp(m, 5.0, 51)
