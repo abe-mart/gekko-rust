@@ -79,6 +79,14 @@ of 0.1–1.5 s on docs/gekko_examples and benchmark_jennings).
   Bunch–Kaufman code, 78 random KKT matrices), `two_by_two_pivot_and_zero_pivots`,
   `tiny_static_pivot_is_repaired` (gekko-rs-linalg); the Python `linear_solver` test.
 - `sparse-static` is bit-identical to the solver before this change on all 1126 corpus solves.
+- Cost (2026-12-08): on transcribed simulations the static order flags a multiplier above
+  `1/u` on almost every factorization, so the fallback runs each time (vdp_sim 501: 154 ms
+  against 114 ms static, same 24 iterations, after the work arrays were made reusable).
+  Skipping attempts after a give-up saved under 10 ms and changes iterates; not done.
+- pend0 needs 178 iterations instead of 25: with the inertia now exact, `δc` stays at
+  `δ̄c μ^κc ≈ 3.8e-9` (IPOPT's value) on this degenerate index-3 DAE Jacobian, while the static
+  code counted those pivots as zero and raised `δc` 100×. A larger `δ̄c` fixes pend0 but loses
+  other corpus models, so it is left as is.
 - The choice of `u` rests on the corpus; a model outside it may prefer another value, and
   `sparse-static` remains available. A pivoting factorization chosen from the start (rather
   than as a fallback) would need its own ordering and is not attempted.
