@@ -52,6 +52,14 @@ pub struct AdWorkspace {
     swept_p: Vec<u64>,
     swept: bool,
     sweeps: usize,
+    /// Local partials `(∂v/∂a, ∂v/∂b)` of every variable-dependent slot at the swept point,
+    /// unchecked (review R-10); valid while `part_ok`.
+    part: Vec<(f64, f64)>,
+    part_ok: bool,
+    /// Second-order locals at the swept point (see [`DiffModel::fill_second_order`]); valid
+    /// while `part2_ok`.
+    part2: Vec<[f64; 3]>,
+    part2_ok: bool,
     tan: Vec<f64>,
     adj: Vec<f64>,
     adj_t: Vec<f64>,
@@ -378,6 +386,8 @@ impl DiffModel {
             return Ok(());
         }
         ws.swept = false;
+        ws.part_ok = false;
+        ws.part2_ok = false;
         ws.sweeps += 1;
         self.model.sweep(x, p, &mut ws.eval)?;
         ws.swept_x.clear();
@@ -425,6 +435,10 @@ impl DiffModel {
             swept_p: Vec::new(),
             swept: false,
             sweeps: 0,
+            part: Vec::new(),
+            part_ok: false,
+            part2: Vec::new(),
+            part2_ok: false,
             tan: vec![0.0; n],
             adj: vec![0.0; n],
             adj_t: vec![0.0; n],
@@ -484,8 +498,30 @@ impl DiffModel {
     /// Local partials `(∂v/∂a, ∂v/∂b)` of slot `s`; a partial is reported as `None` when the
     /// operand does not depend on the variables (so it is never computed or checked).
     fn partials(&self, s: usize, v: &[f64]) -> Result<(f64, f64), ModelError> {
+        if let TapeOp::Bin(BinaryOp::Pow, a, b) = self.model.tape()[s] {
+            let x = v[a as usize];
+            if self.dep[b as usize] && x <= 0.0 {
+                return Err(self.model.domain_error(
+                    s,
+                    format!("derivative of a^b with respect to b needs a > 0 (a = {x})"),
+                ));
+            }
+        }
+        let (pa, pb) = self.raw_partials(s, v);
+        if !pa.is_finite() {
+            return Err(self.bad(s, "first operand", pa));
+        }
+        if !pb.is_finite() {
+            return Err(self.bad(s, "second operand", pb));
+        }
+        Ok((pa, pb))
+    }
+
+    /// [`DiffModel::partials`] without the checks: a partial that `partials` rejects comes out
+    /// non-finite here (NaN for `a^b` with `a ≤ 0` and a variable exponent).
+    fn raw_partials(&self, s: usize, v: &[f64]) -> (f64, f64) {
         let dep = |k: u32| self.dep[k as usize];
-        let (pa, pb) = match self.model.tape()[s] {
+        match self.model.tape()[s] {
             TapeOp::Const(_) | TapeOp::Var(_) | TapeOp::Param(_) => (0.0, 0.0),
             TapeOp::Neg(_) => (-1.0, 0.0),
             TapeOp::Call(f, a) => (local::d1(f, v[a as usize], v[s]), 0.0),
@@ -503,40 +539,99 @@ impl DiffModel {
                     BinaryOp::Div => (1.0 / y, -v[s] / y),
                     BinaryOp::Pow => {
                         let pa = if dep(a) { pow_da(x, y) } else { 0.0 };
-                        let pb = if dep(b) {
-                            if x <= 0.0 {
-                                return Err(self.model.domain_error(
-                                    s,
-                                    format!(
-                                        "derivative of a^b with respect to b needs a > 0 (a = {x})"
-                                    ),
-                                ));
-                            }
-                            v[s] * x.ln()
-                        } else {
+                        let pb = if !dep(b) {
                             0.0
+                        } else if x <= 0.0 {
+                            f64::NAN
+                        } else {
+                            v[s] * x.ln()
                         };
                         (pa, pb)
                     }
                 }
             }
-        };
-        if !pa.is_finite() {
-            return Err(self.bad(s, "first operand", pa));
         }
-        if !pb.is_finite() {
-            return Err(self.bad(s, "second operand", pb));
+    }
+
+    /// Fill `ws.part` at the swept point once (review R-10: the gradient, the Jacobian and
+    /// every Hessian color at one point share these instead of recomputing `exp`, `ln`, `powf`
+    /// and table lookups).
+    fn fill_partials(&self, ws: &mut AdWorkspace) {
+        if ws.part_ok {
+            return;
         }
-        Ok((pa, pb))
+        let v = ws.eval.values();
+        ws.part.clear();
+        ws.part.extend((0..v.len()).map(|s| {
+            if self.dep[s] {
+                self.raw_partials(s, v)
+            } else {
+                (0.0, 0.0)
+            }
+        }));
+        ws.part_ok = true;
+    }
+
+    /// The cached partials of slot `s`; a non-finite one is recomputed by
+    /// [`DiffModel::partials`] for its error, so errors arise only for slots actually visited,
+    /// exactly as without the cache.
+    #[inline]
+    fn cached_partials(
+        &self,
+        s: usize,
+        v: &[f64],
+        part: &[(f64, f64)],
+    ) -> Result<(f64, f64), ModelError> {
+        let (pa, pb) = part[s];
+        if pa.is_finite() && pb.is_finite() {
+            Ok((pa, pb))
+        } else {
+            self.partials(s, v)
+        }
+    }
+
+    /// Fill `ws.part2` at the swept point once: per slot, the point-only factors of the
+    /// directional derivatives of its partials used by [`DiffModel::second_order_step`]
+    /// (`Call`/`Table1`: `[f'', 0, 0]`; `Table2`: `[fxx, fxy, fyy]`; `a^b`:
+    /// `[∂²/∂a², a^(b-1)(1 + b ln a), ln a]`). Unchecked; the step checks its results.
+    fn fill_second_order(&self, ws: &mut AdWorkspace) {
+        if ws.part2_ok {
+            return;
+        }
+        let v = ws.eval.values();
+        ws.part2.clear();
+        ws.part2
+            .extend((0..v.len()).map(|s| match self.model.tape()[s] {
+                _ if !self.dep[s] => [0.0; 3],
+                TapeOp::Call(f, a) => [local::d2(f, v[a as usize], v[s]), 0.0, 0.0],
+                TapeOp::Table1(t, a) => [self.table(t).eval1(v[a as usize]).2, 0.0, 0.0],
+                TapeOp::Table2(t, a, b) => {
+                    let p = self.table(t).eval2(v[a as usize], v[b as usize]);
+                    [p.dxx, p.dxy, p.dyy]
+                }
+                TapeOp::Bin(BinaryOp::Pow, a, b) => {
+                    let (x, y) = (v[a as usize], v[b as usize]);
+                    [pow_daa(x, y), x.powf(y - 1.0) * (1.0 + y * x.ln()), x.ln()]
+                }
+                _ => [0.0; 3],
+            }));
+        ws.part2_ok = true;
     }
 
     /// One first-order reverse step at slot `s` with adjoint `w`.
-    fn reverse_step(&self, s: usize, w: f64, v: &[f64], adj: &mut [f64]) -> Result<(), ModelError> {
+    fn reverse_step(
+        &self,
+        s: usize,
+        w: f64,
+        v: &[f64],
+        part: &[(f64, f64)],
+        adj: &mut [f64],
+    ) -> Result<(), ModelError> {
         let (a, b) = children(&self.model.tape()[s]);
         if a.is_none() {
             return Ok(());
         }
-        let (pa, pb) = self.partials(s, v)?;
+        let (pa, pb) = self.cached_partials(s, v, part)?;
         if let Some(a) = a.filter(|&a| self.dep[a as usize]) {
             adj[a as usize] += w * pa;
         }
@@ -556,6 +651,7 @@ impl DiffModel {
     ) -> Result<f64, ModelError> {
         self.check_len("gradient output", out.len(), self.nvar())?;
         self.ensure_swept(x, p, ws)?;
+        self.fill_partials(ws);
         let v = ws.eval.values();
         ws.adj.clear();
         ws.adj.resize(v.len(), 0.0);
@@ -568,7 +664,7 @@ impl DiffModel {
         for s in (0..v.len()).rev() {
             let w = ws.adj[s];
             if w != 0.0 && self.dep[s] {
-                self.reverse_step(s, w, v, &mut ws.adj)?;
+                self.reverse_step(s, w, v, &ws.part, &mut ws.adj)?;
             }
         }
         self.gather(&ws.adj, out);
@@ -595,6 +691,7 @@ impl DiffModel {
         self.check_len("residual output", c.len(), self.ncon())?;
         self.check_len("Jacobian output", jac.len(), self.jac.nnz())?;
         self.ensure_swept(x, p, ws)?;
+        self.fill_partials(ws);
         let v = ws.eval.values();
         ws.adj.clear();
         ws.adj.resize(v.len(), 0.0);
@@ -609,7 +706,7 @@ impl DiffModel {
             for &s in nodes {
                 let w = ws.adj[s as usize];
                 if w != 0.0 {
-                    res = self.reverse_step(s as usize, w, v, &mut ws.adj);
+                    res = self.reverse_step(s as usize, w, v, &ws.part, &mut ws.adj);
                     if res.is_err() {
                         break;
                     }
@@ -626,7 +723,13 @@ impl DiffModel {
         Ok(())
     }
 
-    fn tangent_sweep(&self, v: &[f64], dir: &[f64], tan: &mut Vec<f64>) -> Result<(), ModelError> {
+    fn tangent_sweep(
+        &self,
+        v: &[f64],
+        part: &[(f64, f64)],
+        dir: &[f64],
+        tan: &mut Vec<f64>,
+    ) -> Result<(), ModelError> {
         tan.resize(v.len(), 0.0);
         for (s, op) in self.model.tape().iter().enumerate() {
             tan[s] = match *op {
@@ -639,7 +742,7 @@ impl DiffModel {
                     if ta == 0.0 {
                         0.0
                     } else {
-                        self.partials(s, v)?.0 * ta
+                        self.cached_partials(s, v, part)?.0 * ta
                     }
                 }
                 TapeOp::Bin(_, a, b) | TapeOp::Table2(_, a, b) => {
@@ -647,7 +750,7 @@ impl DiffModel {
                     if ta == 0.0 && tb == 0.0 {
                         0.0
                     } else {
-                        let (pa, pb) = self.partials(s, v)?;
+                        let (pa, pb) = self.cached_partials(s, v, part)?;
                         pa * ta + pb * tb
                     }
                 }
@@ -668,7 +771,8 @@ impl DiffModel {
         self.check_len("direction", d.len(), self.nvar())?;
         self.check_len("JVP output", out.len(), self.ncon())?;
         self.ensure_swept(x, p, ws)?;
-        self.tangent_sweep(ws.eval.values(), d, &mut ws.tan)?;
+        self.fill_partials(ws);
+        self.tangent_sweep(ws.eval.values(), &ws.part, d, &mut ws.tan)?;
         for (o, &s) in out.iter_mut().zip(self.model.constraint_slots()) {
             *o = ws.tan[s as usize];
         }
@@ -687,6 +791,7 @@ impl DiffModel {
         self.check_len("weights", w.len(), self.ncon())?;
         self.check_len("VJP output", out.len(), self.nvar())?;
         self.ensure_swept(x, p, ws)?;
+        self.fill_partials(ws);
         let v = ws.eval.values();
         ws.adj.clear();
         ws.adj.resize(v.len(), 0.0);
@@ -696,7 +801,7 @@ impl DiffModel {
         for s in (0..v.len()).rev() {
             let a = ws.adj[s];
             if a != 0.0 && self.dep[s] {
-                self.reverse_step(s, a, v, &mut ws.adj)?;
+                self.reverse_step(s, a, v, &ws.part, &mut ws.adj)?;
             }
         }
         self.gather(&ws.adj, out);
@@ -720,6 +825,8 @@ impl DiffModel {
         self.check_len("direction", d.len(), self.nvar())?;
         self.check_len("HVP output", out.len(), self.nvar())?;
         self.ensure_swept(x, p, ws)?;
+        self.fill_partials(ws);
+        self.fill_second_order(ws);
         self.hvp_after_sweep(sigma, lambda, d, ws, out)
     }
 
@@ -732,7 +839,7 @@ impl DiffModel {
         out: &mut [f64],
     ) -> Result<(), ModelError> {
         let v = ws.eval.values();
-        self.tangent_sweep(v, d, &mut ws.tan)?;
+        self.tangent_sweep(v, &ws.part, d, &mut ws.tan)?;
         let n = v.len();
         ws.adj.clear();
         ws.adj.resize(n, 0.0);
@@ -745,12 +852,13 @@ impl DiffModel {
             ws.adj[s as usize] += l;
         }
         let (tan, adj, adj_t) = (&ws.tan, &mut ws.adj, &mut ws.adj_t);
+        let (part, part2) = (&ws.part, &ws.part2);
         for s in (0..n).rev() {
             let (w, wt) = (adj[s], adj_t[s]);
             if (w == 0.0 && wt == 0.0) || !self.dep[s] {
                 continue;
             }
-            self.second_order_step(s, w, wt, v, tan, adj, adj_t)?;
+            self.second_order_step(s, w, wt, v, part, part2, tan, adj, adj_t)?;
         }
         self.gather(&ws.adj_t, out);
         Ok(())
@@ -766,6 +874,8 @@ impl DiffModel {
         w: f64,
         wt: f64,
         v: &[f64],
+        part: &[(f64, f64)],
+        part2: &[[f64; 3]],
         tan: &[f64],
         adj: &mut [f64],
         adj_t: &mut [f64],
@@ -775,33 +885,25 @@ impl DiffModel {
         if a.is_none() {
             return Ok(());
         }
-        let (pa, pb) = self.partials(s, v)?;
+        let (pa, pb) = self.cached_partials(s, v, part)?;
+        let l2 = part2[s];
         // Directional derivatives of the partials.
         let (dpa, dpb) = match op {
             TapeOp::Neg(_) | TapeOp::Bin(BinaryOp::Add | BinaryOp::Sub, _, _) => (0.0, 0.0),
-            TapeOp::Call(f, a) => {
+            TapeOp::Call(_, a) | TapeOp::Table1(_, a) => {
                 let ta = tan[a as usize];
                 if ta == 0.0 || w == 0.0 {
                     (0.0, 0.0)
                 } else {
-                    (local::d2(f, v[a as usize], v[s]) * ta, 0.0)
+                    (l2[0] * ta, 0.0)
                 }
             }
-            TapeOp::Table1(t, a) => {
-                let ta = tan[a as usize];
-                if ta == 0.0 || w == 0.0 {
-                    (0.0, 0.0)
-                } else {
-                    (self.table(t).eval1(v[a as usize]).2 * ta, 0.0)
-                }
-            }
-            TapeOp::Table2(t, a, b) => {
+            TapeOp::Table2(_, a, b) => {
                 let (ta, tb) = (tan[a as usize], tan[b as usize]);
                 if w == 0.0 || (ta == 0.0 && tb == 0.0) {
                     (0.0, 0.0)
                 } else {
-                    let p = self.table(t).eval2(v[a as usize], v[b as usize]);
-                    (p.dxx * ta + p.dxy * tb, p.dxy * ta + p.dyy * tb)
+                    (l2[0] * ta + l2[1] * tb, l2[1] * ta + l2[2] * tb)
                 }
             }
             TapeOp::Bin(op, a, b) => {
@@ -817,15 +919,15 @@ impl DiffModel {
                     BinaryOp::Pow => {
                         let mut dpa = 0.0;
                         if ta != 0.0 && w != 0.0 {
-                            dpa += pow_daa(x, y) * ta;
+                            dpa += l2[0] * ta;
                         }
                         if tb != 0.0 && w != 0.0 {
                             // d/db [b a^(b-1)] = a^(b-1) (1 + b ln a); a > 0 here (checked in partials).
-                            dpa += x.powf(y - 1.0) * (1.0 + y * x.ln()) * tb;
+                            dpa += l2[1] * tb;
                         }
                         let dpb = if self.dep[b as usize] && w != 0.0 {
                             // d[v ln a] = ln a dv + (v/a) da
-                            x.ln() * (pa * ta + pb * tb) + v[s] / x * ta
+                            l2[2] * (pa * ta + pb * tb) + v[s] / x * ta
                         } else {
                             0.0
                         };
@@ -866,6 +968,8 @@ impl DiffModel {
         self.check_len("multipliers", lambda.len(), self.ncon())?;
         self.check_len("Hessian output", out.len(), self.hess.nnz())?;
         self.ensure_swept(x, p, ws)?;
+        self.fill_partials(ws);
+        self.fill_second_order(ws);
         let nv = self.nvar();
         let mut dir = std::mem::take(&mut ws.dir);
         let mut hv = std::mem::take(&mut ws.hv);

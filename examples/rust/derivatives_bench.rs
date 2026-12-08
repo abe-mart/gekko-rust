@@ -49,7 +49,10 @@ fn main() {
     let t1 = Instant::now();
     let d = DiffModel::new(compiled);
     let t_analyze = t1.elapsed();
-    let x = vec![0.5; n];
+    // Two points, alternated, so that every call starts from a new point (the workspace skips
+    // work repeated at the same point, which a solver never asks for twice).
+    let xs = [vec![0.5; n], vec![0.6; n]];
+    let mut k = 0;
     let lam = vec![0.3; n];
     let mut ws = d.workspace();
     let mut c = vec![0.0; n];
@@ -66,14 +69,28 @@ fn main() {
         t.elapsed() / reps
     };
     let t_jac = time(&mut || {
-        d.jacobian_values(&x, &[], &mut ws, &mut c, &mut jac)
+        k += 1;
+        d.jacobian_values(&xs[k % 2], &[], &mut ws, &mut c, &mut jac)
             .unwrap()
     });
     let t_grad = time(&mut || {
-        d.objective_gradient(&x, &[], &mut ws, &mut g).unwrap();
+        k += 1;
+        d.objective_gradient(&xs[k % 2], &[], &mut ws, &mut g)
+            .unwrap();
     });
     let t_hess = time(&mut || {
-        d.hessian_values(&x, &[], 1.0, &lam, &mut ws, &mut h)
+        k += 1;
+        d.hessian_values(&xs[k % 2], &[], 1.0, &lam, &mut ws, &mut h)
+            .unwrap()
+    });
+    // What one interior-point iterate asks for: gradient, Jacobian and Hessian at one point.
+    let t_iter = time(&mut || {
+        k += 1;
+        let x = &xs[k % 2];
+        d.objective_gradient(x, &[], &mut ws, &mut g).unwrap();
+        d.jacobian_values(x, &[], &mut ws, &mut c, &mut jac)
+            .unwrap();
+        d.hessian_values(x, &[], 1.0, &lam, &mut ws, &mut h)
             .unwrap()
     });
     println!("n = {n}, tape = {}", d.compiled().tape_len());
@@ -85,4 +102,5 @@ fn main() {
     );
     println!("build {t_build:?}, compile {t_compile:?}, derivative analysis {t_analyze:?}");
     println!("jacobian {t_jac:?}, gradient {t_grad:?}, hessian {t_hess:?} (mean of {reps})");
+    println!("gradient + jacobian + hessian at one point {t_iter:?} (mean of {reps})");
 }

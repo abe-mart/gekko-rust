@@ -568,6 +568,50 @@ fn derivative_domain_errors_are_reported_not_clamped() {
     assert_eq!(jac_at(&d, [0.0, 0.0]).unwrap(), vec![0.0]);
 }
 
+/// Review R-10: the partials are cached per swept point. A non-finite partial must still be
+/// an error only where the reverse sweep reaches it, and a reused workspace must give exactly
+/// the values a fresh one gives when the point changes back and forth.
+#[test]
+fn cached_partials_keep_lazy_errors_and_follow_the_point() {
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.0, None, None);
+    let y = b.variable("y", 0.0, None, None);
+    let (xe, ye) = (b.var(x), b.var(y));
+    let s = b.call(Func::Sqrt, xe);
+    let e = b.mul(ye, s);
+    let z = b.num(0.0);
+    b.equal(e, z, origin("equation 1", Some("source text")));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let nnz = d.jacobian_pattern().nnz();
+    let jac = |ws: &mut _, x: [f64; 2]| {
+        let mut r = [0.0];
+        let mut j = vec![0.0; nnz];
+        d.jacobian_values(&x, &[], ws, &mut r, &mut j).map(|_| j)
+    };
+    let hess = |ws: &mut _, x: [f64; 2]| {
+        let mut h = vec![0.0; d.hessian_pattern().nnz()];
+        d.hessian_values(&x, &[], 0.0, &[1.0], ws, &mut h)
+            .map(|_| h)
+    };
+    let mut ws = d.workspace();
+    // y = 0: the sqrt node gets a zero adjoint, so sqrt'(0) = inf is never used.
+    assert!(jac(&mut ws, [0.0, 0.0]).is_ok());
+    // y ≠ 0 at the same x reaches it: an error, also after the cache was filled.
+    assert!(jac(&mut ws, [0.0, 1.0]).is_err());
+    assert!(hess(&mut ws, [0.0, 1.0]).is_err());
+    // Moving between points in one workspace gives bitwise the fresh-workspace values.
+    for p in [[4.0, 3.0], [0.25, -2.0], [4.0, 3.0]] {
+        let (j1, h1) = (jac(&mut ws, p).unwrap(), hess(&mut ws, p).unwrap());
+        let mut fresh = d.workspace();
+        let (j2, h2) = (jac(&mut fresh, p).unwrap(), hess(&mut fresh, p).unwrap());
+        assert_eq!(j1, j2);
+        assert_eq!(h1, h2);
+    }
+    // Spot value: ∂/∂x (y √x) = y / (2√x) = 3/4 at (4, 3).
+    let j = jac(&mut ws, [4.0, 3.0]).unwrap();
+    assert!(j.contains(&0.75));
+}
+
 #[test]
 fn dimension_errors() {
     let c = random_case(7, 3, 2, 3);
