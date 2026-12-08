@@ -7,14 +7,19 @@
 //! the values the previous interval ended with, and its node values become the starting point of
 //! the full simultaneous solve. It only changes where the full solve starts, never the problem it
 //! solves, so the answer is checked by the full solve's own convergence test.
+//!
+//! Every interval is solved with the filter method (`crate::filter`, the method `m.solve()` uses,
+//! with feasibility restoration), whatever `opts.algorithm` says, and `opts.max_time` bounds the
+//! whole sequence, not each interval (review R-25).
 
-use crate::ipm::{solve, SolveOptions};
+use crate::ipm::{Algorithm, SolveOptions};
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::compile::CompiledModel;
 use gekko_rs_core::diag::ModelError;
 use gekko_rs_core::model::{Model, ParameterRole, Values};
 use gekko_rs_core::transcribe::transcribe;
 use std::collections::HashMap;
+use std::time::Instant;
 
 /// Outcome of [`sequential_start`].
 #[derive(Clone, Debug)]
@@ -50,6 +55,8 @@ fn rename(name: &str, k: usize) -> Option<String> {
 /// their given values, objectives, set points and measurements left out) and return the starting
 /// point for `full`, the transcription of `src` on the whole grid. Pins are not supported here:
 /// with any, `Ok(None)` is returned and the full solve starts from its own initial values.
+/// `opts.max_iter` applies to each interval and `opts.max_time` to all of them together; an
+/// interval that does not converge, or the time running out, stops the sequence there.
 pub fn sequential_start(
     src: &Model,
     time: &[f64],
@@ -60,6 +67,7 @@ pub fn sequential_start(
     if !src.pins.is_empty() || time.len() < 2 {
         return Ok(None);
     }
+    let started = Instant::now();
     let index: HashMap<&str, usize> = full
         .variables
         .values()
@@ -94,14 +102,25 @@ pub fn sequential_start(
         let t = transcribe(&sub, &time[k - 1..=k], nodes)?;
         let d = DiffModel::new(CompiledModel::new(t.model.clone())?);
         let p0 = t.model.parameter_point().expect("scalar parameters");
-        let report = solve(&d, &p0, opts)?;
-        if !report.status.is_success() {
+        let left = opts.max_time - started.elapsed().as_secs_f64();
+        let sub_opts = SolveOptions {
+            algorithm: Algorithm::Filter,
+            log: false,
+            max_time: left,
+            ..opts.clone()
+        };
+        let report = if left > 0.0 {
+            Some(crate::filter::solve(&d, None, &p0, &sub_opts)?)
+        } else {
+            None
+        };
+        let Some(report) = report.filter(|r| r.status.is_success()) else {
             return Ok(Some(SequentialStart {
                 x0,
                 intervals: k - 1,
                 failed_at: Some(k),
             }));
-        }
+        };
         for (j, v) in t.model.variables.values().enumerate() {
             if let Some(i) = rename(&v.name, k).and_then(|n| index.get(n.as_str()).copied()) {
                 if full.variables.as_slice()[i].lower < full.variables.as_slice()[i].upper {
@@ -155,5 +174,24 @@ mod tests {
             xk /= 1.0 + (time[k] - time[k - 1]);
             assert!((s.x0[t.variables[0][k].index()] - xk).abs() < 1e-8);
         }
+        // R-25: the interim method is never used for the intervals (same answer when asked for
+        // it), and `max_time` bounds the whole sequence.
+        let interim = SolveOptions {
+            algorithm: Algorithm::Interim,
+            ..SolveOptions::default()
+        };
+        let s2 = sequential_start(&src, &time, 2, &t.model, &interim)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s2.failed_at, None);
+        assert_eq!(s2.x0, s.x0);
+        let no_time = SolveOptions {
+            max_time: 0.0,
+            ..SolveOptions::default()
+        };
+        let s3 = sequential_start(&src, &time, 2, &t.model, &no_time)
+            .unwrap()
+            .unwrap();
+        assert_eq!((s3.intervals, s3.failed_at), (0, Some(1)));
     }
 }

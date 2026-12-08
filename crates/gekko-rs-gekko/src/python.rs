@@ -895,8 +895,17 @@ fn compile_raw(
                     .get("NODES")
                     .and_then(crate::raw::OptionValue::as_f64)
                     .unwrap_or(2.0) as usize;
+                // MAX_TIME bounds the whole interval sequence (review R-25).
+                let max_time = raw
+                    .global_options
+                    .get("MAX_TIME")
+                    .and_then(crate::raw::OptionValue::as_f64)
+                    .filter(|t| *t > 0.0)
+                    .unwrap_or(1e20);
                 let opts = SolveOptions {
                     max_iter: 500,
+                    max_time,
+                    log: false,
                     ..SolveOptions::default()
                 };
                 if let Some(s) = sequential_start(&lowered, &time, nodes, &t.model, &opts)
