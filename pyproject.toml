@@ -34,3 +34,8 @@ line-length = 100
 target-version = "py39"
 # The audit probe is a frozen evidence script (its output is checked in); keep it byte-stable.
 extend-exclude = ["tools/audit"]
+
+[tool.ruff.lint]
+# Pinned to ruff's classic default rule set so that newer ruff releases (and user-level configs)
+# check the same rules as CI (.github/workflows/ci.yml pins the ruff version too).
+select = ["E4", "E7", "E9", "F"]

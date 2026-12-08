@@ -97,7 +97,11 @@ def run_one(path, label, backend, imodes, all_calls=False):
                 env={
                     **_env(tmp),
                     "GKREF_IMODES": ",".join(map(str, imodes)),
-                    **({"GKREF_MAX_PER_MODEL": "60", "GKREF_MAX_SOLVES": "200"} if all_calls else {}),
+                    **(
+                        {"GKREF_MAX_PER_MODEL": "60", "GKREF_MAX_SOLVES": "200"}
+                        if all_calls
+                        else {}
+                    ),
                 },
             )
         except subprocess.TimeoutExpired:

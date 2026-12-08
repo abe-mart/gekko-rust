@@ -13,3 +13,4 @@ dist/
 fuzz/target/
 fuzz/corpus/
 fuzz/artifacts/
+*.tar.gz

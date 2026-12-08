@@ -1,0 +1,91 @@
+# CI for GEKKO-RS.
+# APMonitor is never installed or run in CI (ADR-0011).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.0
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test workspace
+        run: cargo test --workspace
+      - name: Test gekko frontend without Python feature
+        run: cargo test -p gekko-rs-gekko --no-default-features
+      - name: Boundary check (pyo3 only in gekko-rs-gekko)
+        run: |
+          fail=0
+          for crate in gekko-rs-core gekko-rs-autodiff gekko-rs-linalg gekko-rs-solvers; do
+            if cargo tree -p "$crate" -e normal | grep -i pyo3; then
+              echo "::error::pyo3 found in dependency tree of $crate"
+              fail=1
+            fi
+          done
+          exit $fail
+
+  python:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]
+        python: ["3.9", "3.13"]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.97.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install Python dependencies
+        run: pip install maturin==1.9.6 pytest==8.3.4 numpy scipy hypothesis==6.122.3 gekko==1.3.3
+      - name: Build wheel
+        run: maturin build --release -o dist
+      - name: Install wheel
+        run: pip install --no-index --find-links dist gekko-rust
+      - name: Test
+        run: pytest -q tests/python
+
+  lint-python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Ruff
+        run: |
+          pip install ruff==0.17.6
+          ruff check python tests tools
+          ruff format --check python tests tools
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses advisories bans sources

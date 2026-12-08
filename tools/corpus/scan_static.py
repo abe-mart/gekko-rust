@@ -326,7 +326,7 @@ def report(repo: pathlib.Path) -> str:
         f"| Static upper bound on drop-in (no blocker found statically) | "
         f"{_pct(sum(1 for r in per_file if not r[3]), n)} |"
     )
-    w(f"| Evaluation-ready (compile + evaluate, with `remote=False`) | " f"{_pct(eval_ready, n)} |")
+    w(f"| Evaluation-ready (compile + evaluate, with `remote=False`) | {_pct(eval_ready, n)} |")
     w("")
     w(
         "Blockers come from the manifest status of each feature. The measured drop-in rate "
