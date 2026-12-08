@@ -812,11 +812,13 @@ impl PyCompiledModel {
                 SolveStatus::LocallyInfeasible => ("locally_infeasible", None),
                 SolveStatus::RestorationFailed => ("restoration_failed", None),
             };
-            let inter = self
+            // Each intermediate on its own: a failed one is NaN and its error is reported,
+            // instead of an empty list that silently skipped every write-back (review R-13).
+            let (inter, inter_err) = self
                 .diff
                 .compiled()
-                .evaluate_intermediates(&r.x, &p)
-                .unwrap_or_default();
+                .evaluate_intermediates_lenient(&r.x, &p)
+                .map_err(|e| model_error_to_py(py, &e))?;
             let d = PyDict::new(py);
             d.set_item("status", status)?;
             d.set_item("success", r.status.is_success())?;
@@ -828,6 +830,7 @@ impl PyCompiledModel {
             d.set_item("z_lower", r.z_lower.clone())?;
             d.set_item("z_upper", r.z_upper.clone())?;
             d.set_item("intermediates", inter)?;
+            d.set_item("intermediates_error", inter_err.map(|e| e.to_string()))?;
             d.set_item("iterations", r.iterations)?;
             d.set_item("primal_infeasibility", r.primal_infeasibility)?;
             d.set_item("dual_infeasibility", r.dual_infeasibility)?;

@@ -16,6 +16,7 @@ contracts §9) without touching any file or any part of GEKKO's APMonitor path:
 from __future__ import annotations
 
 import math
+import warnings
 from time import perf_counter
 from typing import Any
 
@@ -55,7 +56,9 @@ class RustSolveResult:
     Attributes: ``status``, ``success``, ``message``, ``objective``, ``iterations``,
     ``solve_time``, ``primal_infeasibility``, ``dual_infeasibility``, ``complementarity``,
     ``scaled_error``, ``x`` / ``variable_names``, ``parameters`` / ``parameter_names``,
-    ``intermediates`` / ``intermediate_names``, ``constraints``, ``constraint_labels``,
+    ``intermediates`` / ``intermediate_names`` (NaN for an intermediate that cannot be
+    evaluated at the solution; ``intermediates_error`` then names the first such failure, else
+    None), ``constraints``, ``constraint_labels``,
     ``lambda_`` (constraint multipliers), ``z_lower``, ``z_upper`` (bound multipliers),
     ``log`` (list of dicts with :data:`LOG_COLUMNS`), ``options`` (what the solver used).
     Dynamic models also have ``time`` and ``trajectories`` (GEKKO name → values on ``time``);
@@ -80,6 +83,7 @@ class RustSolveResult:
         self.parameters: list = list(p)
         self.parameter_names: list = list(compiled.parameter_names)
         self.intermediates: list = list(report["intermediates"])
+        self.intermediates_error: str | None = report.get("intermediates_error")
         self.intermediate_names: list = list(compiled.intermediate_names)
         self.constraints: list = list(report["constraints"])
         self.constraint_labels: list = list(compiled.constraint_labels)
@@ -319,6 +323,15 @@ def solve(
         _print_log(res, compiled)
     _set_output(m, "ITERATIONS", res.iterations)
     _set_output(m, "SOLVETIME", res.solve_time)
+    if res.success and res.intermediates_error:
+        # Review R-13: the failed intermediates are written back as NaN (never left stale) and
+        # the failure is reported; the solve itself succeeded (drop-in.md, "Intermediates").
+        warnings.warn(
+            "gekko_rust: an intermediate could not be evaluated at the solution and is set to "
+            f"NaN: {res.intermediates_error}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
     if res.success:
         _write_back(m, res)
         _write_cycle_state(m, compiled, res)

@@ -455,6 +455,87 @@ impl CompiledModel {
             .map(|s| ws.slots[*s as usize])
             .collect())
     }
+
+    /// Intermediate values in declaration order, each evaluated as far as it can be: a slot whose
+    /// evaluation fails (domain error, non-finite input) becomes NaN, NaN propagates to whatever
+    /// depends on it, and the first failure is returned alongside. So one bad intermediate no
+    /// longer hides the values of the others (review R-13).
+    pub fn evaluate_intermediates_lenient(
+        &self,
+        x: &[f64],
+        p: &[f64],
+    ) -> Result<(Vec<f64>, Option<ModelError>), ModelError> {
+        self.check_dims(x, p)?;
+        let mut v = vec![0.0; self.tape.len()];
+        let mut first: Option<ModelError> = None;
+        for (i, ins) in self.tape.iter().enumerate() {
+            let r = match *ins {
+                Instr::Const(c) => Ok(c),
+                Instr::Var(k) => leaf(x[k as usize], || {
+                    format!(
+                        "variable '{}'",
+                        self.model.variables.as_slice()[k as usize].name
+                    )
+                }),
+                Instr::Param(k) => leaf(p[k as usize], || {
+                    format!(
+                        "parameter '{}'",
+                        self.model.parameters.as_slice()[k as usize].name
+                    )
+                }),
+                Instr::Neg(a) => Ok(-v[a as usize]),
+                Instr::Bin(op, a, b) => {
+                    let (a, b) = (v[a as usize], v[b as usize]);
+                    if a.is_nan() || b.is_nan() {
+                        Ok(f64::NAN)
+                    } else {
+                        eval_binary(op, a, b)
+                    }
+                }
+                Instr::Call(f, a) => {
+                    let a = v[a as usize];
+                    if a.is_nan() {
+                        Ok(f64::NAN)
+                    } else {
+                        eval_func(f, a)
+                    }
+                }
+                Instr::Table1(t, a) => {
+                    let x = v[a as usize];
+                    let r = self.model.tables[t as usize].eval1(x).0;
+                    if x.is_nan() {
+                        Ok(f64::NAN)
+                    } else {
+                        finite(r, || format!("table{t}({x})"))
+                    }
+                }
+                Instr::Table2(t, a, b) => {
+                    let (x, y) = (v[a as usize], v[b as usize]);
+                    let r = self.model.tables[t as usize].eval2(x, y).v;
+                    if x.is_nan() || y.is_nan() {
+                        Ok(f64::NAN)
+                    } else {
+                        finite(r, || format!("table{t}({x}, {y})"))
+                    }
+                }
+            };
+            v[i] = match r {
+                Ok(val) => val,
+                Err(DomainFault(msg)) => {
+                    if first.is_none() {
+                        let mut d = Diagnostic::new(ErrorKind::DomainEvaluationError, msg);
+                        if let Some(o) = self.owner[i] {
+                            d = attach_owner(&self.model, o, d);
+                        }
+                        first = Some(d.into());
+                    }
+                    f64::NAN
+                }
+            };
+        }
+        let vals = self.int_slots.iter().map(|s| v[*s as usize]).collect();
+        Ok((vals, first))
+    }
 }
 
 fn leaf(v: f64, what: impl FnOnce() -> String) -> Result<f64, DomainFault> {
@@ -579,5 +660,35 @@ mod tests {
         b.equal(d, z, origin("equation 1", None));
         let e = CompiledModel::new(b.finish()).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+    }
+
+    #[test]
+    fn lenient_intermediates_fail_one_at_a_time() {
+        // Review R-13: ln(x - 1) fails at x = 0.5 and becomes NaN, as does sqrt of it; 2x and the
+        // constraint values are unaffected, and the error names the first failing intermediate.
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.5, None, None);
+        let xe = b.var(x);
+        let one = b.num(1.0);
+        let two = b.num(2.0);
+        let xm1 = b.sub(xe, one);
+        let bad = b.call(Func::Log, xm1);
+        let worse = b.call(Func::Sqrt, bad);
+        let good = b.mul(two, xe);
+        b.intermediate("bad", bad);
+        b.intermediate("good", good);
+        b.intermediate("worse", worse);
+        let half = b.num(0.5);
+        b.equal(xe, half, origin("equation 1", None));
+        let c = CompiledModel::new(b.finish()).unwrap();
+        assert!(c.evaluate_intermediates(&[0.5], &[]).is_err());
+        let (v, err) = c.evaluate_intermediates_lenient(&[0.5], &[]).unwrap();
+        assert!(v[0].is_nan() && v[2].is_nan(), "{v:?}");
+        assert_eq!(v[1], 1.0);
+        let msg = err.expect("the failure is reported").to_string();
+        assert!(msg.contains("intermediate bad"), "{msg}");
+        let (v, err) = c.evaluate_intermediates_lenient(&[3.0], &[]).unwrap();
+        assert!(err.is_none());
+        assert_eq!(v, c.evaluate_intermediates(&[3.0], &[]).unwrap());
     }
 }

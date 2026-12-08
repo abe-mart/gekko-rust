@@ -117,6 +117,70 @@ def test_direct_solve_writes_intermediates_and_parameters(no_apmonitor):
     no_apmonitor.assert_clean(m)
 
 
+def test_failing_intermediate_is_an_evaluation_error_before_solving(no_apmonitor):
+    # The solver evaluates the whole model, intermediates included, at every point it accepts, so
+    # an intermediate that fails at the start is a domain error naming it (not stale values).
+    m = _m()
+    x = m.Var(0.5)
+    m.Equation(x == 0.5)
+    m.Intermediate(m.log(x - 1))
+    with pytest.raises(gekko_rust.DomainEvaluationError, match="intermediate"):
+        gekko_rust.solve(m, disp=False)
+    no_apmonitor.assert_clean(m)
+
+
+class _ReportPatch:
+    """Compiled model whose solve report says the first intermediate failed (review R-13)."""
+
+    def __init__(self, compiled):
+        self._c = compiled
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    def solve(self, **kw):
+        r = dict(self._c.solve(**kw))
+        r["intermediates"] = [math.nan] * len(r["intermediates"][:1]) + r["intermediates"][1:]
+        r["intermediates_error"] = "log of non-positive value (-0.5) [intermediate i1]"
+        return r
+
+
+def test_failed_intermediate_is_nan_not_stale(no_apmonitor, monkeypatch):
+    # Review R-13 / A-33: an intermediate the bridge could not evaluate at the solution is
+    # written back as NaN with a warning; the others keep their values. (The bridge used to
+    # return an empty list, so the write-back silently kept every intermediate's old value.)
+    import importlib
+
+    rs = importlib.import_module("gekko_rust.solve")
+    real = rs._native.compile_raw
+    monkeypatch.setattr(
+        rs._native, "compile_raw", lambda raw, purpose: _ReportPatch(real(raw, purpose))
+    )
+    m = _m()
+    x = m.Var(0.5)
+    m.Equation(x == 0.5)
+    bad = m.Intermediate(x + 1)
+    good = m.Intermediate(2 * x)
+    bad.value.value = [7.0]  # a stale value that must not survive the solve
+    with pytest.warns(RuntimeWarning, match="set to NaN"):
+        res = gekko_rust.solve(m, disp=False)
+    assert res.success and "intermediate i1" in res.intermediates_error
+    assert math.isnan(bad.value[0])
+    assert good.value[0] == pytest.approx(1.0, abs=1e-12)
+    no_apmonitor.assert_clean(m)
+
+
+def test_solve_report_has_no_intermediate_error_normally(no_apmonitor):
+    m = _m()
+    x = m.Var(0.5)
+    m.Equation(x == 2)
+    y = m.Intermediate(m.log(x))
+    res = gekko_rust.solve(m, disp=False)
+    assert res.success and res.intermediates_error is None
+    assert y.value[0] == pytest.approx(math.log(2.0), abs=1e-12)
+    no_apmonitor.assert_clean(m)
+
+
 def test_imode1_square_system_is_newton(no_apmonitor, ext):
     m = _m()
     a, b = m.Var(1), m.Var(4)  # from (1, 1) symmetry keeps a = b, where no solution exists
