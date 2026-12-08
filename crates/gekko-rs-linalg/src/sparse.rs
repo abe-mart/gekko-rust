@@ -95,8 +95,11 @@ pub struct SparseLdlt {
     inertia: Inertia,
     /// Threshold `u` of the pivot test (0 disables the pivoting fallback).
     pivot_tolerance: f64,
-    /// The pivoted factorization, when the static one failed the pivot test.
-    pivoted: Option<Pivoted>,
+    /// The pivoted factorization (used for solves when `use_pivoted`) and its work arrays,
+    /// kept between factorizations so that their storage is reused.
+    pivoted: Pivoted,
+    use_pivoted: bool,
+    pivot_work: PivotWork,
     /// Operation count of the static factorization (for the pivoting work budget).
     static_work: usize,
 }
@@ -141,18 +144,58 @@ pub struct PivotStats {
 #[derive(Clone, Debug, Default)]
 struct Pivoted {
     piv: Vec<Piv>,
-    /// Column of `L` of each node: `(row, l)`, rows eliminated later.
-    lcol: Vec<Vec<(usize, f64)>>,
+    /// Columns of `L` in elimination order (one for a 1×1 pivot, two for a 2×2 pivot, `k` then
+    /// `r`), stored flat: column `c` is `cols[colptr[c]..colptr[c + 1]]`, entries `(row, l)` with
+    /// rows eliminated later.
+    colptr: Vec<usize>,
+    cols: Vec<(usize, f64)>,
     stats: PivotStats,
 }
 
+/// Work arrays of [`Pivoted::factor`], kept by [`SparseLdlt`] between factorizations so that a
+/// refactorization allocates nothing once the rows have grown to their size.
+#[derive(Clone, Debug, Default)]
+struct PivotWork {
+    /// Active submatrix: off-diagonal entries `(column, value)` of each remaining row.
+    rows: Vec<Vec<(usize, f64)>>,
+    diag: Vec<f64>,
+    done: Vec<bool>,
+    delayed: Vec<bool>,
+    was_delayed: Vec<bool>,
+    loc: Vec<usize>,
+    ready: std::collections::VecDeque<usize>,
+    /// Neighbourhood of the current pivot: `(i, a_ik, a_ir)` (`a_ir = 0` for a 1×1 pivot).
+    un: Vec<(usize, f64, f64)>,
+    /// Multipliers of the current pivot, aligned with `un`.
+    ls: Vec<(f64, f64)>,
+}
+
+impl PivotWork {
+    fn reset(&mut self, n: usize) {
+        self.rows.resize_with(n, Vec::new);
+        self.rows.iter_mut().for_each(Vec::clear);
+        for v in [&mut self.done, &mut self.delayed, &mut self.was_delayed] {
+            v.clear();
+            v.resize(n, false);
+        }
+        self.diag.clear();
+        self.diag.resize(n, 0.0);
+        self.loc.clear();
+        self.loc.resize(n, NONE);
+        self.ready.clear();
+    }
+}
+
 impl Pivoted {
-    /// Factor the symmetric matrix whose upper triangle (analyzed order) is `(ap, ai, ax)`.
-    /// Candidates are taken in index order (the fill-reducing order); `tiny` is the zero-pivot
-    /// threshold and `u` the threshold of the pivot test. `Ok(None)` when `L` would exceed
-    /// `max_l_nnz` nonzeros or the work `max_work`.
+    /// Factor the symmetric matrix whose upper triangle (analyzed order) is `(ap, ai, ax)` into
+    /// `self` (its previous contents are discarded, its storage reused). Candidates are taken in
+    /// index order (the fill-reducing order); `tiny` is the zero-pivot threshold and `u` the
+    /// threshold of the pivot test. `Ok(None)` when `L` would exceed `max_l_nnz` nonzeros or the
+    /// work `max_work`, or when every remaining candidate is delayed.
     #[allow(clippy::too_many_arguments)]
     fn factor(
+        &mut self,
+        w: &mut PivotWork,
         n: usize,
         ap: &[usize],
         ai: &[usize],
@@ -161,11 +204,26 @@ impl Pivoted {
         u: f64,
         max_l_nnz: usize,
         max_work: usize,
-    ) -> Result<Option<(Self, Inertia)>, LinalgError> {
+    ) -> Result<Option<Inertia>, LinalgError> {
+        w.reset(n);
+        let PivotWork {
+            rows,
+            diag,
+            done,
+            delayed,
+            was_delayed,
+            loc,
+            ready,
+            un,
+            ls,
+        } = w;
+        self.piv.clear();
+        self.colptr.clear();
+        self.colptr.push(0);
+        self.cols.clear();
+        self.stats = PivotStats::default();
         let mut l_nnz = 0usize;
         let mut work = 0usize;
-        let mut diag = vec![0.0; n];
-        let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
         for k in 0..n {
             for p in ap[k]..ap[k + 1] {
                 let (r, v) = (ai[p], ax[p]);
@@ -177,17 +235,7 @@ impl Pivoted {
                 }
             }
         }
-        let mut f = Pivoted {
-            piv: Vec::with_capacity(n),
-            lcol: vec![Vec::new(); n],
-            stats: PivotStats::default(),
-        };
         let mut inertia = Inertia::default();
-        let mut done = vec![false; n];
-        let mut delayed = vec![false; n];
-        let mut was_delayed = vec![false; n];
-        let mut ready: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
-        let mut loc = vec![NONE; n];
         let mut next = 0usize;
         let mut left = n;
         while left > 0 {
@@ -268,11 +316,12 @@ impl Pivoted {
                 delayed[k] = true;
                 if !was_delayed[k] {
                     was_delayed[k] = true;
-                    f.stats.delayed += 1;
+                    self.stats.delayed += 1;
                 }
                 continue;
             }
-            let nbrs: Vec<(usize, f64)>;
+            un.clear();
+            ls.clear();
             match two {
                 None => {
                     // 1×1 pivot (|d| > tiny by the test).
@@ -282,17 +331,18 @@ impl Pivoted {
                     } else {
                         inertia.negative += 1;
                     }
-                    nbrs = std::mem::take(&mut rows[k]);
-                    let ls: Vec<f64> = nbrs.iter().map(|&(_, a)| a / d).collect();
-                    for (x, &(i, a_ik)) in nbrs.iter().enumerate() {
-                        work += rows[i].len() + nbrs.len();
-                        let li = ls[x];
+                    un.extend(rows[k].iter().map(|&(i, a)| (i, a, 0.0)));
+                    rows[k].clear();
+                    ls.extend(un.iter().map(|&(_, a, _)| (a / d, 0.0)));
+                    for (x, &(i, a_ik, _)) in un.iter().enumerate() {
+                        work += rows[i].len() + un.len();
+                        let li = ls[x].0;
                         remove(&mut rows[i], k);
                         diag[i] -= li * a_ik;
                         for (pos, &(j, _)) in rows[i].iter().enumerate() {
                             loc[j] = pos;
                         }
-                        for &(j, a_jk) in &nbrs {
+                        for &(j, a_jk, _) in un.iter() {
                             if j == i {
                                 continue;
                             }
@@ -307,10 +357,13 @@ impl Pivoted {
                             loc[j] = NONE;
                         }
                     }
-                    f.lcol[k] = nbrs.iter().zip(&ls).map(|(&(i, _), &l)| (i, l)).collect();
-                    f.piv.push(Piv::One(k, d));
+                    self.cols
+                        .extend(un.iter().zip(ls.iter()).map(|(e, l)| (e.0, l.0)));
+                    self.colptr.push(self.cols.len());
+                    self.piv.push(Piv::One(k, d));
                     done[k] = true;
                     left -= 1;
+                    l_nnz += un.len();
                 }
                 Some((r, dd, det)) => {
                     if det < 0.0 {
@@ -321,18 +374,15 @@ impl Pivoted {
                     } else {
                         inertia.negative += 2;
                     }
-                    f.stats.two_by_two += 1;
-                    let rk = std::mem::take(&mut rows[k]);
-                    let rr = std::mem::take(&mut rows[r]);
+                    self.stats.two_by_two += 1;
                     // Union of the neighbourhoods: (i, a_ik, a_ir).
-                    let mut un: Vec<(usize, f64, f64)> = Vec::with_capacity(rk.len() + rr.len());
-                    for &(i, a) in &rk {
+                    for &(i, a) in &rows[k] {
                         if i != r {
                             loc[i] = un.len();
                             un.push((i, a, 0.0));
                         }
                     }
-                    for &(i, a) in &rr {
+                    for &(i, a) in &rows[r] {
                         if i == k {
                             continue;
                         }
@@ -343,16 +393,15 @@ impl Pivoted {
                             un.push((i, 0.0, a));
                         }
                     }
-                    for &(i, _, _) in &un {
+                    rows[k].clear();
+                    rows[r].clear();
+                    for &(i, _, _) in un.iter() {
                         loc[i] = NONE;
                     }
                     // [l_ik, l_ir] = [a_ik, a_ir] D⁻¹, D = [[d_kk, d_rk], [d_rk, d_rr]].
-                    let ls: Vec<(f64, f64)> = un
-                        .iter()
-                        .map(|&(_, a, b)| {
-                            ((a * dd[2] - b * dd[1]) / det, (b * dd[0] - a * dd[1]) / det)
-                        })
-                        .collect();
+                    ls.extend(un.iter().map(|&(_, a, b)| {
+                        ((a * dd[2] - b * dd[1]) / det, (b * dd[0] - a * dd[1]) / det)
+                    }));
                     for (x, &(i, a_ik, a_ir)) in un.iter().enumerate() {
                         work += rows[i].len() + un.len();
                         let (lk, lr) = ls[x];
@@ -362,7 +411,7 @@ impl Pivoted {
                         for (pos, &(j, _)) in rows[i].iter().enumerate() {
                             loc[j] = pos;
                         }
-                        for &(j, a_jk, a_jr) in &un {
+                        for &(j, a_jk, a_jr) in un.iter() {
                             if j == i {
                                 continue;
                             }
@@ -378,41 +427,40 @@ impl Pivoted {
                             loc[j] = NONE;
                         }
                     }
-                    f.lcol[k] = un.iter().zip(&ls).map(|(e, l)| (e.0, l.0)).collect();
-                    f.lcol[r] = un.iter().zip(&ls).map(|(e, l)| (e.0, l.1)).collect();
-                    f.piv.push(Piv::Two(k, r, dd));
+                    self.cols
+                        .extend(un.iter().zip(ls.iter()).map(|(e, l)| (e.0, l.0)));
+                    self.colptr.push(self.cols.len());
+                    self.cols
+                        .extend(un.iter().zip(ls.iter()).map(|(e, l)| (e.0, l.1)));
+                    self.colptr.push(self.cols.len());
+                    self.piv.push(Piv::Two(k, r, dd));
                     done[k] = true;
                     done[r] = true;
                     left -= 2;
-                    nbrs = un.iter().map(|e| (e.0, 0.0)).collect();
+                    l_nnz += 2 * un.len();
                 }
             }
-            if nbrs.iter().any(|e| !diag[e.0].is_finite()) {
+            if un.iter().any(|e| !diag[e.0].is_finite()) {
                 return Err(LinalgError::NonFinite);
             }
-            l_nnz += nbrs.len()
-                * if matches!(f.piv.last(), Some(Piv::Two(..))) {
-                    2
-                } else {
-                    1
-                };
             if l_nnz > max_l_nnz || work > max_work {
                 return Ok(None);
             }
             // Delayed neighbours have new values: try them again.
-            for &(i, _) in &nbrs {
+            for &(i, _, _) in un.iter() {
                 if delayed[i] {
                     delayed[i] = false;
                     ready.push_back(i);
                 }
             }
         }
-        f.stats.l_nnz = l_nnz;
-        Ok(Some((f, inertia)))
+        self.stats.l_nnz = l_nnz;
+        Ok(Some(inertia))
     }
 
     /// Solve in place (analyzed order).
     fn solve(&self, x: &mut [f64]) {
+        let mut c = 0;
         for p in &self.piv {
             let ks: &[usize] = match p {
                 Piv::One(k, _) => std::slice::from_ref(k),
@@ -420,9 +468,10 @@ impl Pivoted {
             };
             for &k in ks {
                 let xk = x[k];
-                for &(i, l) in &self.lcol[k] {
+                for &(i, l) in &self.cols[self.colptr[c]..self.colptr[c + 1]] {
                     x[i] -= l * xk;
                 }
+                c += 1;
             }
         }
         for p in &self.piv {
@@ -439,11 +488,12 @@ impl Pivoted {
         for p in self.piv.iter().rev() {
             let ks: &[usize] = match p {
                 Piv::One(k, _) => std::slice::from_ref(k),
-                Piv::Two(k, r, _) => &[*k, *r],
+                Piv::Two(k, r, _) => &[*r, *k],
             };
             for &k in ks {
+                c -= 1;
                 let mut s = x[k];
-                for &(i, l) in &self.lcol[k] {
+                for &(i, l) in &self.cols[self.colptr[c]..self.colptr[c + 1]] {
                     s -= l * x[i];
                 }
                 x[k] = s;
@@ -534,7 +584,9 @@ impl SparseLdlt {
             values: vec![0.0; coords.len()],
             inertia: Inertia::default(),
             pivot_tolerance: 0.0,
-            pivoted: None,
+            pivoted: Pivoted::default(),
+            use_pivoted: false,
+            pivot_work: PivotWork::default(),
             static_work,
         })
     }
@@ -582,7 +634,7 @@ impl SparseLdlt {
             f64::INFINITY
         };
         let mut unstable = false;
-        self.pivoted = None;
+        self.use_pivoted = false;
         for k in 0..n {
             let mut top = n;
             flag[k] = k;
@@ -640,21 +692,24 @@ impl SparseLdlt {
             // caller's regularization as before (δc makes a KKT matrix quasi-definite, and then
             // every order is safe).
             let budget = FILL_BUDGET * self.lp[n] + n;
-            if let Some((f, inr)) = Pivoted::factor(
-                n,
-                &self.ap,
-                &self.ai,
-                &ax,
-                tiny,
-                self.pivot_tolerance,
-                budget,
-                WORK_BUDGET * self.static_work,
-            )
-            // An elimination that overflows is abandoned like one over budget: the static
-            // factorization above is complete and finite.
-            .unwrap_or(None)
+            if let Some(inr) = self
+                .pivoted
+                .factor(
+                    &mut self.pivot_work,
+                    n,
+                    &self.ap,
+                    &self.ai,
+                    &ax,
+                    tiny,
+                    self.pivot_tolerance,
+                    budget,
+                    WORK_BUDGET * self.static_work,
+                )
+                // An elimination that overflows is abandoned like one over budget: the static
+                // factorization above is complete and finite.
+                .unwrap_or(None)
             {
-                self.pivoted = Some(f);
+                self.use_pivoted = true;
                 inertia = inr;
             }
         }
@@ -671,7 +726,7 @@ impl SparseLdlt {
     /// Counters of the last factorization when it needed pivoting (`None` when the static
     /// order passed the pivot test).
     pub fn pivot_stats(&self) -> Option<PivotStats> {
-        self.pivoted.as_ref().map(|f| f.stats)
+        self.use_pivoted.then_some(self.pivoted.stats)
     }
 
     /// Inertia of the last factorization.
@@ -682,8 +737,8 @@ impl SparseLdlt {
     fn solve_once(&self, b: &mut [f64]) {
         let n = self.n;
         let mut x: Vec<f64> = (0..n).map(|k| b[self.perm[k]]).collect();
-        if let Some(f) = &self.pivoted {
-            f.solve(&mut x);
+        if self.use_pivoted {
+            self.pivoted.solve(&mut x);
             for k in 0..n {
                 b[self.perm[k]] = x[k];
             }
