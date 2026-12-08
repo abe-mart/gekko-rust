@@ -20,5 +20,6 @@ never renumbered. Superseded ADRs stay and link to their replacement.
 | [0013](0013-expression-grammar-is-foundational.md) | Expression grammar as a foundational, tested artifact | Accepted |
 | [0014](0014-standalone-rust-api-milestone.md) | Pure-Rust standalone modeling milestone | Accepted |
 | [0015](0015-data-defined-functions.md) | Data-defined functions (spline tables) in the expression IR | Accepted |
+| [0016](0016-sparse-threshold-pivoting.md) | Threshold-pivoting fallback for the sparse `LDLᵀ`, opt-in | Accepted (default undecided) |
 
 Template: copy `0000-template.md`.

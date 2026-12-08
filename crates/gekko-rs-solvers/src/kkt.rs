@@ -9,7 +9,8 @@
 //! `n` diagonal entries, Jacobian structure (rows shifted by `n`), `m` diagonal entries.
 //!
 //! Backends (ADR-0007): dense Bunch–Kaufman ([`gekko_rs_linalg::Ldlt`], by default for `n + m ≤ 50`, at most 2000) and sparse
-//! `LDLᵀ` without numerical pivoting ([`gekko_rs_linalg::SparseLdlt`]). Both report the inertia
+//! `LDLᵀ` in a static minimum-degree order ([`gekko_rs_linalg::SparseLdlt`]), with an opt-in
+//! threshold-pivoting fallback (`LinearSolver::SparsePivoting`, ADR-0016). Both report the inertia
 //! the inertia correction needs.
 //!
 //! Deviation (filter-line-search.md §3): a pivot is judged zero relative to `max|K|`, and barrier
@@ -17,7 +18,9 @@
 //! When the unscaled matrix shows zero pivots it is refactored after symmetric Ruiz equilibration
 //! `D K D`; a positive diagonal congruence leaves the inertia unchanged (Sylvester's law).
 
-use gekko_rs_linalg::{DenseMatrix, Inertia, Ldlt, LinalgError, SparseLdlt, MAX_DENSE_N};
+use gekko_rs_linalg::{
+    DenseMatrix, Inertia, Ldlt, LinalgError, SparseLdlt, MAX_DENSE_N, PIVOT_TOLERANCE,
+};
 
 use crate::ipm::LinearSolver;
 
@@ -59,7 +62,7 @@ pub(crate) struct Kkt {
 pub(crate) fn use_sparse(choice: LinearSolver, dim: usize) -> bool {
     match choice {
         LinearSolver::Dense => false,
-        LinearSolver::Sparse => true,
+        LinearSolver::Sparse | LinearSolver::SparsePivoting => true,
         LinearSolver::Auto => dim > AUTO_DENSE_MAX,
     }
 }
@@ -88,7 +91,11 @@ impl Kkt {
         let dim = n + m;
         let sparse = use_sparse(choice, dim);
         let backend = if sparse {
-            Backend::Sparse(Box::new(SparseLdlt::analyze(dim, &coords)?))
+            let mut ldlt = SparseLdlt::analyze(dim, &coords)?;
+            if choice == LinearSolver::SparsePivoting {
+                ldlt.set_pivot_tolerance(PIVOT_TOLERANCE);
+            }
+            Backend::Sparse(Box::new(ldlt))
         } else {
             if dim > MAX_DENSE_N {
                 return Err(LinalgError::ProblemTooLarge {
@@ -118,7 +125,15 @@ impl Kkt {
     pub(crate) fn backend_name(&self) -> &'static str {
         match self.backend {
             Backend::Dense { .. } => "dense Bunch-Kaufman LDLt",
-            Backend::Sparse(_) => "sparse LDLt (minimum degree, no pivoting)",
+            Backend::Sparse(_) => "sparse LDLt (minimum degree, threshold pivoting fallback)",
+        }
+    }
+
+    /// Pivoting counters of the last sparse factorization, when it needed pivoting.
+    pub(crate) fn pivot_stats(&self) -> Option<gekko_rs_linalg::PivotStats> {
+        match &self.backend {
+            Backend::Sparse(s) => s.pivot_stats(),
+            Backend::Dense { .. } => None,
         }
     }
 
@@ -303,6 +318,7 @@ mod tests {
             MAX_DENSE_N + 1,
         ] {
             assert!(use_sparse(LinearSolver::Sparse, dim));
+            assert!(use_sparse(LinearSolver::SparsePivoting, dim));
             assert!(!use_sparse(LinearSolver::Dense, dim));
             assert_eq!(use_sparse(LinearSolver::Auto, dim), dim > AUTO_DENSE_MAX);
         }
@@ -330,7 +346,11 @@ mod tests {
     /// and an accurate solve satisfies `K x = b` to that error.
     #[test]
     fn solve_reports_its_backward_error() {
-        for choice in [LinearSolver::Dense, LinearSolver::Sparse] {
+        for choice in [
+            LinearSolver::Dense,
+            LinearSolver::Sparse,
+            LinearSolver::SparsePivoting,
+        ] {
             let (n, m) = (3, 1);
             let mut k = Kkt::new(n, m, &[(1, 0)], &[(0, 0), (0, 2)], choice).unwrap();
             let inr = k

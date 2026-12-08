@@ -290,8 +290,9 @@ def solve(
 
     ``algorithm`` is ``"filter"`` (the robust method with feasibility restoration, used by
     ``m.solve()``) or ``"interim"`` (the Phase 3 method, kept as an oracle; ADR-0007).
-    ``linear_solver`` is ``"auto"`` (dense up to n + m = 50, sparse above), ``"dense"`` or
-    ``"sparse"``.
+    ``linear_solver`` is ``"auto"`` (dense up to n + m = 50, sparse above), ``"dense"``,
+    ``"sparse"`` or ``"sparse-pivoting"`` (the sparse factorization with a threshold-pivoting
+    fallback for zero and small pivots; ADR-0016).
     """
     raw = extract(m)
     compiled = _native.compile_raw(raw, "solve")

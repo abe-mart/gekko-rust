@@ -604,10 +604,11 @@ fn run(
             let fr = kkt.factor(&hv, &sigma, &e.jac, dw, dc);
             if dbg {
                 eprintln!(
-                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {fr:?} ({}, {} factorizations)",
+                    "factor {:.4}s dw {dw:.2e} dc {dc:.2e} inertia {fr:?} ({}, {} factorizations, pivoting {:?})",
                     t0.elapsed().as_secs_f64(),
                     kkt.backend_name(),
-                    kkt.factorizations
+                    kkt.factorizations,
+                    kkt.pivot_stats()
                 );
             }
             let inr = match fr {

@@ -74,9 +74,9 @@ def test_hs071_through_m_solve(no_apmonitor, ext, capsys):
     no_apmonitor.assert_clean(m)
 
 
-@pytest.mark.parametrize("ls", ["dense", "sparse"])
+@pytest.mark.parametrize("ls", ["dense", "sparse", "sparse-pivoting"])
 def test_linear_solver_choice(no_apmonitor, ext, ls):
-    # gekko_rust.solve(..., linear_solver=...) picks the KKT factorization; both reach HS071.
+    # gekko_rust.solve(..., linear_solver=...) picks the KKT factorization; each reaches HS071.
     m = _m()
     x = _hs071(m)
     r = gekko_rust.solve(m, disp=False, linear_solver=ls)

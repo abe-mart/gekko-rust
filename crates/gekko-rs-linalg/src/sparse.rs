@@ -9,7 +9,7 @@
 //! * **Factorization:** up-looking `L D Lᵀ` with an elimination tree, after T. A. Davis,
 //!   "Algorithm 849: a concise sparse Cholesky factorization package", *ACM TOMS* 31 (2005)
 //!   587–591, and *Direct Methods for Sparse Linear Systems*, SIAM 2006, §4. No code was copied.
-//! * **No numerical pivoting.** `D` is diagonal. A pivot with `|d| ≤ 1e-14 · max|A|` is counted
+//! * **Static order.** `D` is diagonal. A pivot with `|d| ≤ 1e-14 · max|A|` is counted
 //!   as zero (same rule as the dense Bunch–Kaufman code) and the factorization is then only good
 //!   for its inertia. This is the setting of interior-point methods with inertia correction: the
 //!   caller adds `δw I` to the Hessian block and `−δc I` to the constraint block until the inertia
@@ -17,6 +17,16 @@
 //!   has an `L D Lᵀ` factorization for every symmetric ordering (R. J. Vanderbei,
 //!   "Symmetric quasidefinite matrices", *SIAM J. Optim.* 5 (1995) 100–113). Inertia follows
 //!   from the signs of `D` by Sylvester's law. Accuracy is recovered with iterative refinement.
+//! * **Threshold-pivoting fallback (opt-in, ADR-0016).** With a pivot tolerance `u > 0`
+//!   ([`SparseLdlt::set_pivot_tolerance`]), a static factorization that meets a zero pivot or a
+//!   multiplier larger than `1/u` is redone by a right-looking elimination that takes candidates
+//!   in the same order but accepts a 1×1 pivot only if `|d| ≥ u·max|column|`, otherwise tries a
+//!   2×2 pivot with a neighbour that passes the Duff–Reid test and adds no structure, and
+//!   otherwise delays the candidate (I. S. Duff and J. K. Reid, "The multifrontal solution of
+//!   indefinite sparse symmetric linear equations", *ACM TOMS* 9 (1983) 302–325; Duff, Erisman and
+//!   Reid, *Direct Methods for Sparse Matrices*, 2nd ed., OUP 2017, §11). The fallback gives up and
+//!   keeps the static result when every remaining candidate is delayed or when fill or work exceed
+//!   a fixed multiple of the static factorization's.
 
 use crate::dense::Inertia;
 use crate::LinalgError;
@@ -83,9 +93,370 @@ pub struct SparseLdlt {
     d: Vec<f64>,
     values: Vec<f64>,
     inertia: Inertia,
+    /// Threshold `u` of the pivot test (0 disables the pivoting fallback).
+    pivot_tolerance: f64,
+    /// The pivoted factorization, when the static one failed the pivot test.
+    pivoted: Option<Pivoted>,
+    /// Operation count of the static factorization (for the pivoting work budget).
+    static_work: usize,
 }
 
 const NONE: usize = usize::MAX;
+
+/// Recommended threshold of the pivot test: IPOPT's `ma27_pivtolmax` (the largest value IPOPT
+/// raises `ma27_pivtol` to). Measured on the frozen reference corpus against 1e-8 (IPOPT's
+/// starting value), 3e-4, 1e-3, 1e-2 and 1e-1 (ADR-0016).
+pub const PIVOT_TOLERANCE: f64 = 1e-4;
+
+/// The pivoted factorization is abandoned (and the static one kept) once `L` would hold more
+/// than this multiple of the static factor's nonzeros (plus `n`) ...
+const FILL_BUDGET: usize = 4;
+/// ... or once its work (row entries scanned or updated) exceeds this multiple of the static
+/// factorization's (plus the entries of `A`), so an attempt that fails costs at most a few
+/// static factorizations.
+const WORK_BUDGET: usize = 8;
+
+/// A pivot of the threshold-pivoted factorization (indices in the analyzed order).
+#[derive(Clone, Copy, Debug)]
+enum Piv {
+    One(usize, f64),
+    /// `(k, r, [d_kk, d_rk, d_rr])`.
+    Two(usize, usize, [f64; 3]),
+}
+
+/// Counters of a pivoted factorization (diagnostics).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PivotStats {
+    /// 2×2 pivots used.
+    pub two_by_two: usize,
+    /// Candidates delayed at least once.
+    pub delayed: usize,
+    /// Nonzeros in `L`.
+    pub l_nnz: usize,
+}
+
+/// `L D Lᵀ` with 1×1 and 2×2 threshold pivots and delayed pivots, by right-looking elimination
+/// of the active submatrix (see the module docs).
+#[derive(Clone, Debug, Default)]
+struct Pivoted {
+    piv: Vec<Piv>,
+    /// Column of `L` of each node: `(row, l)`, rows eliminated later.
+    lcol: Vec<Vec<(usize, f64)>>,
+    stats: PivotStats,
+}
+
+impl Pivoted {
+    /// Factor the symmetric matrix whose upper triangle (analyzed order) is `(ap, ai, ax)`.
+    /// Candidates are taken in index order (the fill-reducing order); `tiny` is the zero-pivot
+    /// threshold and `u` the threshold of the pivot test. `Ok(None)` when `L` would exceed
+    /// `max_l_nnz` nonzeros or the work `max_work`.
+    #[allow(clippy::too_many_arguments)]
+    fn factor(
+        n: usize,
+        ap: &[usize],
+        ai: &[usize],
+        ax: &[f64],
+        tiny: f64,
+        u: f64,
+        max_l_nnz: usize,
+        max_work: usize,
+    ) -> Result<Option<(Self, Inertia)>, LinalgError> {
+        let mut l_nnz = 0usize;
+        let mut work = 0usize;
+        let mut diag = vec![0.0; n];
+        let mut rows: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
+        for k in 0..n {
+            for p in ap[k]..ap[k + 1] {
+                let (r, v) = (ai[p], ax[p]);
+                if r == k {
+                    diag[k] += v;
+                } else {
+                    rows[k].push((r, v));
+                    rows[r].push((k, v));
+                }
+            }
+        }
+        let mut f = Pivoted {
+            piv: Vec::with_capacity(n),
+            lcol: vec![Vec::new(); n],
+            stats: PivotStats::default(),
+        };
+        let mut inertia = Inertia::default();
+        let mut done = vec![false; n];
+        let mut delayed = vec![false; n];
+        let mut was_delayed = vec![false; n];
+        let mut ready: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+        let mut loc = vec![NONE; n];
+        let mut next = 0usize;
+        let mut left = n;
+        while left > 0 {
+            // Candidate: a delayed node whose neighbourhood changed, else the next fresh node.
+            // When every remaining node is delayed, no acceptable pivot is left: give up (a
+            // pivot taken without passing the test was measured to give steps worse than the
+            // regularized static factorization: pend0/pend1 IMODE 4 diverged).
+            let k = if let Some(k) = ready.pop_front() {
+                if done[k] {
+                    continue;
+                }
+                k
+            } else {
+                while next < n && (done[next] || delayed[next]) {
+                    next += 1;
+                }
+                if next == n {
+                    return Ok(None);
+                }
+                next
+            };
+            work += rows[k].len();
+            if work > max_work {
+                return Ok(None);
+            }
+            let (mut gk, mut r) = (0.0f64, NONE);
+            for &(j, v) in &rows[k] {
+                if v.abs() > gk {
+                    gk = v.abs();
+                    r = j;
+                }
+            }
+            let dk = diag[k];
+            let one = dk.abs() > tiny && dk.abs() >= u * gk;
+            // 2×2 partner: a neighbour j that passes the Duff–Reid test
+            // |D⁻¹| (γ_k, γ_j)ᵀ ≤ (1/u, 1/u)ᵀ and whose row adds no structure outside row k, so
+            // the pair costs no more fill than eliminating k alone (the analogue of pairing only
+            // fully summed variables of one front in a multifrontal code). Without such a
+            // partner, k is delayed until a neighbour has been eliminated. Measured on oc_luus
+            // 401 (n = 6800): pairing with any passing neighbour gave 2.6e6 nonzeros in L,
+            // pairing also with the elimination-tree parent 2.4e6, this rule 2.8e4 (the static
+            // order: 2.2e4).
+            let mut two = None;
+            if !one && r != NONE {
+                for &(j, _) in &rows[k] {
+                    loc[j] = 0;
+                }
+                for &(j, akj) in &rows[k] {
+                    work += rows[j].len();
+                    // The pair may add no structure: no entry of row j outside row k.
+                    if two.is_some() || rows[j].iter().any(|e| e.0 != k && loc[e.0] == NONE) {
+                        continue;
+                    }
+                    let djj = diag[j];
+                    let det = dk * djj - akj * akj;
+                    if det.abs() <= tiny * gk {
+                        continue;
+                    }
+                    let gk2 = rows[k]
+                        .iter()
+                        .filter(|e| e.0 != j)
+                        .fold(0.0f64, |a, e| a.max(e.1.abs()));
+                    let gj2 = rows[j]
+                        .iter()
+                        .filter(|e| e.0 != k)
+                        .fold(0.0f64, |a, e| a.max(e.1.abs()));
+                    let ok = (djj.abs() * gk2 + akj.abs() * gj2) * u <= det.abs()
+                        && (akj.abs() * gk2 + dk.abs() * gj2) * u <= det.abs();
+                    if ok {
+                        two = Some((j, [dk, akj, djj], det));
+                    }
+                }
+                for &(j, _) in &rows[k] {
+                    loc[j] = NONE;
+                }
+            }
+            if !one && two.is_none() {
+                delayed[k] = true;
+                if !was_delayed[k] {
+                    was_delayed[k] = true;
+                    f.stats.delayed += 1;
+                }
+                continue;
+            }
+            let nbrs: Vec<(usize, f64)>;
+            match two {
+                None => {
+                    // 1×1 pivot (|d| > tiny by the test).
+                    let d = dk;
+                    if d > 0.0 {
+                        inertia.positive += 1;
+                    } else {
+                        inertia.negative += 1;
+                    }
+                    nbrs = std::mem::take(&mut rows[k]);
+                    let ls: Vec<f64> = nbrs.iter().map(|&(_, a)| a / d).collect();
+                    for (x, &(i, a_ik)) in nbrs.iter().enumerate() {
+                        work += rows[i].len() + nbrs.len();
+                        let li = ls[x];
+                        remove(&mut rows[i], k);
+                        diag[i] -= li * a_ik;
+                        for (pos, &(j, _)) in rows[i].iter().enumerate() {
+                            loc[j] = pos;
+                        }
+                        for &(j, a_jk) in &nbrs {
+                            if j == i {
+                                continue;
+                            }
+                            if loc[j] != NONE {
+                                rows[i][loc[j]].1 -= li * a_jk;
+                            } else {
+                                loc[j] = rows[i].len();
+                                rows[i].push((j, -li * a_jk));
+                            }
+                        }
+                        for &(j, _) in rows[i].iter() {
+                            loc[j] = NONE;
+                        }
+                    }
+                    f.lcol[k] = nbrs.iter().zip(&ls).map(|(&(i, _), &l)| (i, l)).collect();
+                    f.piv.push(Piv::One(k, d));
+                    done[k] = true;
+                    left -= 1;
+                }
+                Some((r, dd, det)) => {
+                    if det < 0.0 {
+                        inertia.positive += 1;
+                        inertia.negative += 1;
+                    } else if dd[0] + dd[2] > 0.0 {
+                        inertia.positive += 2;
+                    } else {
+                        inertia.negative += 2;
+                    }
+                    f.stats.two_by_two += 1;
+                    let rk = std::mem::take(&mut rows[k]);
+                    let rr = std::mem::take(&mut rows[r]);
+                    // Union of the neighbourhoods: (i, a_ik, a_ir).
+                    let mut un: Vec<(usize, f64, f64)> = Vec::with_capacity(rk.len() + rr.len());
+                    for &(i, a) in &rk {
+                        if i != r {
+                            loc[i] = un.len();
+                            un.push((i, a, 0.0));
+                        }
+                    }
+                    for &(i, a) in &rr {
+                        if i == k {
+                            continue;
+                        }
+                        if loc[i] != NONE {
+                            un[loc[i]].2 = a;
+                        } else {
+                            loc[i] = un.len();
+                            un.push((i, 0.0, a));
+                        }
+                    }
+                    for &(i, _, _) in &un {
+                        loc[i] = NONE;
+                    }
+                    // [l_ik, l_ir] = [a_ik, a_ir] D⁻¹, D = [[d_kk, d_rk], [d_rk, d_rr]].
+                    let ls: Vec<(f64, f64)> = un
+                        .iter()
+                        .map(|&(_, a, b)| {
+                            ((a * dd[2] - b * dd[1]) / det, (b * dd[0] - a * dd[1]) / det)
+                        })
+                        .collect();
+                    for (x, &(i, a_ik, a_ir)) in un.iter().enumerate() {
+                        work += rows[i].len() + un.len();
+                        let (lk, lr) = ls[x];
+                        remove(&mut rows[i], k);
+                        remove(&mut rows[i], r);
+                        diag[i] -= lk * a_ik + lr * a_ir;
+                        for (pos, &(j, _)) in rows[i].iter().enumerate() {
+                            loc[j] = pos;
+                        }
+                        for &(j, a_jk, a_jr) in &un {
+                            if j == i {
+                                continue;
+                            }
+                            let dv = lk * a_jk + lr * a_jr;
+                            if loc[j] != NONE {
+                                rows[i][loc[j]].1 -= dv;
+                            } else {
+                                loc[j] = rows[i].len();
+                                rows[i].push((j, -dv));
+                            }
+                        }
+                        for &(j, _) in rows[i].iter() {
+                            loc[j] = NONE;
+                        }
+                    }
+                    f.lcol[k] = un.iter().zip(&ls).map(|(e, l)| (e.0, l.0)).collect();
+                    f.lcol[r] = un.iter().zip(&ls).map(|(e, l)| (e.0, l.1)).collect();
+                    f.piv.push(Piv::Two(k, r, dd));
+                    done[k] = true;
+                    done[r] = true;
+                    left -= 2;
+                    nbrs = un.iter().map(|e| (e.0, 0.0)).collect();
+                }
+            }
+            if nbrs.iter().any(|e| !diag[e.0].is_finite()) {
+                return Err(LinalgError::NonFinite);
+            }
+            l_nnz += nbrs.len()
+                * if matches!(f.piv.last(), Some(Piv::Two(..))) {
+                    2
+                } else {
+                    1
+                };
+            if l_nnz > max_l_nnz || work > max_work {
+                return Ok(None);
+            }
+            // Delayed neighbours have new values: try them again.
+            for &(i, _) in &nbrs {
+                if delayed[i] {
+                    delayed[i] = false;
+                    ready.push_back(i);
+                }
+            }
+        }
+        f.stats.l_nnz = l_nnz;
+        Ok(Some((f, inertia)))
+    }
+
+    /// Solve in place (analyzed order).
+    fn solve(&self, x: &mut [f64]) {
+        for p in &self.piv {
+            let ks: &[usize] = match p {
+                Piv::One(k, _) => std::slice::from_ref(k),
+                Piv::Two(k, r, _) => &[*k, *r],
+            };
+            for &k in ks {
+                let xk = x[k];
+                for &(i, l) in &self.lcol[k] {
+                    x[i] -= l * xk;
+                }
+            }
+        }
+        for p in &self.piv {
+            match *p {
+                Piv::One(k, d) => x[k] /= d,
+                Piv::Two(k, r, [a, b, c]) => {
+                    let det = a * c - b * b;
+                    let (xk, xr) = (x[k], x[r]);
+                    x[k] = (c * xk - b * xr) / det;
+                    x[r] = (a * xr - b * xk) / det;
+                }
+            }
+        }
+        for p in self.piv.iter().rev() {
+            let ks: &[usize] = match p {
+                Piv::One(k, _) => std::slice::from_ref(k),
+                Piv::Two(k, r, _) => &[*k, *r],
+            };
+            for &k in ks {
+                let mut s = x[k];
+                for &(i, l) in &self.lcol[k] {
+                    s -= l * x[i];
+                }
+                x[k] = s;
+            }
+        }
+    }
+}
+
+/// Remove the entry in column `j` from `row`, if present.
+fn remove(row: &mut Vec<(usize, f64)>, j: usize) {
+    if let Some(p) = row.iter().position(|e| e.0 == j) {
+        row.swap_remove(p);
+    }
+}
 
 impl SparseLdlt {
     /// Analyze the pattern: ordering, elimination tree and column counts.
@@ -144,6 +515,8 @@ impl SparseLdlt {
             lp[k + 1] = lp[k] + lnz[k];
         }
         let nnz = lp[n];
+        // Work of the up-looking factorization: each column's entries times its length.
+        let static_work = lnz.iter().map(|&c| c * (c + 1)).sum::<usize>() + coords.len();
         Ok(Self {
             n,
             coords: coords.to_vec(),
@@ -159,6 +532,9 @@ impl SparseLdlt {
             d: vec![0.0; n],
             values: vec![0.0; coords.len()],
             inertia: Inertia::default(),
+            pivot_tolerance: 0.0,
+            pivoted: None,
+            static_work,
         })
     }
 
@@ -198,6 +574,14 @@ impl SparseLdlt {
         let mut lnz = vec![0usize; n];
         let mut pattern = vec![0usize; n];
         let mut inertia = Inertia::default();
+        // Largest multiplier allowed by the pivot test |d_i| ≥ u·max_k |a'_ki|.
+        let l_max = if self.pivot_tolerance > 0.0 {
+            1.0 / self.pivot_tolerance
+        } else {
+            f64::INFINITY
+        };
+        let mut unstable = false;
+        self.pivoted = None;
         for k in 0..n {
             let mut top = n;
             flag[k] = k;
@@ -227,6 +611,7 @@ impl SparseLdlt {
                     y[self.li[p]] -= self.lx[p] * yi;
                 }
                 let lki = yi / self.d[i];
+                unstable |= lki.abs() > l_max;
                 dk -= lki * yi;
                 self.li[p2] = k;
                 self.lx[p2] = lki;
@@ -246,8 +631,46 @@ impl SparseLdlt {
             }
             self.d[k] = dk;
         }
+        if self.pivot_tolerance > 0.0 && (unstable || inertia.zero > 0) {
+            // The static order met a pivot that fails the threshold test, or a zero pivot:
+            // refactor with 1×1/2×2 threshold pivots and delayed pivots. If that needs much more
+            // fill than the static order (measured: 1.4e6 nonzeros in L on a docs/gekko_examples
+            // IMODE 6 model, n = 11501), keep the static result: zero pivots then go to the
+            // caller's regularization as before (δc makes a KKT matrix quasi-definite, and then
+            // every order is safe).
+            let budget = FILL_BUDGET * self.lp[n] + n;
+            if let Some((f, inr)) = Pivoted::factor(
+                n,
+                &self.ap,
+                &self.ai,
+                &ax,
+                tiny,
+                self.pivot_tolerance,
+                budget,
+                WORK_BUDGET * self.static_work,
+            )
+            // An elimination that overflows is abandoned like one over budget: the static
+            // factorization above is complete and finite.
+            .unwrap_or(None)
+            {
+                self.pivoted = Some(f);
+                inertia = inr;
+            }
+        }
         self.inertia = inertia;
         Ok(inertia)
+    }
+
+    /// Set the threshold `u` of the pivot test ([`PIVOT_TOLERANCE`] is recommended). The default
+    /// `0` disables the pivoting fallback: every pivot is taken in the static order.
+    pub fn set_pivot_tolerance(&mut self, u: f64) {
+        self.pivot_tolerance = u.clamp(0.0, 0.5);
+    }
+
+    /// Counters of the last factorization when it needed pivoting (`None` when the static
+    /// order passed the pivot test).
+    pub fn pivot_stats(&self) -> Option<PivotStats> {
+        self.pivoted.as_ref().map(|f| f.stats)
     }
 
     /// Inertia of the last factorization.
@@ -258,6 +681,13 @@ impl SparseLdlt {
     fn solve_once(&self, b: &mut [f64]) {
         let n = self.n;
         let mut x: Vec<f64> = (0..n).map(|k| b[self.perm[k]]).collect();
+        if let Some(f) = &self.pivoted {
+            f.solve(&mut x);
+            for k in 0..n {
+                b[self.perm[k]] = x[k];
+            }
+            return;
+        }
         for j in 0..n {
             let xj = x[j];
             for p in self.lp[j]..self.lp[j + 1] {
@@ -465,5 +895,92 @@ mod tests {
         let mut q = p.clone();
         q.sort_unstable();
         assert_eq!(q, (0..n).collect::<Vec<_>>());
+    }
+
+    fn residual(s: &SparseLdlt, x: &[f64], b: &[f64]) -> f64 {
+        s.mul(x)
+            .iter()
+            .zip(b)
+            .map(|(a, c)| (a - c).abs())
+            .fold(0.0, f64::max)
+    }
+
+    /// With a tiny δc the static order meets tiny pivots; the pivoting fallback must give the
+    /// inertia of the dense Bunch–Kaufman factorization (an independent reference) and an
+    /// accurate solve.
+    #[test]
+    fn pivoting_matches_dense_inertia_with_tiny_constraint_block() {
+        let mut pivoted = 0;
+        for seed in 1u64..40 {
+            for indefinite in [false, true] {
+                let (n, c, v) = kkt(50, 20, seed, 1e-11, indefinite);
+                let d = Ldlt::factor(&dense(n, &c, &v)).unwrap();
+                let mut s = SparseLdlt::analyze(n, &c).unwrap();
+                s.set_pivot_tolerance(PIVOT_TOLERANCE);
+                let inr = s.factor(&v).unwrap();
+                assert_eq!(inr, d.inertia(), "seed {seed} indefinite {indefinite}");
+                pivoted += s.pivot_stats().is_some() as usize;
+                if inr.zero > 0 {
+                    continue;
+                }
+                let b: Vec<f64> = (0..n).map(|i| (i as f64 * 0.7).cos()).collect();
+                let mut x = b.clone();
+                s.solve(&mut x, 3).unwrap();
+                let r = residual(&s, &x, &b);
+                assert!(r < 1e-9, "seed {seed} residual {r:e}");
+            }
+        }
+        assert!(pivoted > 10, "only {pivoted} matrices needed pivoting");
+    }
+
+    #[test]
+    fn two_by_two_pivot_and_zero_pivots() {
+        // [[ε, 1], [1, ε]], ε = 1e-12: no acceptable 1×1 pivot; inertia (1, 1, 0).
+        let c = vec![(0, 0), (1, 0), (1, 1)];
+        let mut s = SparseLdlt::analyze(2, &c).unwrap();
+        // The fallback is off by default: the static code takes ε as a pivot.
+        s.factor(&[1e-12, 1.0, 1e-12]).unwrap();
+        assert!(s.pivot_stats().is_none());
+        s.set_pivot_tolerance(PIVOT_TOLERANCE);
+        let inr = s.factor(&[1e-12, 1.0, 1e-12]).unwrap();
+        assert_eq!((inr.positive, inr.negative, inr.zero), (1, 1, 0));
+        assert_eq!(s.pivot_stats().unwrap().two_by_two, 1);
+        let b = [2.0, 3.0];
+        let mut x = b.to_vec();
+        s.solve(&mut x, 0).unwrap();
+        assert!(residual(&s, &x, &b) < 1e-14);
+        // With pivoting disabled the static code takes ε as a pivot (no fallback).
+        s.set_pivot_tolerance(0.0);
+        s.factor(&[1e-12, 1.0, 1e-12]).unwrap();
+        assert!(s.pivot_stats().is_none());
+        // An exact zero pivot of the static order is pivoted around too (within the fill
+        // budget): [[0, 1], [1, 0]] has inertia (1, 1, 0).
+        s.set_pivot_tolerance(PIVOT_TOLERANCE);
+        let inr = s.factor(&[0.0, 1.0, 0.0]).unwrap();
+        assert_eq!((inr.positive, inr.negative, inr.zero), (1, 1, 0));
+        // With pivoting disabled it is reported as a zero pivot, as before.
+        s.set_pivot_tolerance(0.0);
+        let inr = s.factor(&[0.0, 1.0, 0.0]).unwrap();
+        assert!(inr.zero > 0);
+        assert!(s.pivot_stats().is_none());
+    }
+
+    /// A tiny (not zero) pivot met in the static order: the static code gives a wrong inertia
+    /// or an inaccurate solve, the pivoted one matches the dense reference.
+    #[test]
+    fn tiny_static_pivot_is_repaired() {
+        // [[1e-12, 1, 0], [1, 1, 1], [0, 1, 2]] is indefinite with inertia (2, 1, 0).
+        let c = vec![(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)];
+        let v = [1e-12, 1.0, 1.0, 1.0, 2.0];
+        let d = Ldlt::factor(&dense(3, &c, &v)).unwrap();
+        let mut s = SparseLdlt::analyze(3, &c).unwrap();
+        s.set_pivot_tolerance(PIVOT_TOLERANCE);
+        let inr = s.factor(&v).unwrap();
+        assert_eq!(inr, d.inertia());
+        assert!(s.pivot_stats().is_some());
+        let b = [1.0, 2.0, 3.0];
+        let mut x = b.to_vec();
+        s.solve(&mut x, 0).unwrap();
+        assert!(residual(&s, &x, &b) < 1e-12);
     }
 }

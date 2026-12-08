@@ -7,7 +7,8 @@
 //! Computations*, 4th ed. (§3.4 for LU, §4.4.4 for Bunch–Kaufman, α = (1+√17)/8). Both enforce
 //! [`MAX_DENSE_N`] and return [`LinalgError::ProblemTooLarge`] above it, never a silent slow path.
 //! **Phase 5:** [`sparse::SparseLdlt`], a sparse `LDLᵀ` with minimum-degree ordering and
-//! inertia but no numerical pivoting, for interior-point KKT systems with inertia correction.
+//! inertia and an opt-in threshold-pivoting fallback (ADR-0016), for interior-point KKT systems
+//! with inertia correction.
 //!
 //! This crate depends on nothing in the workspace and must never depend on GEKKO or Python.
 
@@ -15,7 +16,7 @@ pub mod dense;
 pub mod sparse;
 
 pub use dense::{DenseLu, DenseMatrix, Inertia, Ldlt};
-pub use sparse::SparseLdlt;
+pub use sparse::{PivotStats, SparseLdlt, PIVOT_TOLERANCE};
 
 /// Largest dimension accepted by the dense interim factorizations.
 pub const MAX_DENSE_N: usize = 2000;
