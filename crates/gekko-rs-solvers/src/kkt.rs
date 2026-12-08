@@ -10,7 +10,7 @@
 //!
 //! Backends (ADR-0007): dense Bunch–Kaufman ([`gekko_rs_linalg::Ldlt`], by default for `n + m ≤ 50`, at most 2000) and sparse
 //! `LDLᵀ` in a static minimum-degree order ([`gekko_rs_linalg::SparseLdlt`]), with an opt-in
-//! threshold-pivoting fallback (`LinearSolver::SparsePivoting`, ADR-0016). Both report the inertia
+//! threshold-pivoting fallback (ADR-0016; `LinearSolver::SparseStatic` turns it off). Both report the inertia
 //! the inertia correction needs.
 //!
 //! Deviation (filter-line-search.md §3): a pivot is judged zero relative to `max|K|`, and barrier
@@ -62,7 +62,7 @@ pub(crate) struct Kkt {
 pub(crate) fn use_sparse(choice: LinearSolver, dim: usize) -> bool {
     match choice {
         LinearSolver::Dense => false,
-        LinearSolver::Sparse | LinearSolver::SparsePivoting => true,
+        LinearSolver::Sparse | LinearSolver::SparseStatic => true,
         LinearSolver::Auto => dim > AUTO_DENSE_MAX,
     }
 }
@@ -92,7 +92,7 @@ impl Kkt {
         let sparse = use_sparse(choice, dim);
         let backend = if sparse {
             let mut ldlt = SparseLdlt::analyze(dim, &coords)?;
-            if choice == LinearSolver::SparsePivoting {
+            if choice != LinearSolver::SparseStatic {
                 ldlt.set_pivot_tolerance(PIVOT_TOLERANCE);
             }
             Backend::Sparse(Box::new(ldlt))
@@ -318,7 +318,7 @@ mod tests {
             MAX_DENSE_N + 1,
         ] {
             assert!(use_sparse(LinearSolver::Sparse, dim));
-            assert!(use_sparse(LinearSolver::SparsePivoting, dim));
+            assert!(use_sparse(LinearSolver::SparseStatic, dim));
             assert!(!use_sparse(LinearSolver::Dense, dim));
             assert_eq!(use_sparse(LinearSolver::Auto, dim), dim > AUTO_DENSE_MAX);
         }
@@ -349,7 +349,7 @@ mod tests {
         for choice in [
             LinearSolver::Dense,
             LinearSolver::Sparse,
-            LinearSolver::SparsePivoting,
+            LinearSolver::SparseStatic,
         ] {
             let (n, m) = (3, 1);
             let mut k = Kkt::new(n, m, &[(1, 0)], &[(0, 0), (0, 2)], choice).unwrap();

@@ -1,6 +1,6 @@
-# ADR-0016: Threshold-pivoting fallback for the sparse `LDLᵀ`, opt-in
+# ADR-0016: Threshold-pivoting fallback for the sparse `LDLᵀ`
 
-- **Status:** Accepted (as an option; whether it becomes the default is open)
+- **Status:** Accepted (default since 2026-12-08, owner's request)
 - **Date:** 2026-12-07
 - **Spec refs:** §7.3 (linear algebra), Rule 4, Rule 7; ADR-0007; review 2026-12 R-18
 
@@ -30,9 +30,11 @@ sparse one in 25 and 28; at 401 points (too large for the dense code) the sparse
   is delayed (no forced pivots) or when the factor exceeds 4× the static fill or the elimination
   exceeds 8× the static work, or when the elimination overflows. The fallback therefore never
   makes a factorization fail that the static code completed.
-- The filter method uses it with `LinearSolver::SparsePivoting` (Python
-  `linear_solver="sparse-pivoting"`) at `u = 1e-4` (`PIVOT_TOLERANCE`, IPOPT's
-  `ma27_pivtolmax`). `Auto` and `Sparse` keep the static code.
+- The filter method uses it for every sparse KKT factorization (`LinearSolver::Auto` above the
+  dense cut-off and `LinearSolver::Sparse`) at `u = 1e-5` (`PIVOT_TOLERANCE`).
+  `LinearSolver::SparseStatic` (Python `linear_solver="sparse-static"`) keeps the static code.
+  (First committed as opt-in at `u = 1e-4`; made the default once the Energy_Dispatch
+  regression below was resolved by the choice of `u`.)
 
 ## Evidence (frozen reference corpus, 802 local and 324 remote solves)
 Measured with the fallback enabled for every sparse factorization, against the committed solver:
@@ -40,14 +42,31 @@ Measured with the fallback enabled for every sparse factorization, against the c
 | `u` | Result |
 |---|---|
 | 1e-8 (IPOPT's starting `ma27_pivtol`) | Bryson–Denham reaches its iteration limit |
+| 1e-6 | pend0 reaches its iteration limit |
+| **1e-5 (chosen)** | No converged solve lost, local or remote. 3 failing calls converge locally (hw_MHEandMPC call 27, hw_NMPC call 2, test_pwl_fit call 1), test_pwl_fit also remotely; iterations over solves converged both ways 6239 → 6146 local, 1693 → 1779 remote. Energy_Dispatch #2858d03774f2 converges in 381 iterations (static: 308; IPOPT: 282) |
+| 3e-5 | Energy_Dispatch #2858d03774f2 converges in 554 iterations (corpus not run) |
 | 1e-4 | 3 failing calls converge (hw_MHEandMPC call 27, hw_NMPC call 2, test_pwl_fit call 1); iterations over solves converged both ways 5931 → 5787 (63 fewer, 41 more). One regression: Energy_Dispatch #2858d03774f2 converged in 308 iterations before and does not converge within its MAX_ITER of 1000 |
 | 3e-4 | Bryson–Denham, test_pwl_fit and Energy_Dispatch fail |
 | 1e-3 | Bryson–Denham locally infeasible |
 | 1e-2, 1e-1 | oc_luus 401 slows to 139–155 iterations; hw_NMPC fails |
 
-At `u = 1e-4` mhe_example calls 43–50 change objective by up to 0.5% and mpc_nonlinear calls 55
-and 60 at the 1e-5 level; every changed objective is still at or below APMonitor's reference.
-oc_luus 401 converges in 4 iterations (0.03 s) instead of 182 (0.74 s).
+At `u = 1e-5` mhe_example calls 43–50 change objective by up to 0.5%, all still 40% or more
+below APMonitor's reference; mpc_nonlinear call 60 moves from 8.5e-6 to 1.05e-5 (reference
+-1.8e-6; an absolute change of 2e-6). oc_luus with 51 to 401 points converges in
+4 iterations (401 points: 0.03 s instead of 182 iterations in 0.74 s). The full reference
+agreement (`tools/reference/compare_rust.py`) has no status or verdict change against the
+committed report: 182/212 steady-state, 21/22 IMODE 4 and 33/37 IMODE 6 models as good or better.
+
+Energy_Dispatch #2858d03774f2 is path-sensitive. With pivoting the inertia is exact (checked
+against the dense Bunch–Kaufman code on the same matrices): the first 17 iterations are pure
+Newton steps (the static code saw hundreds of spurious zero pivots and used `δc > 0` from the
+first iteration), the iterates then reach a region where the reduced Hessian is indefinite, and
+the solve needs `δw ≈ 1` for hundreds of iterations. Whether it then converges depends on small
+differences in the steps: 1000+ iterations at `u = 1e-4`, 381 at 1e-5, 389 at 1e-6, 335 at
+1e-8, and 380 or a line-search failure with larger fill budgets. Pivoting only when `δc = 0`
+fixed it but made Bryson–Denham fail; raising `δc` together with `δw` gave 651 iterations and
+broke the static path. The choice of `u = 1e-5` is therefore empirical, and the narrow window
+(1e-6 loses pend0) is recorded as a risk.
 
 Design alternatives that were measured and dropped: choosing the 2×2 partner by largest entry or
 by minimum degree (2.6M nonzeros in `L` on oc_luus), pairing with the elimination-tree parent,
@@ -59,7 +78,7 @@ of 0.1–1.5 s on docs/gekko_examples and benchmark_jennings).
 - Tests: `pivoting_matches_dense_inertia_with_tiny_constraint_block` (inertia against the dense
   Bunch–Kaufman code, 78 random KKT matrices), `two_by_two_pivot_and_zero_pivots`,
   `tiny_static_pivot_is_repaired` (gekko-rs-linalg); the Python `linear_solver` test.
-- The default path is bit-identical to the solver before this change on all 1126 corpus solves.
-- Making it the default needs the Energy_Dispatch #2858d03774f2 regression understood or
-  accepted by the owner; until then it is opt-in. A pivoting factorization chosen from the
-  start (rather than as a fallback) would need its own ordering and is not attempted.
+- `sparse-static` is bit-identical to the solver before this change on all 1126 corpus solves.
+- The choice of `u` rests on the corpus; a model outside it may prefer another value, and
+  `sparse-static` remains available. A pivoting factorization chosen from the start (rather
+  than as a fallback) would need its own ordering and is not attempted.

@@ -784,10 +784,10 @@ impl PyCompiledModel {
                 "auto" => LinearSolver::Auto,
                 "dense" => LinearSolver::Dense,
                 "sparse" => LinearSolver::Sparse,
-                "sparse-pivoting" => LinearSolver::SparsePivoting,
+                "sparse-static" => LinearSolver::SparseStatic,
                 other => {
                     return Err(PyValueError::new_err(format!(
-                        "linear_solver must be 'auto', 'dense', 'sparse' or 'sparse-pivoting', got {other:?}"
+                        "linear_solver must be 'auto', 'dense', 'sparse' or 'sparse-static', got {other:?}"
                     )))
                 }
             };

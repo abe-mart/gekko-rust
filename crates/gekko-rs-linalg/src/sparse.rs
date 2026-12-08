@@ -103,10 +103,11 @@ pub struct SparseLdlt {
 
 const NONE: usize = usize::MAX;
 
-/// Recommended threshold of the pivot test: IPOPT's `ma27_pivtolmax` (the largest value IPOPT
-/// raises `ma27_pivtol` to). Measured on the frozen reference corpus against 1e-8 (IPOPT's
-/// starting value), 3e-4, 1e-3, 1e-2 and 1e-1 (ADR-0016).
-pub const PIVOT_TOLERANCE: f64 = 1e-4;
+/// Threshold of the pivot test used by the filter method. It lies inside IPOPT's MA27 range
+/// (`ma27_pivtol` 1e-8 raised up to `ma27_pivtolmax` 1e-4) and is the one value measured on the
+/// frozen reference corpus (1e-8, 1e-6, 1e-5, 3e-5, 1e-4, 3e-4, 1e-3, 1e-2, 1e-1) that lost no
+/// converged solve (ADR-0016).
+pub const PIVOT_TOLERANCE: f64 = 1e-5;
 
 /// The pivoted factorization is abandoned (and the static one kept) once `L` would hold more
 /// than this multiple of the static factor's nonzeros (plus `n`) ...

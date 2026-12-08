@@ -41,11 +41,11 @@ pub enum LinearSolver {
     Auto,
     /// Always dense (fails with `linear_solver_failed` above the dense limit).
     Dense,
-    /// Always the sparse `LDLᵀ`.
+    /// Always the sparse `LDLᵀ`, with the threshold-pivoting fallback (ADR-0016): when the
+    /// static order meets a zero or small pivot, refactor with 1×1/2×2 pivots and delayed pivots.
     Sparse,
-    /// The sparse `LDLᵀ` with the threshold-pivoting fallback (ADR-0016): when the static order
-    /// meets a zero or small pivot, refactor with 1×1/2×2 pivots and delayed pivots.
-    SparsePivoting,
+    /// The sparse `LDLᵀ` in the static order only (no pivoting; the behaviour before ADR-0016).
+    SparseStatic,
 }
 
 /// Interior-point variant.
