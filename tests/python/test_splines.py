@@ -239,6 +239,34 @@ def test_pwl_duplicate_x_is_rejected_before_solving(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
+@pytest.mark.parametrize("x0", [1.2, 4.9])
+@pytest.mark.parametrize(
+    ("target", "x_opt"),
+    [
+        # Closed forms: on [3.5, 4] y = L(x) has slope 0.6, and 2(x - 4.3) + 0.5 * 0.6 = 0 gives
+        # x = 4.15, outside it; on [4, 5] the slope is 0.2: x = 4.3 - 0.05 = 4.25.
+        (4.3, 4.25),
+        # On [2, 3] the slope is 2: x = 2.9 - 0.5 = 2.4.
+        (2.9, 2.4),
+    ],
+)
+def test_pwl_path_across_break_points_converges(no_apmonitor, ext, x0, target, x_opt):
+    # Review R-22: the exact interpolant has kinks; an iterate path that crosses several of
+    # them must still converge to the smooth optimum inside a segment.
+    m = GEKKO(remote=False)
+    x = m.Var(value=x0, lb=1, ub=5)
+    y = m.Var()
+    m.pwl(x, y, PWL_X, PWL_Y)
+    m.Minimize((x - target) ** 2 + 0.5 * y)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert x.value[0] == pytest.approx(x_opt, abs=1e-6)
+    assert y.value[0] == pytest.approx(float(_pwl_line(x_opt)), abs=1e-6)
+    assert m._rust_result.iterations <= 20
+    no_apmonitor.assert_clean(m)
+
+
 def test_pwl_optimum_at_a_break_point_is_reported_as_a_failure(no_apmonitor, ext):
     # A-32 limitation: minimizing y = L(x) on [0, 6] puts the optimum at the kink x = 2, where
     # no KKT point exists for a smooth solver. The Rust path must stop with a failure status,
