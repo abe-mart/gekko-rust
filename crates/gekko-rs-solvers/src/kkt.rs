@@ -19,7 +19,7 @@
 //! `D K D`; a positive diagonal congruence leaves the inertia unchanged (Sylvester's law).
 
 use gekko_rs_linalg::{
-    DenseMatrix, Inertia, Ldlt, LinalgError, SparseLdlt, MAX_DENSE_N, PIVOT_TOLERANCE,
+    DenseMatrix, Inertia, Ldlt, LinalgError, PivotPolicy, SparseLdlt, MAX_DENSE_N, PIVOT_TOLERANCE,
 };
 
 use crate::ipm::LinearSolver;
@@ -94,6 +94,9 @@ impl Kkt {
             let mut ldlt = SparseLdlt::analyze(dim, &coords)?;
             if choice != LinearSolver::SparseStatic {
                 ldlt.set_pivot_tolerance(PIVOT_TOLERANCE);
+                // Pivot only on zero pivots, with backoff after give-ups (ADR-0016): about 40%
+                // less corpus solve time than pivoting on every large multiplier.
+                ldlt.set_pivot_policy(PivotPolicy::ZeroPivotsWithBackoff);
             }
             Backend::Sparse(Box::new(ldlt))
         } else {

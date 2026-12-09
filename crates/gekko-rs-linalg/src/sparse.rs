@@ -100,11 +100,32 @@ pub struct SparseLdlt {
     pivoted: Pivoted,
     use_pivoted: bool,
     pivot_work: PivotWork,
+    /// When the fallback runs, and its backoff state under [`PivotPolicy::ZeroPivotsWithBackoff`].
+    pivot_policy: PivotPolicy,
+    pivot_skip: usize,
+    pivot_misses: u32,
     /// Operation count of the static factorization (for the pivoting work budget).
     static_work: usize,
 }
 
 const NONE: usize = usize::MAX;
+
+/// When the threshold-pivoting fallback runs (ADR-0016).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PivotPolicy {
+    /// Whenever the static factorization meets a zero pivot or a multiplier above `1/u`.
+    #[default]
+    Always,
+    /// Only when the static factorization meets a zero pivot (a large multiplier alone keeps
+    /// the static factor), and after an attempt gives up the next `2^g − 1` candidates are
+    /// skipped, `g` being the number of consecutive give-ups capped at [`BACKOFF_MAX`] (so 1,
+    /// then 3); a successful attempt resets `g`. Measured on the reference corpus: about 40%
+    /// less solve time (ADR-0016).
+    ZeroPivotsWithBackoff,
+}
+
+/// Cap on the backoff exponent of [`PivotPolicy::ZeroPivotsWithBackoff`].
+const BACKOFF_MAX: u32 = 2;
 
 /// Threshold of the pivot test used by the filter method. It lies inside IPOPT's MA27 range
 /// (`ma27_pivtol` 1e-8 raised up to `ma27_pivtolmax` 1e-4) and is the one value measured on the
@@ -587,6 +608,9 @@ impl SparseLdlt {
             pivoted: Pivoted::default(),
             use_pivoted: false,
             pivot_work: PivotWork::default(),
+            pivot_policy: PivotPolicy::default(),
+            pivot_skip: 0,
+            pivot_misses: 0,
             static_work,
         })
     }
@@ -684,7 +708,18 @@ impl SparseLdlt {
             }
             self.d[k] = dk;
         }
-        if self.pivot_tolerance > 0.0 && (unstable || inertia.zero > 0) {
+        let wanted = self.pivot_tolerance > 0.0
+            && match self.pivot_policy {
+                PivotPolicy::Always => unstable || inertia.zero > 0,
+                PivotPolicy::ZeroPivotsWithBackoff => inertia.zero > 0,
+            };
+        let skip = wanted
+            && self.pivot_policy == PivotPolicy::ZeroPivotsWithBackoff
+            && self.pivot_skip > 0;
+        if skip {
+            self.pivot_skip -= 1;
+        }
+        if wanted && !skip {
             // The static order met a pivot that fails the threshold test, or a zero pivot:
             // refactor with 1×1/2×2 threshold pivots and delayed pivots. If that needs much more
             // fill than the static order (measured: 1.4e6 nonzeros in L on a docs/gekko_examples
@@ -710,7 +745,11 @@ impl SparseLdlt {
                 .unwrap_or(None)
             {
                 self.use_pivoted = true;
+                self.pivot_misses = 0;
                 inertia = inr;
+            } else {
+                self.pivot_misses = (self.pivot_misses + 1).min(BACKOFF_MAX);
+                self.pivot_skip = (1usize << self.pivot_misses) - 1;
             }
         }
         self.inertia = inertia;
@@ -721,6 +760,14 @@ impl SparseLdlt {
     /// `0` disables the pivoting fallback: every pivot is taken in the static order.
     pub fn set_pivot_tolerance(&mut self, u: f64) {
         self.pivot_tolerance = u.clamp(0.0, 0.5);
+    }
+
+    /// Choose when the pivoting fallback runs (default [`PivotPolicy::Always`]); resets the
+    /// backoff state.
+    pub fn set_pivot_policy(&mut self, policy: PivotPolicy) {
+        self.pivot_policy = policy;
+        self.pivot_skip = 0;
+        self.pivot_misses = 0;
     }
 
     /// Counters of the last factorization when it needed pivoting (`None` when the static
@@ -1023,6 +1070,41 @@ mod tests {
 
     /// A tiny (not zero) pivot met in the static order: the static code gives a wrong inertia
     /// or an inaccurate solve, the pivoted one matches the dense reference.
+    #[test]
+    fn zero_pivot_policy_keeps_large_multipliers_and_backs_off() {
+        // A tiny but nonzero static pivot: the default policy repairs it, the zero-pivot policy
+        // keeps the static factor (its inertia is still exact here, Sylvester's law).
+        let c = vec![(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)];
+        let v = [1e-12, 1.0, 1.0, 1.0, 2.0];
+        let d = Ldlt::factor(&dense(3, &c, &v)).unwrap();
+        let mut s = SparseLdlt::analyze(3, &c).unwrap();
+        s.set_pivot_tolerance(PIVOT_TOLERANCE);
+        s.set_pivot_policy(PivotPolicy::ZeroPivotsWithBackoff);
+        assert_eq!(s.factor(&v).unwrap(), d.inertia());
+        assert!(s.pivot_stats().is_none());
+        // [[0, 1], [1, 0]] in the static order has a zero first pivot; a 2×2 pivot fixes it.
+        // [[0, 0], [0, 0]] has no acceptable pivot at all: the attempt gives up.
+        let c = vec![(0, 0), (1, 0), (1, 1)];
+        let mut s = SparseLdlt::analyze(2, &c).unwrap();
+        s.set_pivot_tolerance(PIVOT_TOLERANCE);
+        s.set_pivot_policy(PivotPolicy::ZeroPivotsWithBackoff);
+        let good = [0.0, 1.0, 0.0];
+        let bad = [0.0, 0.0, 0.0];
+        assert_eq!(s.factor(&good).unwrap().zero, 0);
+        // One give-up skips the next attempt, two in a row skip the next three.
+        assert!(s.factor(&bad).unwrap().zero > 0);
+        assert!(s.factor(&good).unwrap().zero > 0, "skipped: static result");
+        assert!(s.factor(&bad).unwrap().zero > 0);
+        for _ in 0..3 {
+            assert!(s.factor(&good).unwrap().zero > 0, "skipped: static result");
+        }
+        // The next attempt runs and succeeds, which resets the backoff.
+        assert_eq!(s.factor(&good).unwrap().zero, 0);
+        assert!(s.factor(&bad).unwrap().zero > 0);
+        assert!(s.factor(&good).unwrap().zero > 0, "skipped once");
+        assert_eq!(s.factor(&good).unwrap().zero, 0);
+    }
+
     #[test]
     fn tiny_static_pivot_is_repaired() {
         // [[1e-12, 1, 0], [1, 1, 1], [0, 1, 2]] is indefinite with inertia (2, 1, 0).

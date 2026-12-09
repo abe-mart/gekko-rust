@@ -35,6 +35,12 @@ sparse one in 25 and 28; at 401 points (too large for the dense code) the sparse
   `LinearSolver::SparseStatic` (Python `linear_solver="sparse-static"`) keeps the static code.
   (First committed as opt-in at `u = 1e-4`; made the default once the Energy_Dispatch
   regression below was resolved by the choice of `u`.)
+- **Trigger (2026-12-09, owner's decision).** The filter method uses
+  `PivotPolicy::ZeroPivotsWithBackoff`: the fallback runs only when the static factorization
+  meets a zero pivot (a large multiplier alone keeps the static factor; the backward-error check
+  of review R-02 still rejects an inaccurate solve), and after an attempt gives up the next 1,
+  then 3, attempts are skipped until one succeeds. `PivotPolicy::Always`, the library default,
+  keeps the trigger described above.
 
 ## Evidence (frozen reference corpus, 802 local and 324 remote solves)
 Measured with the fallback enabled for every sparse factorization, against the committed solver:
@@ -87,6 +93,25 @@ of 0.1–1.5 s on docs/gekko_examples and benchmark_jennings).
   `δ̄c μ^κc ≈ 3.8e-9` (IPOPT's value) on this degenerate index-3 DAE Jacobian, while the static
   code counted those pivots as zero and raised `δc` 100×. A larger `δ̄c` fixes pend0 but loses
   other corpus models, so it is left as is.
+- Trigger policy (2026-12-09). Timers over the 896 local corpus solves showed the fallback
+  taking 3.9 s of 8.8 s (static factorizations 1.2 s): it ran on 16327 of 16999 factorizations,
+  and 2.7 s went to attempts that gave up (work budget 2.3 s, all candidates delayed 0.4 s);
+  give-ups are persistent (after a give-up the next attempt also gives up 85% of the time).
+  Measured policies, against the committed solver:
+
+  | Policy | Corpus time | Status changes (local and remote) |
+  |---|---|---|
+  | pivot on zero pivots or large multipliers (before) | 8.8 s | — |
+  | zero pivots only | 7.9 s | test_pwl_fit call 1 → max_iterations |
+  | backoff 1 / 1,3 / 1,3,7 / 1,3,7,15 | 9.0 / 6.1 / 6.1 / 5.3 s | 3 / 1 / 3 / 2 losses among Bryson–Denham, Energy_Dispatch #2858d0, pend0, test_pwl_fit call 1 |
+  | zero pivots only + backoff 1 | 7.1 s | test_pwl_fit call 1 → max_iterations |
+  | **zero pivots only + backoff 1,3 (chosen)** | **5.2 s** | test_pwl_fit call 1 → max_iterations |
+
+  The chosen policy also lowers iterations over the changed solves (1850 → 1632 local) and keeps
+  oc_luus 401 at 4 iterations; vdp_sim 501 takes 133 ms (static 112, previous policy 151).
+  test_pwl_fit call 1 converged in 232 of its 250 iterations only because of 5 attempts
+  triggered by large multipliers alone; it failed before this ADR and does not converge within
+  600 iterations under the chosen policy. The owner accepted that loss for the speed.
 - The choice of `u` rests on the corpus; a model outside it may prefer another value, and
   `sparse-static` remains available. A pivoting factorization chosen from the start (rather
   than as a fallback) would need its own ordering and is not attempted.

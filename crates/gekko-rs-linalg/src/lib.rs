@@ -16,7 +16,7 @@ pub mod dense;
 pub mod sparse;
 
 pub use dense::{DenseLu, DenseMatrix, Inertia, Ldlt};
-pub use sparse::{PivotStats, SparseLdlt, PIVOT_TOLERANCE};
+pub use sparse::{PivotPolicy, PivotStats, SparseLdlt, PIVOT_TOLERANCE};
 
 /// Largest dimension accepted by the dense interim factorizations.
 pub const MAX_DENSE_N: usize = 2000;
