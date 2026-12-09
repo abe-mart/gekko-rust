@@ -35,4 +35,6 @@ expressions would need conditionals the IR does not have.
   (`test_bspline.py` reaches the variable bounds, which zero partials would not do).
 - `pwl` is a table too (`Table::PiecewiseLinear`, amended 2026-12-07): the owner chose the
   exact interpolant over APMonitor's slack variables and added objective terms (contracts A-32).
-  It is not differentiable at its break points; an optimum at one fails instead of converging.
+  The table is used when its input is fixed; an input the solver can move uses the segment
+  form with complementarity conditions instead (amended 2026-12-08,
+  [complementarity.md](../numerical/complementarity.md)), so optima at break points converge.

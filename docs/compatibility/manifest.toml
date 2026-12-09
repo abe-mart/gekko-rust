@@ -729,10 +729,15 @@ tests = [
   "tests/python/test_splines.py::test_pwl_fixed_input",
   "tests/python/test_splines.py::test_pwl_unsorted_data_and_inverse",
   "tests/python/test_splines.py::test_pwl_duplicate_x_is_rejected_before_solving",
-  "tests/python/test_splines.py::test_pwl_optimum_at_a_break_point_is_reported_as_a_failure",
+  "tests/python/test_splines.py::test_pwl_path_across_break_points_converges",
+  "tests/python/test_splines.py::test_pwl_optimum_at_a_break_point",
+  "tests/python/test_splines.py::test_pwl_optimum_at_a_bound",
+  "tests/python/test_splines.py::test_pwl_smooth_term_and_kinks",
+  "tests/python/test_splines.py::test_pwl_nonconvex_minimum_is_a_data_point",
+  "tests/python/test_splines.py::test_pwl_decision_in_imode6",
 ]
-limitations = "Exact interpolant (A-32): APMonitor's added objective terms (sum of |x - x_i| over interior break points) are not reproduced, so OBJFCNVAL differs; an optimum at a break point has no KKT point and fails at the iteration limit"
-notes = "Data in files (ADR-0009); docs/numerical/object-data.md"
+limitations = "Exact function (A-32): APMonitor's added objective terms (sum of |x - x_i| over interior break points) are not reproduced, so OBJFCNVAL differs; with a free input the segment form gives local optima where the function is nonconvex; the interim method refuses it"
+notes = "Data in files (ADR-0009); docs/numerical/object-data.md, docs/numerical/complementarity.md"
 
 [[feature]]
 id = "obj.cspline"

@@ -80,6 +80,15 @@ const LS_REG: f64 = 1e-10;
 const BOUND_MULT_RESET: f64 = 1e3;
 /// Largest objective gradient at the start before the objective is scaled down (W&B §3.8).
 const OBJ_SCALE_MAX_GRADIENT: f64 = 100.0;
+/// First weight of the complementarity penalty, relative to the scaled objective (whose
+/// gradient is at most [`OBJ_SCALE_MAX_GRADIENT`]); docs/numerical/complementarity.md.
+const PENALTY_WEIGHT0: f64 = 10.0;
+/// Factor the penalty weight grows by while a slot stays above [`PENALTY_SLOT_TOL`].
+const PENALTY_GROWTH: f64 = 10.0;
+/// Number of penalty weights tried.
+const PENALTY_ROUNDS: usize = 6;
+/// A complementarity slot `w = a · b` counts as zero at or below this value.
+pub const PENALTY_SLOT_TOL: f64 = 1e-8;
 
 /// The filter: forbidden regions `{θ ≥ θⱼ and φ ≥ φⱼ}` plus `θ ≥ θ_max` (W&B eq. 18–21).
 #[derive(Clone, Debug)]
@@ -1018,11 +1027,97 @@ fn run(
 
 /// Solve the NLP defined by `d` with the robust filter method, from `x0` (all variables, model
 /// order) or the model's stored initial values.
+///
+/// A model with complementarity slots (`Model::complementarity`) is solved with the exact
+/// penalty `ρ Σ w` added to the scaled objective, ρ starting at 10 × the scaled objective
+/// gradient and growing tenfold, each converged solve starting the next, a failed one
+/// restarting from `x0`, until every slot is at most [`PENALTY_SLOT_TOL`] (docs/numerical/
+/// complementarity.md; Anitescu 2005, Leyffer, López-Calva & Nocedal 2006). If the last weight
+/// still leaves a slot above it, the status is [`SolveStatus::ComplementarityFailed`].
 pub fn solve(
     d: &DiffModel,
     x0: Option<&[f64]>,
     p: &[f64],
     opts: &SolveOptions,
+) -> Result<SolveReport, ModelError> {
+    let slots: Vec<usize> = d
+        .compiled()
+        .model()
+        .complementarity
+        .iter()
+        .map(|c| c.slot.index())
+        .collect();
+    if slots.is_empty() {
+        return solve_once(d, x0, p, opts, 0.0);
+    }
+    let start = Instant::now();
+    // ρ starts at 10 × the scaled objective gradient at the start (at least 10, at most 1000).
+    let g0 = {
+        let mut nlp = ModelNlp::new(d, p, x0)?;
+        let z = nlp.initial();
+        let mut g = vec![0.0; z.len()];
+        match nlp.gradient(&z, &mut g) {
+            Ok(_) => inf_norm(&g),
+            Err(_) => 0.0,
+        }
+    };
+    let g0 = if g0.is_finite() {
+        g0.clamp(1.0, OBJ_SCALE_MAX_GRADIENT)
+    } else {
+        1.0
+    };
+    let mut rho = PENALTY_WEIGHT0 * g0;
+    let mut x: Option<Vec<f64>> = x0.map(<[f64]>::to_vec);
+    let (mut iterations, mut log) = (0, Vec::new());
+    for round in 0..PENALTY_ROUNDS {
+        let left = SolveOptions {
+            max_iter: opts.max_iter.saturating_sub(iterations),
+            max_time: opts.max_time - start.elapsed().as_secs_f64(),
+            ..opts.clone()
+        };
+        let mut r = solve_once(d, x.as_deref(), p, &left, rho)?;
+        for mut rec in std::mem::take(&mut r.log) {
+            rec.iter += iterations;
+            log.push(rec);
+        }
+        iterations += r.iterations;
+        r.iterations = iterations;
+        r.solve_time = start.elapsed().as_secs_f64();
+        let worst = slots.iter().map(|&i| r.x[i].abs()).fold(0.0, f64::max);
+        let last = round + 1 == PENALTY_ROUNDS
+            || iterations >= opts.max_iter
+            || matches!(r.status, SolveStatus::TimeLimit);
+        let met = r.status.is_success() && worst <= PENALTY_SLOT_TOL;
+        if met || last {
+            r.log = log;
+            if met {
+                r.message = format!("{} (penalty weight {rho:.0e})", r.message);
+            } else if r.status.is_success() {
+                r.status = SolveStatus::ComplementarityFailed;
+                r.message = format!(
+                    "a complementarity condition is not met ({worst:.3e} > {PENALTY_SLOT_TOL:.0e}) with penalty weight {rho:.0e}"
+                );
+            }
+            return Ok(r);
+        }
+        // A converged round continues from its answer; a failed one (a weight too small can
+        // leave the penalized problem unbounded) starts again from the original point.
+        x = if r.status.is_success() {
+            Some(r.x)
+        } else {
+            x0.map(<[f64]>::to_vec)
+        };
+        rho *= PENALTY_GROWTH;
+    }
+    unreachable!("the last round returns")
+}
+
+fn solve_once(
+    d: &DiffModel,
+    x0: Option<&[f64]>,
+    p: &[f64],
+    opts: &SolveOptions,
+    penalty_weight: f64,
 ) -> Result<SolveReport, ModelError> {
     let start = Instant::now();
     let mut nlp = ModelNlp::new(d, p, x0)?;
@@ -1038,6 +1133,7 @@ pub fn solve(
             }
         }
     }
+    nlp.penalty_weight = penalty_weight;
     let vl: Vec<f64> = nlp
         .lower()
         .iter()
@@ -1097,6 +1193,7 @@ pub fn solve(
             "line search failed at iteration {iter} at a feasible point (primal infeasibility {inf_pr:.3e})"
         ),
         SolveStatus::RegularizationFailed => "KKT regularization failed".into(),
+        SolveStatus::ComplementarityFailed => "a complementarity condition is not met".into(),
         SolveStatus::Diverged => "iterates diverged".into(),
         SolveStatus::LinearSolverFailed(s) => s.clone(),
         SolveStatus::LocallyInfeasible => format!(

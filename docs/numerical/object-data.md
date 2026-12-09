@@ -55,9 +55,8 @@ no objective terms. Consequences:
 - Values agree with APMonitor everywhere the probe looked (IMODE 2, 25 points in [0, 6], and
   fixed inputs); reported objectives differ by APMonitor's Σ |x − x_i| (165 vs 0 for the IMODE 2
   probe, 5.5 vs 0 for test_pwl.py).
-- L is not differentiable at a break point; the derivative used there is the slope of the
-  segment to the right (`Table::PiecewiseLinear`, second derivative 0). Solves whose answer
-  lies on a segment converge normally. An optimum at a kink (for example `Minimize(y)` with the
-  probe data, minimum at x = 2) has no KKT point, so the solver stops at the iteration limit
-  and the solve fails; it is never reported as a success. An exact smooth reformulation of a
-  general (nonconvex) pwl would need complementarity or integer variables (P4 MPCC, MINLP).
+- With a fixed input the interpolant is evaluated directly (`Table::PiecewiseLinear`).
+- With an input the solver can move, pwl uses the segment form with complementarity
+  conditions (owner, 2026-12-08; [complementarity.md](complementarity.md)): an optimum at a
+  break point, which the exact interpolant cannot reach (no KKT point at a kink), converges, and
+  y stays on the function. Answers are local optima where L is nonconvex.

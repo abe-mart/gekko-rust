@@ -90,6 +90,11 @@ pub struct ModelNlp<'a> {
     buf_hess: Vec<f64>,
     /// Objective scaling factor (gradient-based scaling, W&B §3.8); 1 = unscaled.
     pub(crate) obj_scale: f64,
+    /// Positions in z of the free complementarity slots (`Model::complementarity`).
+    pub(crate) penalty_slots: Vec<usize>,
+    /// Weight ρ of the complementarity penalty `ρ Σ w` added to the scaled objective
+    /// (docs/numerical/complementarity.md); 0 leaves the objective alone.
+    pub(crate) penalty_weight: f64,
 }
 
 impl<'a> ModelNlp<'a> {
@@ -189,6 +194,12 @@ impl<'a> ModelNlp<'a> {
             buf_jac: vec![0.0; jp.nnz()],
             buf_hess: vec![0.0; hp.nnz()],
             obj_scale: 1.0,
+            penalty_slots: model
+                .complementarity
+                .iter()
+                .filter_map(|c| col_of_x[c.slot.index()])
+                .collect(),
+            penalty_weight: 0.0,
         };
         // Slacks start at c(x0).
         let x = s.x_of(&s.z0.clone());
@@ -220,6 +231,14 @@ impl<'a> ModelNlp<'a> {
         for (k, &i) in self.free.iter().enumerate() {
             self.buf_x[i] = z[k];
         }
+    }
+
+    /// The complementarity penalty `ρ Σ w` at z (linear, so it adds nothing to the Hessian).
+    fn penalty(&self, z: &[f64]) -> f64 {
+        if self.penalty_weight == 0.0 {
+            return 0.0;
+        }
+        self.penalty_weight * self.penalty_slots.iter().map(|&k| z[k]).sum::<f64>()
     }
 
     /// Model objective and constraint values `c(x)` at z.
@@ -257,7 +276,8 @@ impl Nlp for ModelNlp<'_> {
     }
     fn objective(&mut self, z: &[f64]) -> Result<f64, ModelError> {
         self.fill_x(z);
-        Ok(self.obj_scale * self.d.objective_value(&self.buf_x, &self.p, &mut self.ws)?)
+        let f = self.d.objective_value(&self.buf_x, &self.p, &mut self.ws)?;
+        Ok(self.obj_scale * f + self.penalty(z))
     }
     fn gradient(&mut self, z: &[f64], grad: &mut [f64]) -> Result<f64, ModelError> {
         self.fill_x(z);
@@ -268,7 +288,10 @@ impl Nlp for ModelNlp<'_> {
         for (k, &i) in self.free.iter().enumerate() {
             grad[k] = self.obj_scale * self.buf_gx[i];
         }
-        Ok(self.obj_scale * f)
+        for &k in &self.penalty_slots {
+            grad[k] += self.penalty_weight;
+        }
+        Ok(self.obj_scale * f + self.penalty(z))
     }
     fn constraints(&mut self, z: &[f64], g: &mut [f64]) -> Result<(), ModelError> {
         self.fill_x(z);

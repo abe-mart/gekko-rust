@@ -13,7 +13,7 @@ use crate::raw::{
 };
 use gekko_rs_core::builder::origin;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
-use gekko_rs_core::ids::ExprId;
+use gekko_rs_core::ids::{ExprId, VariableId};
 use gekko_rs_core::model::{
     ControlSpec, DecisionKind, DecisionSpec, EstimateSpec, HorizonPoint, ParameterRole, Pin,
     PinTarget, Sense, Values,
@@ -393,7 +393,7 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     expand_sums(&mut lw, &ob);
     expand_state_space(&mut lw, raw, &ob);
     expand_signs(&mut lw, &s, &ob);
-    expand_splines(&mut lw, raw, &ob);
+    expand_splines(&mut lw, raw, &s, &ob);
     lower_objectives(&mut lw, raw, &s);
     let Lowering { b, diags, .. } = lw;
     if diags.is_empty() {
@@ -1398,8 +1398,11 @@ fn expand_signs(lw: &mut Lowering, s: &Setting, ob: &Objects) {
 }
 
 /// Spline objects.
-fn expand_splines(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
+fn expand_splines(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects) {
     let Lowering { b, syms, diags } = lw;
+    let Setting {
+        dynamic, n_time, ..
+    } = *s;
     let Objects { splines, .. } = ob;
     // ---- spline objects: y = S(x) (cspline A-29, pwl A-32), z = S(x, y) (bspline A-30; ADR-0015) -
     for (name, (kind, binds)) in splines {
@@ -1445,6 +1448,32 @@ fn expand_splines(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
                 Sym::Inter(e) => e,
             })
             .collect();
+        // A pwl whose input the solver can move uses the segment form, exact at break points
+        // (A-32); with a fixed input the interpolant is evaluated directly.
+        if let (Table::PiecewiseLinear { x: xd, y: yd }, [(_, sx)]) = (&table, inputs.as_slice()) {
+            let free = match *sx {
+                Sym::Const(_) => false,
+                Sym::Param(id) => b.model().parameters[id].role != ParameterRole::Fixed,
+                Sym::Var(_) | Sym::Inter(_) => true,
+            };
+            if free {
+                let x0 = match *sx {
+                    Sym::Var(id) => first_value(&b.model().variables[id].initial),
+                    Sym::Param(id) => first_value(&b.model().parameters[id].values),
+                    _ => xd[0],
+                };
+                pwl_segments(
+                    b,
+                    name,
+                    &label,
+                    (xd, yd),
+                    (args[0], &inputs[0].0, x0),
+                    (out, &out_name),
+                    dynamic.then_some(n_time),
+                );
+                continue;
+            }
+        }
         let t = b.add_table(table);
         let f = match args.as_slice() {
             [x] => b.table1(t, *x),
@@ -1461,6 +1490,97 @@ fn expand_splines(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
                 Some(&format!("{out_name} = {name}({})", arg_names.join(", "))),
             ),
         );
+    }
+}
+
+/// First value of an entity (its initial guess).
+fn first_value(v: &Values) -> f64 {
+    match v {
+        Values::Scalar(a) => *a,
+        Values::Trajectory(t) => t.first().copied().unwrap_or(0.0),
+    }
+}
+
+/// The segment form of `y = L(x)` for the pwl object `name` with data `(xd, yd)`, `n ≥ 2`
+/// points, `K = n − 1` segments of length `L_k` and slope `m_k` (contracts A-32,
+/// docs/numerical/complementarity.md):
+///
+/// ```text
+/// x = x_0 + Σ L_k u_k,   y = y_0 + Σ m_k L_k u_k,
+/// u_0 ≤ 1,  0 ≤ u_k ≤ 1 (0 < k < K−1),  u_{K−1} ≥ 0,
+/// (1 − u_k) · u_{k+1} = 0  (k = 0 … K−2)
+/// ```
+///
+/// The complementarity conditions fill the segments in order, so (x, y) is a point of the
+/// interpolant; `u_0 < 0` and `u_{K−1} > 1` continue the first and last segments outside the
+/// data, and a break point is a bound of `u`, not a kink. With one segment (two points) the
+/// function is linear and needs no condition. `n_time`: give the new variables trajectories
+/// (dynamic modes).
+fn pwl_segments(
+    b: &mut ModelBuilder,
+    name: &str,
+    label: &str,
+    (xd, yd): (&[f64], &[f64]),
+    (xe, x_name, x0): (ExprId, &str, f64),
+    (out, out_name): (VariableId, &str),
+    n_time: Option<usize>,
+) {
+    let k_seg = xd.len() - 1;
+    let len: Vec<f64> = (0..k_seg).map(|k| xd[k + 1] - xd[k]).collect();
+    let slope: Vec<f64> = (0..k_seg).map(|k| (yd[k + 1] - yd[k]) / len[k]).collect();
+    let mut u = Vec::with_capacity(k_seg);
+    let mut u0 = Vec::with_capacity(k_seg);
+    for k in 0..k_seg {
+        let lo = if k == 0 { None } else { Some(0.0) };
+        let hi = if k + 1 == k_seg { None } else { Some(1.0) };
+        // Start from the ordered decomposition of the input's initial value.
+        let v = ((x0 - xd[k]) / len[k])
+            .max(lo.unwrap_or(f64::NEG_INFINITY))
+            .min(hi.unwrap_or(f64::INFINITY));
+        let id = b.variable(format!("{name}.u{}", k + 1), v, lo, hi);
+        if let Some(nt) = n_time {
+            b.set_variable_values(id, Values::Trajectory(vec![v; nt]));
+        }
+        u.push(id);
+        u0.push(v);
+    }
+    let ue: Vec<ExprId> = u.iter().map(|&v| b.var(v)).collect();
+    let mut xs = b.num(xd[0]);
+    let mut ys = b.num(yd[0]);
+    for k in 0..k_seg {
+        let cx = b.num(len[k]);
+        let tx = b.mul(cx, ue[k]);
+        xs = b.add(xs, tx);
+        let cy = b.num(slope[k] * len[k]);
+        let ty = b.mul(cy, ue[k]);
+        ys = b.add(ys, ty);
+    }
+    b.equal(
+        xe,
+        xs,
+        origin(label, Some(&format!("{x_name} = {name} segments"))),
+    );
+    let ye = b.var(out);
+    b.equal(
+        ye,
+        ys,
+        origin(label, Some(&format!("{out_name} = {name}({x_name})"))),
+    );
+    // Segments fill in order.
+    let one = b.num(1.0);
+    for k in 0..k_seg - 1 {
+        let rest = b.sub(one, ue[k]);
+        let w0 = (1.0 - u0[k]) * u0[k + 1];
+        let w = b.complementarity(
+            format!("{name}.w{}", k + 1),
+            rest,
+            ue[k + 1],
+            w0,
+            origin(label, Some("segments filled in order")),
+        );
+        if let Some(nt) = n_time {
+            b.set_variable_values(w, Values::Trajectory(vec![w0; nt]));
+        }
     }
 }
 

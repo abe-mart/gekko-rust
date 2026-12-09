@@ -18,8 +18,9 @@ use crate::ids::{
     ConstantId, EquationId, ExprId, IntermediateId, ObjectiveId, ParameterId, VariableId,
 };
 use crate::model::{
-    Constant, Constraint, Control, ControlSpec, Estimate, EstimateSpec, Intermediate, Model,
-    Objective, Origin, Parameter, ParameterRole, Pin, Sense, Values, Variable, VariableKind,
+    Complementarity, Constant, Constraint, Control, ControlSpec, Estimate, EstimateSpec,
+    Intermediate, Model, Objective, Origin, Parameter, ParameterRole, Pin, Sense, Values, Variable,
+    VariableKind,
 };
 use crate::table::{Table, TableId};
 
@@ -357,6 +358,37 @@ impl ModelBuilder {
             sense,
             origin,
         })
+    }
+
+    /// The complementarity condition `a · b = 0` for two expressions the model keeps
+    /// nonnegative (by bounds): adds the slot variable `name` (`w`, unbounded, starting at
+    /// `initial`) and the constraint `w = a · b`, and records it (see [`Complementarity`]).
+    pub fn complementarity(
+        &mut self,
+        name: impl Into<String>,
+        a: ExprId,
+        b: ExprId,
+        initial: f64,
+        origin: Origin,
+    ) -> VariableId {
+        // No bounds on w: a barrier on w would fight the product's own (much smaller) value
+        // where both factors are near zero; w ≥ 0 holds through the factors' bounds.
+        let w = self.variable(name, initial, None, None);
+        let we = self.var(w);
+        let ab = self.mul(a, b);
+        self.equal(we, ab, origin.clone());
+        self.m
+            .complementarity
+            .push(Complementarity { slot: w, origin });
+        w
+    }
+
+    /// Record an existing variable as a complementarity slot (its constraint `w = a · b` is
+    /// already in the model; used by transcription for the copies of a slot).
+    pub fn complementarity_slot(&mut self, slot: VariableId, origin: Origin) {
+        self.m
+            .complementarity
+            .push(Complementarity { slot, origin });
     }
 
     /// Read access to the model under construction.

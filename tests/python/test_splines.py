@@ -267,17 +267,89 @@ def test_pwl_path_across_break_points_converges(no_apmonitor, ext, x0, target, x
     no_apmonitor.assert_clean(m)
 
 
-def test_pwl_optimum_at_a_break_point_is_reported_as_a_failure(no_apmonitor, ext):
-    # A-32 limitation: minimizing y = L(x) on [0, 6] puts the optimum at the kink x = 2, where
-    # no KKT point exists for a smooth solver. The Rust path must stop with a failure status,
-    # never a success. (APMonitor reports x = 3, y = 0, which is not on the function.)
+def _pwl_model(x0, lb, ub, objective, xd=PWL_X, yd=PWL_Y):
     m = GEKKO(remote=False)
-    x = m.Var(value=4.5, lb=0, ub=6)
+    x = m.Var(value=x0, lb=lb, ub=ub)
     y = m.Var()
-    m.pwl(x, y, PWL_X, PWL_Y)
-    m.Minimize(y)
+    m.pwl(x, y, xd, yd)
+    objective(m, x, y)
     m.options.SOLVER_EXTENSION = "RUST"
-    with pytest.raises(Exception, match="Solution Not Found"):
-        m.solve(disp=False)
-    assert m.options.APPSTATUS != 1
+    return m, x, y
+
+
+@pytest.mark.parametrize("weight", [1.0, 1e4])
+@pytest.mark.parametrize("x0", [0.5, 2.5, 4.5])
+def test_pwl_optimum_at_a_break_point(no_apmonitor, ext, weight, x0):
+    # A-32: with a free input pwl uses the segment form, so a kink is a bound of a segment
+    # variable. Minimizing y on [0, 6]: the minimum is the break point (2, 0) (APMonitor reports
+    # x = 3, y = 0, which is not on the function). The objective weight checks that the penalty
+    # weight adapts to the objective's size.
+    m, x, y = _pwl_model(x0, 0, 6, lambda m, x, y: m.Minimize(weight * y))
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert x.value[0] == pytest.approx(2.0, abs=1e-6)
+    assert y.value[0] == pytest.approx(0.0, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize(
+    ("x0", "lb", "ub", "sense", "x_opt"),
+    [
+        # Maximum at the upper bound, past the data: L(6) = 3 + 0.2 = 3.2.
+        (4.5, 0, 6, "max", 6.0),
+        # On [0, 2.5] the maximum is the left end, on the continued first segment: L(0) = 2.
+        (1.2, 0, 2.5, "max", 0.0),
+    ],
+)
+def test_pwl_optimum_at_a_bound(no_apmonitor, ext, x0, lb, ub, sense, x_opt):
+    def obj(m, x, y):
+        (m.Maximize if sense == "max" else m.Minimize)(y)
+
+    m, x, y = _pwl_model(x0, lb, ub, obj)
+    m.solve(disp=False)
+    assert x.value[0] == pytest.approx(x_opt, abs=1e-6)
+    assert y.value[0] == pytest.approx(float(_pwl_line(x_opt)), abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+def test_pwl_smooth_term_and_kinks(no_apmonitor, ext):
+    # (x - 3.2)^2 + L(x): on [2, 3] (slope 2) the stationary point is x = 2.2, f = 1.44 - ...
+    # closed form f(2.2) = 1 + 0.4 = 1.4; the kink x = 2 gives 1.44 + 0 = 1.44, x = 3 gives
+    # 0.04 + 2 = 2.04. Starting left of all break points.
+    m, x, y = _pwl_model(0.0, -1, 7, lambda m, x, y: m.Minimize((x - 3.2) ** 2 + y))
+    m.solve(disp=False)
+    assert x.value[0] == pytest.approx(2.2, abs=1e-6)
+    assert m.options.OBJFCNVAL == pytest.approx(1.4, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+def test_pwl_nonconvex_minimum_is_a_data_point(no_apmonitor, ext):
+    # 21 samples of 3 sin(x) on [0, 10]; the minimum of a piecewise-linear function is at a
+    # data point (here x = 4.5, the sample nearest 3 pi / 2), reached from x = 5.
+    xd = np.linspace(0, 10, 21)
+    yd = 3 * np.sin(xd)
+    m, x, y = _pwl_model(5.0, 0, 10, lambda m, x, y: m.Minimize(y), xd, yd)
+    m.solve(disp=False)
+    assert x.value[0] == pytest.approx(4.5, abs=1e-5)
+    assert y.value[0] == pytest.approx(float(yd.min()), abs=1e-5)
+    assert y.value[0] == pytest.approx(float(np.interp(x.value[0], xd, yd)), abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+def test_pwl_decision_in_imode6(no_apmonitor, ext):
+    # An MV through pwl in dynamic optimization: minimizing y = L(u) at every step puts u at
+    # the break point 2 on every interval (no move cost).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 3, 4)
+    u = m.MV(4.5, lb=0, ub=6)
+    u.STATUS = 1
+    u.DCOST = 0
+    y = m.Var()
+    m.pwl(u, y, PWL_X, PWL_Y)
+    m.Minimize(y)
+    m.options.IMODE = 6
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert list(u.value[1:]) == pytest.approx([2.0] * 3, abs=1e-6)
+    assert list(y.value[1:]) == pytest.approx([0.0] * 3, abs=1e-6)
     no_apmonitor.assert_clean(m)

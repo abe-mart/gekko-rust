@@ -738,7 +738,7 @@ impl PyCompiledModel {
     ///
     /// Returns a dict with `status` (`"converged"`, `"max_iterations"`, `"time_limit"`,
     /// `"line_search_failed"`, `"regularization_failed"`, `"diverged"`,
-    /// `"linear_solver_failed"`, `"locally_infeasible"`, `"restoration_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
+    /// `"linear_solver_failed"`, `"locally_infeasible"`, `"restoration_failed"`, `"complementarity_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
     /// `lambda`, `z_lower`, `z_upper`, `intermediates`, `iterations`, the final primal/dual
     /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
     /// stored initial point is used unless `x` is given. Never raises on a solver failure: the
@@ -812,6 +812,7 @@ impl PyCompiledModel {
                 SolveStatus::LinearSolverFailed(m) => ("linear_solver_failed", Some(m.clone())),
                 SolveStatus::LocallyInfeasible => ("locally_infeasible", None),
                 SolveStatus::RestorationFailed => ("restoration_failed", None),
+                SolveStatus::ComplementarityFailed => ("complementarity_failed", None),
             };
             // Each intermediate on its own: a failed one is NaN and its error is reported,
             // instead of an empty list that silently skipped every write-back (review R-13).

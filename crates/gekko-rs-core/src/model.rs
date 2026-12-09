@@ -173,6 +173,20 @@ pub struct EstimateSpec {
     pub model_weight: f64,
 }
 
+/// A complementarity condition `a · b = 0` between two nonnegative quantities, held as a slot
+/// variable `w` (unbounded: it is nonnegative through the bounds of `a` and `b`) with the
+/// constraint `w = a · b` (docs/numerical/complementarity.md). The
+/// solver drives every slot to zero with an exact penalty `ρ Σ w` whose weight it raises until
+/// the slots vanish; the reported objective leaves the penalty out.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Complementarity {
+    /// The slot variable `w`.
+    pub slot: VariableId,
+    /// Provenance (the object that asked for it).
+    pub origin: Origin,
+}
+
 /// A variable fitted to measurements (GEKKO CV with `FSTATUS=1` in IMODE 2 or 5).
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -369,6 +383,8 @@ pub struct Model {
     /// Data-defined functions that [`crate::Node::Table1`] / [`crate::Node::Table2`] call
     /// (splines, ADR-0015).
     pub tables: Vec<crate::table::Table>,
+    /// Complementarity conditions the solver must satisfy exactly (see [`Complementarity`]).
+    pub complementarity: Vec<Complementarity>,
 }
 
 impl Model {

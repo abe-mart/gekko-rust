@@ -13,7 +13,7 @@
 use std::time::Instant;
 
 use gekko_rs_autodiff::{AdWorkspace, DiffModel};
-use gekko_rs_core::diag::ModelError;
+use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
 use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError};
 
 /// Solver options (GEKKO option names in parentheses).
@@ -94,6 +94,9 @@ pub enum SolveStatus {
     LocallyInfeasible,
     /// Feasibility restoration could not make progress (filter method only).
     RestorationFailed,
+    /// Converged, but a complementarity condition (`Model::complementarity`) still holds a
+    /// slot above tolerance at the largest penalty weight (filter method only).
+    ComplementarityFailed,
 }
 
 impl SolveStatus {
@@ -410,6 +413,14 @@ fn solve_impl(
     p: &[f64],
     opts: &SolveOptions,
 ) -> Result<SolveReport, ModelError> {
+    if !d.compiled().model().complementarity.is_empty() {
+        return Err(Diagnostic::new(
+            ErrorKind::UnsupportedFeature,
+            "complementarity conditions (GEKKO pwl objects) need the filter method; the interim method is an oracle for smooth models only",
+        )
+        .feature("solver.interim_complementarity")
+        .into());
+    }
     let start = Instant::now();
     let mut pb = Problem::new(d, p.to_vec());
     if let Some(x0) = x0 {
@@ -944,6 +955,7 @@ fn finish(
             "line search failed at iteration {iter} (primal infeasibility {inf_pr:.3e}); the problem may be locally infeasible"
         ),
         SolveStatus::RegularizationFailed => "KKT regularization failed".into(),
+        SolveStatus::ComplementarityFailed => "a complementarity condition is not met".into(),
         SolveStatus::Diverged => "iterates diverged".into(),
         SolveStatus::LinearSolverFailed(s) => s.clone(),
         SolveStatus::LocallyInfeasible | SolveStatus::RestorationFailed => {
