@@ -106,6 +106,18 @@ pub struct SparseLdlt {
     pivot_misses: u32,
     /// Operation count of the static factorization (for the pivoting work budget).
     static_work: usize,
+    /// Work arrays of the static factorization, kept between factorizations.
+    scratch: Scratch,
+}
+
+/// Work arrays of [`SparseLdlt::factor`].
+#[derive(Clone, Debug, Default)]
+struct Scratch {
+    ax: Vec<f64>,
+    y: Vec<f64>,
+    flag: Vec<usize>,
+    lnz: Vec<usize>,
+    pattern: Vec<usize>,
 }
 
 const NONE: usize = usize::MAX;
@@ -612,6 +624,7 @@ impl SparseLdlt {
             pivot_skip: 0,
             pivot_misses: 0,
             static_work,
+            scratch: Scratch::default(),
         })
     }
 
@@ -628,6 +641,13 @@ impl SparseLdlt {
     /// Numeric factorization with `values` aligned to the analyzed coordinates. Zero pivots are
     /// counted in the inertia (then use the factorization only for its inertia).
     pub fn factor(&mut self, values: &[f64]) -> Result<Inertia, LinalgError> {
+        let mut w = std::mem::take(&mut self.scratch);
+        let r = self.factor_with(values, &mut w);
+        self.scratch = w;
+        r
+    }
+
+    fn factor_with(&mut self, values: &[f64], w: &mut Scratch) -> Result<Inertia, LinalgError> {
         if values.len() != self.coords.len() {
             return Err(LinalgError::Dimension(format!(
                 "{} values for {} entries",
@@ -640,16 +660,28 @@ impl SparseLdlt {
         }
         self.values.copy_from_slice(values);
         let n = self.n;
-        let mut ax = vec![0.0; self.ai.len()];
+        let Scratch {
+            ax,
+            y,
+            flag,
+            lnz,
+            pattern,
+        } = w;
+        ax.clear();
+        ax.resize(self.ai.len(), 0.0);
         for (e, &v) in values.iter().enumerate() {
             ax[self.slot[e]] += v;
         }
         let scale = ax.iter().fold(0.0f64, |s, v| s.max(v.abs()));
         let tiny = ZERO_PIVOT * scale.max(f64::MIN_POSITIVE);
-        let mut y = vec![0.0; n];
-        let mut flag = vec![NONE; n];
-        let mut lnz = vec![0usize; n];
-        let mut pattern = vec![0usize; n];
+        y.clear();
+        y.resize(n, 0.0);
+        flag.clear();
+        flag.resize(n, NONE);
+        lnz.clear();
+        lnz.resize(n, 0);
+        pattern.clear();
+        pattern.resize(n, 0);
         let mut inertia = Inertia::default();
         // Largest multiplier allowed by the pivot test |d_i| ≥ u·max_k |a'_ki|.
         let l_max = if self.pivot_tolerance > 0.0 {
@@ -734,7 +766,7 @@ impl SparseLdlt {
                     n,
                     &self.ap,
                     &self.ai,
-                    &ax,
+                    ax,
                     tiny,
                     self.pivot_tolerance,
                     budget,

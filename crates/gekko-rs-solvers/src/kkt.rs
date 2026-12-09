@@ -55,6 +55,8 @@ pub(crate) struct Kkt {
     pub(crate) factorizations: usize,
     /// `‖K‖∞` of the last factored (unscaled) matrix, for the backward error.
     norm: f64,
+    /// Row sums for `norm` (kept to avoid an allocation per factorization).
+    row_abs: Vec<f64>,
 }
 
 /// Whether a symmetric system of dimension `dim` is factored by the sparse `LDLᵀ` under
@@ -73,6 +75,27 @@ pub(crate) fn use_sparse(choice: LinearSolver, dim: usize) -> bool {
 /// with the same solve status on all 266 models. The dense Bunch–Kaufman code (with pivoting)
 /// is kept for the small systems where it costs nothing.
 pub(crate) const AUTO_DENSE_MAX: usize = 50;
+
+/// Factor the matrix with entries `vals` at `coords` with `backend`.
+fn factor_values(
+    backend: &mut Backend,
+    coords: &[(usize, usize)],
+    vals: &[f64],
+) -> Result<Inertia, LinalgError> {
+    match backend {
+        Backend::Dense { a, f } => {
+            a.fill_zero();
+            for (&(i, j), v) in coords.iter().zip(vals) {
+                a.add(i, j, *v);
+            }
+            let fac = Ldlt::factor(a)?;
+            let inr = fac.inertia();
+            *f = Some(fac);
+            Ok(inr)
+        }
+        Backend::Sparse(s) => s.factor(vals),
+    }
+}
 
 impl Kkt {
     /// Choose the backend and analyze the pattern.
@@ -121,6 +144,7 @@ impl Kkt {
             backend,
             factorizations: 0,
             norm: 0.0,
+            row_abs: vec![0.0; dim],
         })
     }
 
@@ -159,7 +183,8 @@ impl Kkt {
         self.values[nh + n..nh + n + nj].copy_from_slice(jv);
         self.values[nh + n + nj..].iter_mut().for_each(|v| *v = -dc);
         self.d.iter_mut().for_each(|v| *v = 1.0);
-        let mut rows = vec![0.0f64; n + m];
+        let rows = &mut self.row_abs;
+        rows.iter_mut().for_each(|v| *v = 0.0);
         for (&(i, j), v) in self.coords.iter().zip(&self.values) {
             rows[i] += v.abs();
             if i != j {
@@ -169,7 +194,8 @@ impl Kkt {
         self.norm = rows.iter().fold(0.0, |a, &b| a.max(b));
         // Unscaled first: for the dense code scaling changes Bunch–Kaufman's pivot order and
         // can destroy band structure (measured 25× slower on chained Rosenbrock n = 1000).
-        let inr = self.factor_values(&self.values.clone())?;
+        self.factorizations += 1;
+        let inr = factor_values(&mut self.backend, &self.coords, &self.values)?;
         if inr.zero == 0 {
             return Ok(inr);
         }
@@ -206,24 +232,8 @@ impl Kkt {
                 *d *= s;
             }
         }
-        self.factor_values(&vals)
-    }
-
-    fn factor_values(&mut self, vals: &[f64]) -> Result<Inertia, LinalgError> {
         self.factorizations += 1;
-        match &mut self.backend {
-            Backend::Dense { a, f } => {
-                a.fill_zero();
-                for (&(i, j), v) in self.coords.iter().zip(vals) {
-                    a.add(i, j, *v);
-                }
-                let fac = Ldlt::factor(a)?;
-                let inr = fac.inertia();
-                *f = Some(fac);
-                Ok(inr)
-            }
-            Backend::Sparse(s) => s.factor(vals),
-        }
+        factor_values(&mut self.backend, &self.coords, &vals)
     }
 
     /// One solve with the last factorization (of `D K D` when it was rescaled).
