@@ -862,6 +862,13 @@ fn run(
                 return Ok(out!(Exit::LineSearchFailed));
             }
             if inf_pr <= opts.tol {
+                // A square system (as many free variables and slacks as constraint rows, no
+                // degree of freedom; IPOPT's `IsSquareProblem`) is solved once it is feasible:
+                // its point is fixed by the equations, and the multipliers only balance barrier
+                // terms (deviation 6).
+                if n == m {
+                    return Ok(out!(Exit::Converged));
+                }
                 // Feasible already: restoration cannot help (roundoff stall).
                 return Ok(out!(Exit::LineSearchFailed));
             }

@@ -163,9 +163,19 @@ number in the `disp=True` table, `restoration` in `m._rust_result.log`).
 
 ## 6. Termination statuses
 
+**Square systems (deviation 6).** When the problem has no degree of freedom (as many free
+variables and inequality slacks as constraint rows, n = m, as IPOPT's `IsSquareProblem`), its
+point is fixed by the equations alone and the objective and multipliers do not change it, so a
+line search that fails at a point with primal infeasibility ≤ tol ends `converged` instead of
+`line_search_failed` (the usual test E₀ ≤ tol still applies first). Found on `mhe_example.py`'s IMODE 4
+call 5: the point was feasible to 2e-10 after two iterations, but a dual infeasibility of 0.16
+(barrier terms of variables near their bounds) stayed while the line search rejected primal
+steps at rounding level, and the solve ended `line_search_failed`. Regression test:
+`test_cycling.py::test_square_simulation_stops_when_feasible` (the frozen call).
+
 | Status | Meaning | Success |
 |---|---|---|
-| `converged` | E₀ ≤ tol | yes |
+| `converged` | E₀ ≤ tol, or a square system whose line search fails once it is feasible | yes |
 | `max_iterations`, `time_limit` | limits | no |
 | `locally_infeasible` | restoration converged to an infeasible point (§5) | no |
 | `restoration_failed` | restoration could not make progress | no |

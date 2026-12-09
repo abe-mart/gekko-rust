@@ -294,3 +294,25 @@ def test_meas_rejected_where_unspecified(no_apmonitor, ext, imode, cls, feature)
         gekko_rust.solve(m, disp=False)
     assert feature in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)
+
+
+def test_square_simulation_stops_when_feasible(no_apmonitor):
+    # filter-line-search.md deviation 6: mhe_example.py's IMODE 4 call 5 (frozen local capture,
+    # the raw model GEKKO held before APMonitor ran) is a square system that was feasible to
+    # 2e-10 after two iterations, then ended `line_search_failed` while the line search
+    # rejected rounding-level steps. A square system is solved once it is feasible.
+    import json
+    import pathlib
+
+    path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "fixtures/reference/local/imode2456-calls/examples_mhe_example_py.json"
+    )
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    (entry,) = [e for e in doc["models"] if e.get("model_serial", 0) == 0 and e["call"] == 5]
+    assert entry["imode"] == 4
+    raw = dict(entry["raw"], remote=False, solver_options=[])
+    compiled = gekko_rust._native.compile_raw(raw, "solve")
+    r = compiled.solve(tol=1e-6, max_iter=250, log=False, linear_solver="dense")
+    assert r["status"] == "converged", r["message"]
+    assert r["primal_infeasibility"] <= 1e-6
