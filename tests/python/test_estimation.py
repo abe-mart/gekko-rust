@@ -230,3 +230,41 @@ def test_estimation_options_rejected(no_apmonitor, ext, setup, feature):
         gekko_rust.solve(m, disp=False)
     assert feature in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)
+
+
+def test_imode2_rows_change_between_solves(no_apmonitor):
+    # Contracts A-34 (gekko brain.think after brain.learn, test_regression.py): the second
+    # IMODE 2 solve changes the input to 100 rows while the weights (FV, STATUS = 0) and the CV
+    # still hold 41 values from the first. The frozen local capture of that call holds
+    # APMonitor's own first-solve weights; the predictions are checked against a numpy
+    # evaluation of the network and APMonitor's first 11 PRED values.
+    import json
+    import pathlib
+
+    path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "fixtures/reference/local/imode2456-calls/examples_test_regression_py.json"
+    )
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    first, second = sorted(
+        (e for e in doc["models"] if e.get("model_serial", 0) == 1), key=lambda e: e["call"]
+    )
+    raw = dict(second["raw"], remote=False, solver_options=[])
+    compiled = gekko_rust._native.compile_raw(raw, "solve")
+    r = compiled.solve(tol=1e-8, max_iter=250, log=False)
+    assert r["status"] == "converged", r["message"]
+    w = {p["name"]: p["value"][0] for p in raw["parameters"][1:]}
+    x = np.array(raw["parameters"][0]["value"])
+    i0 = w["p3"] + w["p2"] * x
+    h = (
+        w["p10"]
+        + w["p8"] * np.tanh(w["p6"] + w["p4"] * i0)
+        + w["p9"] * np.tanh(w["p7"] + w["p5"] * i0)
+    )
+    expected = w["p12"] + w["p11"] * h
+    (ix,) = [ix for name, ix in compiled.trajectory_variables if name == "v1"]
+    y = [r["x"][k] for k in ix]
+    assert len(y) == 100
+    assert y == pytest.approx(list(expected), abs=1e-8)
+    pred = second["entity_outputs"]["v1"]["PRED"]
+    assert y[: len(pred)] == pytest.approx(pred, abs=1e-6)

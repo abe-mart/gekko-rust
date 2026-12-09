@@ -1888,15 +1888,22 @@ fn static_pin(b: &mut ModelBuilder, pin: &Pin, raw: Option<&RawEntity>) {
 /// IMODE 2: the number of data rows, the length of the array values (gk_write_files: all arrays
 /// have one length, scalars apply to every row); 1 without arrays.
 pub fn data_rows(raw: &RawModel) -> usize {
-    raw.parameters
-        .iter()
-        .chain(&raw.variables)
-        .filter_map(|e| match &e.value {
-            RawValue::Array(a) if a.len() > 1 => Some(a.len()),
-            _ => None,
-        })
-        .max()
-        .unwrap_or(1)
+    let rows = |changed_only: bool| {
+        raw.parameters
+            .iter()
+            .chain(&raw.variables)
+            .filter(|e| !changed_only || e.change != RawChange::Unchanged)
+            .filter_map(|e| match &e.value {
+                RawValue::Array(a) if a.len() > 1 => Some(a.len()),
+                _ => None,
+            })
+            .max()
+    };
+    // On a later solve GEKKO writes only the arrays changed since the last one, and the first of
+    // them sets the number of rows (gk_write_files `_write_csv`; A-34).
+    let first_solve = global(raw, "CYCLECOUNT").unwrap_or(0.0) == 0.0;
+    let changed = if first_solve { None } else { rows(true) };
+    changed.or_else(|| rows(false)).unwrap_or(1)
 }
 
 /// The IMODE of a raw model (GEKKO's default is 3).
@@ -2178,6 +2185,30 @@ fn cycled(
     first_solve: bool,
 ) -> RawEntity {
     let mut e = e.clone();
+    if imode == 2 && !first_solve && e.change == RawChange::Unchanged {
+        // IMODE 2 solved again with a different number of rows (gekko brain.think after learn,
+        // A-34): an unchanged array of the old length holds no data for the new rows. Equal
+        // values (an FV's one value) apply to every row; a variable's values are only a guess, so
+        // its first value is used and, for a CV, there are no measurements on this solve. A
+        // parameter with differing values stays an error.
+        let rows = data_rows(raw);
+        if let RawValue::Array(a) = &e.value {
+            if a.len() > 1 && a.len() != rows {
+                let same = a.iter().all(|&v| v == a[0]);
+                let is_var = matches!(
+                    e.class,
+                    EntityClass::Var | EntityClass::SV | EntityClass::CV
+                );
+                if same || is_var {
+                    e.value = RawValue::Scalar(a[0]);
+                }
+                if is_var && !same {
+                    e.options.insert("FSTATUS".into(), OptionValue::Float(0.0));
+                }
+            }
+        }
+        return e;
+    }
     if STEADY_IMODES.contains(&imode) || n_time < 2 {
         return e;
     }

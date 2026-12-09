@@ -169,6 +169,17 @@ Solved call by call (`tools/reference/chain_cycles.py`), all 50 calls agree with
 (objective within 3.4e-5, UA within 1.5e-7). Not covered by a reference: a cycle without a new MEAS
 (the last measurement is repeated, as before).
 
+## IMODE 2 with a new number of rows (A-34)
+
+`gekko.brain` learns with IMODE 2 on the training rows, then `think` solves again on new inputs with
+every weight's STATUS set to 0. GEKKO writes only the changed arrays (the new input), so the weights
+and the output keep the training length. The Rust path takes the rows from the changed arrays; an
+unchanged array of another length gives an FV its one value on every row and a variable its first
+value as a guess, and a CV gets no measurements. With APMonitor's own weights the 100 predictions
+of `test_regression.py` call 2 equal the network evaluated in numpy and APMonitor's PRED. APMonitor
+still reports an objective (12.42) whose formula we could not find from the stored rows; the
+Rust objective is 0 (no measurement terms), so that call is compared on values only.
+
 ## Not supported yet (rejected before solving)
 
 `EV_TYPE = 3`, fractional `FSTATUS`, `PSTATUS ≠ 1`, MEAS in steady-state modes, on an SV, on an FV
