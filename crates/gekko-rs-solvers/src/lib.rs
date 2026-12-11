@@ -20,6 +20,7 @@
 #![allow(clippy::result_large_err)] // ModelError is the cold error path.
 
 pub mod filter;
+pub mod integrate;
 pub mod ipm;
 mod kkt;
 pub mod nlp;

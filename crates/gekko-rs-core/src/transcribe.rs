@@ -132,7 +132,7 @@ pub struct Transcription {
 
 /// A parameter leaf at one node: a fixed value or a decision variable.
 #[derive(Clone, Copy)]
-enum ParamLeaf {
+pub(crate) enum ParamLeaf {
     Fixed(ParameterId),
     Decision(VariableId),
     /// `(1 − w) · a + w · b`: a decision interpolated linearly inside an interval (MV_TYPE = 1).
@@ -155,14 +155,14 @@ fn value_at(v: &Values, k: usize, n_points: usize, what: &str) -> Result<f64, Mo
 }
 
 /// Substitution context: what `Var`, `Deriv` and `Param` leaves become at one node.
-struct Leaves<'a> {
-    var: &'a [VariableId],
-    deriv: &'a [Option<VariableId>],
-    param: &'a [ParamLeaf],
+pub(crate) struct Leaves<'a> {
+    pub(crate) var: &'a [VariableId],
+    pub(crate) deriv: &'a [Option<VariableId>],
+    pub(crate) param: &'a [ParamLeaf],
 }
 
 /// Rebuild every node of `src` marked in `keep` with the leaves of `ctx`.
-fn map_nodes(
+pub(crate) fn map_nodes(
     src: &Model,
     keep: &[bool],
     ctx: &Leaves<'_>,

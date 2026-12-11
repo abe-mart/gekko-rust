@@ -15,6 +15,7 @@
 
 pub mod builder;
 pub mod compile;
+pub mod dae;
 pub mod diag;
 pub mod expr;
 pub mod ids;
