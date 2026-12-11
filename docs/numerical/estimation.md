@@ -183,4 +183,4 @@ Rust objective is 0 (no measurement terms), so that call is compared on values o
 ## Not supported yet (rejected before solving)
 
 `EV_TYPE = 3`, fractional `FSTATUS`, `PSTATUS ≠ 1`, MEAS in steady-state modes, on an SV, on an FV
-decision or on an IMODE 5 MV decision, and IMODE 8–9 (IMODE 7: [shooting.md](shooting.md)).
+decision or on an IMODE 5 MV decision, and IMODE 7–9 by shooting ([shooting.md](shooting.md)).

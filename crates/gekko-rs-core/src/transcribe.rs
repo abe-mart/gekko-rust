@@ -128,6 +128,14 @@ pub struct Transcription {
     /// the objective (`y + bias`). A cycle with TIME_SHIFT = s continues them from their values
     /// at `t_s` (TR_INIT = 1, A-28). Empty for estimation over data rows.
     pub references: Vec<[Vec<f64>; 3]>,
+    /// For every original variable, the static variable of its time derivative at every
+    /// collocation node after `t_0`, in time order (empty for algebraic variables and for
+    /// estimation over data rows). Shooting (docs/numerical/shooting.md §5) computes them.
+    pub derivatives: Vec<Vec<VariableId>>,
+    /// The rows that discretize the model: collocation rows and the copies of the model's
+    /// equality equations at every node after `t_0`. Shooting replaces them by integration;
+    /// every other row (inequalities, objective terms, move limits, …) stays.
+    pub dae_rows: Vec<crate::ids::EquationId>,
 }
 
 /// A parameter leaf at one node: a fixed value or a decision variable.
@@ -433,6 +441,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
     }
 
     // ---- collocation equations ---------------------------------------------------------------
+    let mut dae_rows = Vec::new();
     for (i, (_, v)) in src.variables.iter().enumerate() {
         if v.kind != VariableKind::Differential {
             continue;
@@ -451,7 +460,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                 }
                 let xj = b.var(node_var[i][k - 1][j]);
                 let lhs = b.sub(xj, x0);
-                b.equal(
+                let row = b.equal(
                     lhs,
                     rhs,
                     origin(
@@ -459,6 +468,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                         Some(&format!("NODES={nodes}")),
                     ),
                 );
+                dae_rows.push(row);
             }
         }
     }
@@ -535,7 +545,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             };
             if k > 0 {
                 for c in src.constraints.values() {
-                    b.constrain(
+                    let row = b.constrain(
                         at(c.expr),
                         c.lower,
                         c.upper,
@@ -544,6 +554,9 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                             c.origin.source.as_deref(),
                         ),
                     )?;
+                    if c.is_equality() {
+                        dae_rows.push(row);
+                    }
                 }
                 // A-3 (revised in Phase 6): dynamic objectives are summed over every collocation
                 // node after t_0, interior nodes included (exam_2016_2.py, NODES = 3, matches the
@@ -635,6 +648,10 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         };
         estimate_terms(&mut b, &src.variables[e.var].name, e.spec, &points)?;
     }
+    let derivatives = node_der
+        .iter()
+        .map(|d| d.iter().flatten().flatten().copied().collect())
+        .collect();
     Ok(Transcription {
         model: b.finish(),
         variables: at_grid,
@@ -643,6 +660,8 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         intermediates: inter,
         decisions,
         references,
+        derivatives,
+        dae_rows,
     })
 }
 
@@ -926,11 +945,13 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
     Ok(Transcription {
         model: b.finish(),
         nodes: vars.clone(),
-        variables: vars,
         parameters: params,
         intermediates: inter,
         decisions,
         references: Vec::new(),
+        derivatives: vec![Vec::new(); vars.len()],
+        dae_rows: Vec::new(),
+        variables: vars,
     })
 }
 

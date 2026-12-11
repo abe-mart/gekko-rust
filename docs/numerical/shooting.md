@@ -1,7 +1,7 @@
 # Sequential modes by shooting (IMODE 7, 8, 9) — specification
 
-Status: **Phase 8 in progress** (2026-12-10). Done: integrators (§3) and IMODE 7 (§4, contracts
-A-35). Open: IMODE 8 and 9 (§5). Owner's decision (2026-12-09): IMODE 7–9 are shooting
+Status: **Phase 8** (2026-12-10). Done: integrators (§3), IMODE 7 (§4, contracts A-35), IMODE 8
+and 9 (§5, A-36). Owner's decision (2026-12-09): IMODE 7–9 are shooting
 methods, not collocation; support both single and multiple shooting.
 
 ## 1. What GEKKO and APMonitor document
@@ -69,20 +69,45 @@ References: E. Hairer, G. Wanner, *Solving Ordinary Differential Equations II*, 
 
 ## 5. IMODE 8 and 9 (estimation and control)
 
-The objective, set-point, move-cost, measurement and bound terms are those of IMODE 5/6
-(estimation.md, mpc-option-semantics.md), written on the grid-point values.
+Implemented in `gekko_rs_solvers::shooting_ocp` (contracts A-36). IMODE 8 and 9 build the IMODE 5
+and 6 problem `T` with NODES = 2: one copy of every variable per grid point, so the objective,
+set-point, move-cost, measurement and bound terms of IMODE 5/6 (estimation.md,
+mpc-option-semantics.md) are written on the grid-point values. The rows of `T` that discretize
+the model (`Transcription::dae_rows`: collocation rows and the copies of the model's equality
+equations) are replaced by integration; every other row of `T` (model inequalities, move limits,
+reference trajectories, ℓ₁ dead-band rows) stays a row of the shooting NLP, evaluated at the
+integrated values.
 
-- **Single shooting**: NLP variables are the decisions u (and the objective's own slacks, such as
-  CV_TYPE = 1 dead-band slacks); grid values y(u) come from one integration; variable bounds on y
-  become inequality constraints.
-- **Multiple shooting** (default for IMODE 8/9): NLP variables are u and the states s_k at every
-  grid point, with continuity constraints s_k = Φ_k(s_{k−1}, u_k); the constraint Jacobian is
-  block-sparse.
+- **Single shooting** (`shooting single`): NLP variables are the free variables of `T` other than
+  the copies of the original variables at `t_1 … t_N` and of their derivatives (so the decisions,
+  free values at `t_0` and the objective's own slacks). The eliminated values come from one
+  integration; a finite bound on one becomes a row `y − s = 0` with a bounded slack.
+- **Multiple shooting** (default for IMODE 8/9): the differential states at `t_1 … t_N` stay NLP
+  variables (with their bounds) and every interval starts from its own start state, with
+  continuity rows `x_k − Φ_k(x_{k−1}, u_{k−1}, u_k) = 0`. Algebraic values and derivatives at
+  `t_k` come from interval `k`. The start point takes the states from one single-shooting sweep.
+- **Inputs.** A piecewise decision (an MV with STATUS = 1, MV_TYPE = 0) is held over the interval
+  it ends: `u_k` acts on `(t_{k−1}, t_k]`, GEKKO's MV meaning and what APMonitor's IMODE 9 and
+  NODES = 2 do. Fixed parameters are held from the interval's start as in IMODE 7 (A-35); MV_TYPE
+  = 1 decisions move linearly. `integrator lobatto` keeps A-15 instead, so it solves exactly the
+  IMODE 5/6 NLP with NODES = the user's value inside each step.
 
 Derivatives: forward sensitivities of the discretized integrator (internal numerical
-differentiation; Bock 1981), i.e. the exact derivatives of the computed map, checked against
-finite differences. Hessian: damped BFGS of the Lagrangian (Nocedal & Wright §18.3), a new
-Hessian option of the filter method; the method is otherwise unchanged.
+differentiation; Bock 1981), the exact derivatives of the computed map, chained across intervals
+for single shooting. Hessian: damped BFGS of the Lagrangian over the free variables (Nocedal &
+Wright Procedure 18.2, Shanno–Phua initial scaling), restarted on entering or leaving
+restoration; dense, so problem size is limited to a few hundred free variables. The filter
+method is unchanged (`filter::solve_nlp`, a generic entry). Multipliers are not reported (zeros).
+
+Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
+
+| Check | Result |
+|---|---|
+| IMODE 8, data `exp(−1.3 t)`, Radau or RK45, single or multiple | k = 1.3 to 1e-6 (APMonitor IMODE 5/8: 1.4847, its implicit Euler bias) |
+| IMODE 8 `lobatto` | our IMODE 5 k to 1e-9, APMonitor IMODE 5 to 1e-8 |
+| IMODE 9 `lobatto` | our IMODE 6 solution to 1e-6 (objective 31.6392, APMonitor 31.6392) |
+| IMODE 9 Radau | trajectory = closed form to 1e-8; finite-difference gradient of the `T` objective through the exact solution ≤ 1e-5 at interior moves, pushing against the bound at the others |
+| single vs multiple | same solution to 1e-5 |
 
 ## 6. Selection and disclosure
 

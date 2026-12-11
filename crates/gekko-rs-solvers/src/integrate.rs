@@ -866,6 +866,43 @@ impl Stepper<'_> {
     }
 }
 
+/// `[ẋ, z]` at the start of a horizon: consistent with `F` at the differential states of `s0`
+/// and the inputs `p0` for the adaptive methods, `[0, z of s0]` for GEKKO's collocation (which
+/// keeps the given values at `t_0`). The result is where the first interval starts its stages.
+pub fn start_rates(
+    dae: &Dae,
+    t0: f64,
+    s0: &[f64],
+    p0: &[f64],
+    opts: &IntegratorOptions,
+) -> Result<Vec<f64>, IntegrationError> {
+    let r = &dae.residual;
+    let (nd, na) = (dae.nd(), dae.na());
+    let mut w = vec![0.0; nd + na];
+    for (j, &i) in r.algebraic.iter().enumerate() {
+        w[nd + j] = s0[i];
+    }
+    if matches!(opts.method, Method::Collocation(_)) {
+        return Ok(w);
+    }
+    let mut st = Stepper {
+        dae,
+        ws: dae.workspace(),
+    };
+    let x0: Vec<f64> = r.differential.iter().map(|&i| s0[i]).collect();
+    let tight = Newton {
+        rtol: opts.rtol.min(1e-10),
+        atol: opts.atol.min(1e-12),
+        tol: 1e-2,
+        max_iter: 20,
+    };
+    st.consistent(&x0, p0, &w, tight)
+        .map_err(|e| IntegrationError {
+            t: t0,
+            message: format!("no consistent initial values: {e}"),
+        })
+}
+
 /// Integrate from the variable values `s0` at `time[0]` over the grid `time`. `inputs[p][k]` is
 /// parameter `p` at grid point `k`; `linear[p]` marks a decision that moves linearly inside each
 /// interval (MV_TYPE = 1).

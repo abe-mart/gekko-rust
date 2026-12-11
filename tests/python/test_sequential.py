@@ -172,3 +172,130 @@ def test_unknown_solver_option_is_rejected(no_apmonitor, ext):
         gekko_rust.solve(m, disp=False)
     assert "model.solver_options" in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)
+
+
+# ---- IMODE 8 and 9: estimation and control by shooting (shooting.md §5, A-36) ----------------
+
+
+def _estimate(imode, options=()):
+    # The probe's model: x' = -k x with x measured as exp(-1.3 t); k is the FV to estimate.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 11)
+    k = m.FV(0.5, lb=0.1, ub=5)
+    k.STATUS = 1
+    x = m.CV(1.0)
+    x.FSTATUS = 1
+    m.Equation(x.dt() == -k * x)
+    m.options.IMODE = imode
+    m.options.EV_TYPE = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    x.value = np.exp(-1.3 * m.time)
+    m.solve(disp=False)
+    return m, k, x
+
+
+@pytest.mark.parametrize(
+    "options",
+    [[], ["shooting single"], ["integrator rk45"], ["integrator rk45", "shooting single"]],
+)
+def test_imode8_estimates_the_true_rate(no_apmonitor, ext, options):
+    # Exact integration recovers the rate that made the data; collocation (IMODE 5) does not.
+    m, k, x = _estimate(8, options)
+    assert m.options.APPSTATUS == 1
+    assert abs(k.value[0] - 1.3) < 1e-6
+    assert np.allclose(x.value, np.exp(-1.3 * np.array(m.time)), rtol=1e-6)
+    assert m._rust_result.integrator["imode"] == 8
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode8_lobatto_is_the_imode5_estimate(no_apmonitor, ext):
+    m8, k8, _ = _estimate(8, ["integrator lobatto"])
+    m5, k5, _ = _estimate(5)
+    assert abs(k8.value[0] - k5.value[0]) < 1e-9
+    assert abs(k8.value[0] - REF["est_i5"]["k"]) < 1e-8
+    no_apmonitor.assert_clean(m8)
+    no_apmonitor.assert_clean(m5)
+
+
+def _control(imode, options=()):
+    # The probe's model: 2 x' = -x + u, CV x to SP 1, MV u in [-2, 2] with DCOST 0.1.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 11)
+    u = m.MV(0, lb=-2, ub=2)
+    u.STATUS = 1
+    u.DCOST = 0.1
+    x = m.CV(0)
+    x.STATUS = 1
+    x.SP = 1
+    m.options.CV_TYPE = 2
+    m.Equation(2 * x.dt() == -x + u)
+    m.options.IMODE = imode
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    m.solve(disp=False)
+    return m, np.array(u.value), np.array(x.value)
+
+
+def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext):
+    m9, u9, x9 = _control(9, ["integrator lobatto"])
+    m6, u6, x6 = _control(6)
+    assert m9.options.APPSTATUS == 1
+    assert np.allclose(u9, u6, atol=1e-6) and np.allclose(x9, x6, atol=1e-6)
+    assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-6
+    assert np.allclose(u9, REF["ctl_i6"]["u"], atol=1e-4)
+    no_apmonitor.assert_clean(m9)
+    no_apmonitor.assert_clean(m6)
+
+
+def test_imode9_is_optimal_for_the_exact_dynamics(no_apmonitor, ext):
+    from gekko_rust import _native
+    from gekko_rust.model_adapter import extract
+
+    m, u, x = _control(9)
+    t = np.array(m.time)
+    # Each move u_k acts over (t_{k-1}, t_k] (A-36): x_k = u_k + (x_{k-1} - u_k) e^{-h/2}.
+    xa = [x[0]]
+    for k in range(1, len(t)):
+        xa.append(u[k] + (xa[-1] - u[k]) * np.exp(-(t[k] - t[k - 1]) / 2))
+    assert np.allclose(x, xa, atol=1e-8)
+    # The objective of the same problem (IMODE 6 terms on the grid points) as a function of
+    # the moves, through the exact solution; its gradient vanishes where u is inside its
+    # bounds and pushes against the bound where it is not.
+    raw = extract(m)
+    raw["global_options"].update(IMODE=6, NODES=2)
+    c = _native.compile_raw(raw, "evaluate")
+    ix = {n: i for i, n in enumerate(c.variable_names)}
+    p = c.parameter_values
+    xt = np.array(m._rust_result.x)
+
+    def objective(uv):
+        z = xt.copy()
+        xs = z[ix["v1[0]"]]
+        for k in range(1, len(t)):
+            z[ix[f"p1[{k}]"]] = uv[k]
+            xs = uv[k] + (xs - uv[k]) * np.exp(-(t[k] - t[k - 1]) / 2)
+            z[ix[f"v1[{k}]"]] = xs
+            z[ix[f"$v1[{k}.1]"]] = (uv[k] - xs) / 2
+        return c.evaluate_objective(list(z), p)
+
+    assert abs(objective(u) - m.options.OBJFCNVAL) < 1e-6
+    for k in range(1, len(t)):
+        e = np.zeros_like(u)
+        e[k] = 1e-6
+        g = (objective(u + e) - objective(u - e)) / 2e-6
+        if u[k] > 2 - 1e-6:
+            assert g < 0, k
+        else:
+            assert abs(g) < 1e-5, (k, g)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode9_single_and_multiple_shooting_agree(no_apmonitor, ext):
+    ms, us, xs = _control(9, ["shooting single"])
+    mm, um, xm = _control(9, ["shooting multiple"])
+    assert ms._rust_result.integrator["method"].startswith("single")
+    assert mm._rust_result.integrator["method"].startswith("multiple")
+    assert np.allclose(us, um, atol=1e-5) and np.allclose(xs, xm, atol=1e-6)
+    no_apmonitor.assert_clean(ms)
+    no_apmonitor.assert_clean(mm)

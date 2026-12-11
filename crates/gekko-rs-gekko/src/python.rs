@@ -17,6 +17,7 @@ use gekko_rs_core::CompiledModel;
 use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method};
 use gekko_rs_solvers::sequential::sequential_start;
 use gekko_rs_solvers::shooting::{simulate_shooting, Shooting};
+use gekko_rs_solvers::shooting_ocp::{solve_shooting, OcpLayout};
 use gekko_rs_solvers::{Algorithm, LinearSolver, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
@@ -323,6 +324,42 @@ pub struct PyCompiledModel {
     cold: Option<(usize, Option<usize>)>,
     /// IMODE 7: the model is integrated, not solved on the whole horizon (shooting.md §4).
     shooting: Option<ShootPlan>,
+    /// IMODE 8 and 9: the IMODE 5/6 problem solved by shooting (shooting.md §5).
+    ocp: Option<OcpPlan>,
+}
+
+/// How an IMODE 8 or 9 model is solved by shooting.
+struct OcpPlan {
+    dae: Dae,
+    layout: OcpLayout,
+    opts: IntegratorOptions,
+    shooting: Shooting,
+    imode: i64,
+}
+
+fn method_label(m: Method) -> String {
+    match m {
+        Method::Radau => "Radau IIA".to_string(),
+        Method::Rk45 => "Dormand-Prince RK45".to_string(),
+        Method::Collocation(n) => format!("Lobatto collocation steps, NODES={n}"),
+    }
+}
+
+fn shooting_label(s: Shooting) -> &'static str {
+    match s {
+        Shooting::Single => "single",
+        Shooting::Multiple => "multiple",
+    }
+}
+
+impl OcpPlan {
+    fn label(&self) -> String {
+        format!(
+            "{} shooting, {}",
+            shooting_label(self.shooting),
+            method_label(self.opts.method)
+        )
+    }
 }
 
 /// How an IMODE 7 model is integrated and where its values go in the transcribed model.
@@ -341,16 +378,11 @@ struct ShootPlan {
 
 impl ShootPlan {
     fn label(&self) -> String {
-        let m = match self.opts.method {
-            Method::Radau => "Radau IIA".to_string(),
-            Method::Rk45 => "Dormand-Prince RK45".to_string(),
-            Method::Collocation(n) => format!("Lobatto collocation steps, NODES={n}"),
-        };
-        let s = match self.shooting {
-            Shooting::Single => "single",
-            Shooting::Multiple => "multiple",
-        };
-        format!("{s} shooting, {m}")
+        format!(
+            "{} shooting, {}",
+            shooting_label(self.shooting),
+            method_label(self.opts.method)
+        )
     }
 }
 
@@ -996,9 +1028,30 @@ impl PyCompiledModel {
                 algorithm,
                 linear_solver,
             };
-            let r = py
-                .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
-                .map_err(|e| model_error_to_py(py, &e))?;
+            let mut stats = None;
+            let r = match &self.ocp {
+                None => py
+                    .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
+                    .map_err(|e| model_error_to_py(py, &e))?,
+                Some(plan) => {
+                    let (r, st) = py
+                        .allow_threads(|| {
+                            solve_shooting(
+                                &self.diff,
+                                &p,
+                                &x,
+                                &plan.dae,
+                                &plan.layout,
+                                plan.opts,
+                                plan.shooting,
+                                &opts,
+                            )
+                        })
+                        .map_err(|e| model_error_to_py(py, &e))?;
+                    stats = Some(st);
+                    r
+                }
+            };
             let (status, detail) = match &r.status {
                 SolveStatus::Converged => ("converged", None),
                 SolveStatus::MaxIterations => ("max_iterations", None),
@@ -1052,6 +1105,15 @@ impl PyCompiledModel {
                 ))?;
             }
             d.set_item("log", rows)?;
+            if let (Some(plan), Some(st)) = (&self.ocp, stats) {
+                let info = PyDict::new(py);
+                info.set_item("imode", plan.imode)?;
+                info.set_item("method", plan.label())?;
+                info.set_item("steps", st.steps)?;
+                info.set_item("rejected", st.rejected)?;
+                info.set_item("integrations", st.integrations)?;
+                d.set_item("integrator", info)?;
+            }
             Ok(d)
         })
     }
@@ -1080,6 +1142,35 @@ fn compile_raw(
     guarded(|| {
         let raw = raw_from_py(raw)?;
         let purpose = self::purpose(purpose)?;
+        // IMODE 8 and 9 build the IMODE 5 and 6 problems on the grid points (NODES = 2) and
+        // solve them by shooting (shooting.md §5, A-36).
+        let shoot_imode = imode(&raw);
+        let mut ocp_settings = None;
+        let raw = if shoot_imode == 8 || shoot_imode == 9 {
+            let mut diags = Vec::new();
+            let set = shooting_settings(&raw, &mut diags);
+            if !diags.is_empty() {
+                return Err(model_error_to_py(py, &CoreError { diagnostics: diags }));
+            }
+            let nodes = raw
+                .global_options
+                .get("NODES")
+                .and_then(crate::raw::OptionValue::as_f64)
+                .unwrap_or(2.0) as usize;
+            ocp_settings = Some((set, nodes));
+            let mut r = raw.clone();
+            r.global_options.insert(
+                "IMODE".into(),
+                crate::raw::OptionValue::Int(shoot_imode - 3),
+            );
+            r.global_options
+                .insert("NODES".into(), crate::raw::OptionValue::Int(2));
+            r.solver_options.clear();
+            r
+        } else {
+            raw
+        };
+        let mut ocp: Option<OcpPlan> = None;
         let aliases = connection_aliases(&raw);
         let mut cold: Option<(usize, Option<usize>)> = None;
         let mut seq_x0: Option<Vec<f64>> = None;
@@ -1194,6 +1285,30 @@ fn compile_raw(
                 biases,
                 references,
             };
+            if let Some((set, nodes)) = &ocp_settings {
+                let dae = Dae::new(&lowered).map_err(|e| model_error_to_py(py, &e))?;
+                let method = match set.integrator.as_str() {
+                    "rk45" => Method::Rk45,
+                    "lobatto" => Method::Collocation(*nodes),
+                    _ => Method::Radau,
+                };
+                ocp = Some(OcpPlan {
+                    dae,
+                    layout: OcpLayout::new(&lowered, &t, raw.time.as_deref().unwrap_or_default()),
+                    opts: IntegratorOptions {
+                        method,
+                        rtol: set.rtol,
+                        atol: set.atol,
+                        ..IntegratorOptions::default()
+                    },
+                    shooting: if set.multiple {
+                        Shooting::Multiple
+                    } else {
+                        Shooting::Single
+                    },
+                    imode: shoot_imode,
+                });
+            }
             if imode(&raw) == 7 {
                 let set = shooting_settings(&raw, &mut Vec::new());
                 let dae = Dae::new(&lowered).map_err(|e| model_error_to_py(py, &e))?;
@@ -1254,6 +1369,7 @@ fn compile_raw(
             dynamic,
             cold,
             shooting,
+            ocp,
         })
     })
 }

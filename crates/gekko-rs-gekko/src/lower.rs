@@ -445,9 +445,13 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
         .get("IMODE")
         .and_then(OptionValue::as_f64)
         .unwrap_or(3.0) as i64;
-    // IMODE 7 builds the IMODE 4 problem; the adapter integrates it instead of solving it on the
-    // whole horizon at once (shooting.md §4, A-35).
-    let imode = if imode == 7 { 4 } else { imode };
+    // IMODE 7, 8 and 9 build the IMODE 4, 5 and 6 problems; the binding integrates them or
+    // solves them by shooting instead of on the whole horizon at once (shooting.md, A-35, A-36).
+    let imode = if SHOOTING_IMODES.contains(&imode) {
+        imode - 3
+    } else {
+        imode
+    };
     let dynamic = !STEADY_IMODES.contains(&imode);
     let first_solve = global(raw, "CYCLECOUNT").unwrap_or(0.0) == 0.0;
     let n_time = raw.time.as_ref().map_or(0, Vec::len);
@@ -472,7 +476,7 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
     if !SUPPORTED_IMODES.contains(&imode) {
         diags.push(
             unsupported(
-                format!("IMODE={imode} is not supported yet (supported: 1 to 7)"),
+                format!("IMODE={imode} is not supported yet (supported: 1 to 9)"),
                 &format!("imode.{imode}"),
             )
             .entity("m.options.IMODE"),
@@ -3098,7 +3102,8 @@ mod tests {
     #[test]
     fn imode_and_arrays() {
         let mut r = base();
-        r.global_options.insert("IMODE".into(), OptionValue::Int(8));
+        r.global_options
+            .insert("IMODE".into(), OptionValue::Int(10));
         let mut v = var("x", 0.0);
         v.value = RawValue::Array(vec![1.0, 2.0]);
         r.variables = vec![v];
@@ -3106,7 +3111,7 @@ mod tests {
         assert!(e
             .diagnostics
             .iter()
-            .any(|d| d.feature.as_deref() == Some("imode.8")));
+            .any(|d| d.feature.as_deref() == Some("imode.10")));
         r.global_options.insert("IMODE".into(), OptionValue::Int(1));
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);

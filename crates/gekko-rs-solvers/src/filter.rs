@@ -1119,6 +1119,84 @@ pub fn solve(
     unreachable!("the last round returns")
 }
 
+/// Result of [`solve_nlp`].
+#[derive(Clone, Debug)]
+pub struct NlpReport {
+    /// Termination status (as in [`SolveReport`]).
+    pub status: SolveStatus,
+    /// Last accepted iterate.
+    pub z: Vec<f64>,
+    /// Objective at `z`, without the NLP's own scaling.
+    pub objective: f64,
+    /// Equality-constraint multipliers of the unscaled problem.
+    pub lambda: Vec<f64>,
+    /// Iterations, including those of restoration phases.
+    pub iterations: usize,
+    /// Number of restoration phases.
+    pub restorations: usize,
+    /// `‖g(z)‖∞`.
+    pub primal_infeasibility: f64,
+    /// Per-iteration log (when `opts.log`).
+    pub log: Vec<IterationRecord>,
+}
+
+/// Solve a general [`Nlp`] (not a compiled model) with the filter method from `z0`, moved
+/// strictly inside the bounds first. Used by the shooting NLPs of [`crate::shooting`]; the
+/// objective is scaled only by the NLP's own [`Nlp::objective_scale`].
+pub fn solve_nlp(
+    nlp: &mut dyn Nlp,
+    z0: &[f64],
+    opts: &SolveOptions,
+) -> Result<NlpReport, ModelError> {
+    let mut z = z0.to_vec();
+    push_inside(&mut z, nlp.lower(), nlp.upper());
+    let mult = |b: &[f64]| -> Vec<f64> {
+        b.iter()
+            .map(|v| if v.is_finite() { 1.0 } else { 0.0 })
+            .collect()
+    };
+    let (vl, vu) = (mult(nlp.lower()), mult(nlp.upper()));
+    let mut ctx = Ctx {
+        start: Instant::now(),
+        iter: 0,
+        log: Vec::new(),
+        restorations: 0,
+    };
+    let st = Start {
+        z,
+        lambda: None,
+        vl,
+        vu,
+        mu: MU0,
+    };
+    let o = run(nlp, st, opts, &mut ctx, None)?;
+    let status = match o.exit {
+        Exit::Converged => SolveStatus::Converged,
+        Exit::MaxIterations => SolveStatus::MaxIterations,
+        Exit::TimeLimit => SolveStatus::TimeLimit,
+        Exit::LineSearchFailed => SolveStatus::LineSearchFailed,
+        Exit::RegularizationFailed => SolveStatus::RegularizationFailed,
+        Exit::Diverged => SolveStatus::Diverged,
+        Exit::LinearSolverFailed(s) => SolveStatus::LinearSolverFailed(s),
+        Exit::LocallyInfeasible => SolveStatus::LocallyInfeasible,
+        Exit::RestorationFailed | Exit::Returned => SolveStatus::RestorationFailed,
+    };
+    let scale = nlp.objective_scale();
+    let objective = nlp.objective(&o.z)? / scale;
+    let mut g = vec![0.0; nlp.m()];
+    nlp.constraints(&o.z, &mut g)?;
+    Ok(NlpReport {
+        status,
+        objective,
+        lambda: o.lambda.iter().map(|v| v / scale).collect(),
+        z: o.z,
+        iterations: ctx.iter,
+        restorations: ctx.restorations,
+        primal_infeasibility: inf_norm(&g),
+        log: ctx.log,
+    })
+}
+
 fn solve_once(
     d: &DiffModel,
     x0: Option<&[f64]>,

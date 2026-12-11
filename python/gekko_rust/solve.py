@@ -168,10 +168,16 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
         print(f" COLDSTART=2: sequential start over {n} interval(s), {state}")
     if res.integrator is not None:
         it = res.integrator
-        print(
-            f" IMODE 7: integrated by {it['method']} ({it['steps']} steps, {it['rejected']}"
-            f" rejected, {it['newton_iterations']} Newton iterations on continuity)"
-        )
+        if "imode" in it:
+            print(
+                f" IMODE {it['imode']}: solved by {it['method']} ({it['integrations']} horizon"
+                f" integrations, {it['steps']} steps, {it['rejected']} rejected)"
+            )
+        else:
+            print(
+                f" IMODE 7: integrated by {it['method']} ({it['steps']} steps, {it['rejected']}"
+                f" rejected, {it['newton_iterations']} Newton iterations on continuity)"
+            )
     if res.retry is not None:
         rt = res.retry
         start = "solved" if rt["sequential_status"] == "converged" else rt["sequential_status"]
