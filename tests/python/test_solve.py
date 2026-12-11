@@ -338,7 +338,7 @@ def test_max_iter_is_a_failure(no_apmonitor):
 @pytest.mark.parametrize(
     "build, feature",
     [
-        (lambda m: setattr(m.options, "IMODE", 7), "imode.7"),
+        (lambda m: setattr(m.options, "IMODE", 8), "imode.8"),
         (lambda m: m.Var(1, integer=True), "entity.integer"),
         (lambda m: m.MV(1), "entity.mv"),
         (lambda m: setattr(m, "solver_options", ["max_iter 10"]), "model.solver_options"),

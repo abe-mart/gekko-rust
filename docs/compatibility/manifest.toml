@@ -947,9 +947,21 @@ limitations = "Measurement terms at the collocation nodes after t_0 (A-24); cycl
 id = "imode.7"
 category = "mode"
 gekko_api = "IMODE=7"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 8
-tests = []
+tests = [
+  "tests/python/test_sequential.py::test_lobatto_reproduces_apmonitor_imode7",
+  "tests/python/test_sequential.py::test_adaptive_integration_is_the_ode_solution",
+  "tests/python/test_sequential.py::test_inputs_are_held_over_each_interval",
+  "tests/python/test_sequential.py::test_oscillator_single_and_multiple_shooting",
+  "tests/python/test_sequential.py::test_a_crossed_bound_fails_the_solve",
+  "tests/python/test_sequential.py::test_a_fixed_point_is_rejected",
+  "crates/gekko-rs-solvers/src/integrate.rs::interval_sensitivities_match_finite_differences",
+  "crates/gekko-rs-solvers/src/integrate.rs::stiff_system_radau_takes_few_steps",
+  "crates/gekko-rs-solvers/src/integrate.rs::index1_dae_has_its_closed_form",
+  "crates/gekko-rs-solvers/src/shooting.rs::single_and_multiple_shooting_agree_with_the_closed_form",
+]
+limitations = "Integrated by single (default) or multiple shooting with adaptive Radau IIA (default), RK45, or GEKKO's collocation stepped per interval ('integrator lobatto', APMonitor's IMODE 7 values) via m.solver_options (A-35, shooting.md). Adaptive results are the ODE solution, so they differ from APMonitor's by its collocation error; algebraic values at t_0 are made consistent. Bounds and inequalities are checked, not imposed. Values fixed at a time point, connections between points, periodic objects and pwl of a free input are rejected"
 
 [[feature]]
 id = "imode.8"

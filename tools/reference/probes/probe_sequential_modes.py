@@ -1,7 +1,7 @@
 """Reference-environment probe: APMonitor IMODE 4 vs 7 (and 5/8, 6/9) on tiny models.
 
 Runs APMonitor, so only in the separately labeled reference environment (SPEC section 15.2), never in
-CI. Output frozen as tests/fixtures/reference/local/sequential-modes.json (A-35):
+CI. Output frozen as tests/fixtures/reference/local/probes/sequential-modes.json (A-35):
 ``python -I probe_sequential_modes.py out.json``.
 """
 

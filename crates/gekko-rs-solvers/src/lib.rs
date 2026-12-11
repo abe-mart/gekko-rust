@@ -25,6 +25,7 @@ pub mod ipm;
 mod kkt;
 pub mod nlp;
 pub mod sequential;
+pub mod shooting;
 
 pub use ipm::{
     solve, solve_from, Algorithm, IterationRecord, LinearSolver, SolveOptions, SolveReport,

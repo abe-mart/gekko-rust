@@ -7,14 +7,16 @@
 
 use crate::lower::{
     check, cold_start, connection_aliases, data_rows, imode, lower, lower_dynamic_parts,
-    next_reference_start, LowerPurpose,
+    next_reference_start, shooting_settings, LowerPurpose,
 };
 use crate::parser::parse_expression;
 use crate::raw::*;
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
+use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method};
 use gekko_rs_solvers::sequential::sequential_start;
+use gekko_rs_solvers::shooting::{simulate_shooting, Shooting};
 use gekko_rs_solvers::{Algorithm, LinearSolver, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
@@ -319,6 +321,37 @@ pub struct PyCompiledModel {
     aliases: Vec<(String, String)>,
     dynamic: Option<Dynamic>,
     cold: Option<(usize, Option<usize>)>,
+    /// IMODE 7: the model is integrated, not solved on the whole horizon (shooting.md §4).
+    shooting: Option<ShootPlan>,
+}
+
+/// How an IMODE 7 model is integrated and where its values go in the transcribed model.
+struct ShootPlan {
+    dae: Dae,
+    time: Vec<f64>,
+    /// Transcribed variable index of every original variable at every grid point.
+    var_grid: Vec<Vec<usize>>,
+    /// Transcribed parameter index of every original parameter at every grid point.
+    par_grid: Vec<Vec<usize>>,
+    /// Original variable bounds, for the check of the result.
+    bounds: Vec<(String, f64, f64)>,
+    opts: IntegratorOptions,
+    shooting: Shooting,
+}
+
+impl ShootPlan {
+    fn label(&self) -> String {
+        let m = match self.opts.method {
+            Method::Radau => "Radau IIA".to_string(),
+            Method::Rk45 => "Dormand-Prince RK45".to_string(),
+            Method::Collocation(n) => format!("Lobatto collocation steps, NODES={n}"),
+        };
+        let s = match self.shooting {
+            Shooting::Single => "single",
+            Shooting::Multiple => "multiple",
+        };
+        format!("{s} shooting, {m}")
+    }
 }
 
 /// `(cv, measurements, prior, node variable indices)`, one entry per collocation node.
@@ -346,6 +379,161 @@ impl PyCompiledModel {
             x.unwrap_or_else(|| self.x0.clone()),
             p.unwrap_or_else(|| self.p0.clone()),
         )
+    }
+
+    /// IMODE 7: integrate the model (shooting.md §4) from the values at `t_0` in `x` with the
+    /// inputs in `p`, write the grid values into a copy of `x`, and check variable bounds and
+    /// inequalities at every grid point after `t_0` to `tol`. A bound or inequality the
+    /// trajectory crosses fails the solve: an integrator does not impose it.
+    fn shoot<'py>(
+        &self,
+        py: Python<'py>,
+        plan: &ShootPlan,
+        x: &[f64],
+        p: &[f64],
+        tol: f64,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let started = std::time::Instant::now();
+        let nv = plan.var_grid.len();
+        let n = plan.time.len();
+        let s0: Vec<f64> = (0..nv).map(|i| x[plan.var_grid[i][0]]).collect();
+        let guess: Vec<Vec<f64>> = (0..n)
+            .map(|k| (0..nv).map(|i| x[plan.var_grid[i][k]]).collect())
+            .collect();
+        let inputs: Vec<Vec<f64>> = plan
+            .par_grid
+            .iter()
+            .map(|ix| ix.iter().map(|&j| p[j]).collect())
+            .collect();
+        let res = py.allow_threads(|| {
+            simulate_shooting(
+                &plan.dae,
+                &plan.time,
+                &s0,
+                &guess,
+                &inputs,
+                &[],
+                &plan.opts,
+                plan.shooting,
+            )
+        });
+        let mut xo = x.to_vec();
+        let mut primal = 0.0f64;
+        let (status, message, newton, steps, rejected) = match res {
+            Err(e) => (
+                "integration_failed",
+                format!("integration failed at t = {}: {}", e.t, e.message),
+                0,
+                0,
+                0,
+            ),
+            Ok(r) => {
+                let sim = &r.simulation;
+                for (k, vals) in sim.values.iter().enumerate() {
+                    for (i, v) in vals.iter().enumerate() {
+                        xo[plan.var_grid[i][k]] = *v;
+                    }
+                }
+                let res_model = &plan.dae.residual;
+                let mut ws = plan.dae.workspace();
+                let mut violation: Option<String> = None;
+                'grid: for k in 1..n {
+                    for (i, (name, lo, hi)) in plan.bounds.iter().enumerate() {
+                        let v = sim.values[k][i];
+                        if v < lo - tol * (1.0 + lo.abs()) || v > hi + tol * (1.0 + hi.abs()) {
+                            violation = Some(format!(
+                                "{name} = {v} at t = {} is outside its bounds [{lo}, {hi}]",
+                                plan.time[k]
+                            ));
+                            break 'grid;
+                        }
+                    }
+                    let mut col = sim.values[k].clone();
+                    col.extend_from_slice(&sim.rates[k]);
+                    col.extend(inputs.iter().map(|v| v[k]));
+                    let rows = plan
+                        .dae
+                        .rows_at(&col, &mut ws)
+                        .map_err(|e| model_error_to_py(py, &e))?;
+                    let cons = res_model.model.constraints.as_slice();
+                    for (q, v) in rows.iter().enumerate() {
+                        let c = &cons[q];
+                        if q < res_model.n_equations {
+                            primal = primal.max(v.abs());
+                        } else if *v < c.lower - tol * (1.0 + c.lower.abs())
+                            || *v > c.upper + tol * (1.0 + c.upper.abs())
+                        {
+                            violation = Some(format!(
+                                "{} does not hold at t = {} (value {v}, bounds [{}, {}])",
+                                c.origin.label, plan.time[k], c.lower, c.upper
+                            ));
+                            break 'grid;
+                        }
+                    }
+                }
+                match violation {
+                    Some(v) => (
+                        "bound_violated",
+                        format!("IMODE 7 ({}): {v}", plan.label()),
+                        r.newton_iterations,
+                        sim.steps,
+                        sim.rejected,
+                    ),
+                    None => (
+                        "converged",
+                        format!(
+                            "IMODE 7 ({}): {} steps, {} rejected",
+                            plan.label(),
+                            sim.steps,
+                            sim.rejected
+                        ),
+                        r.newton_iterations,
+                        sim.steps,
+                        sim.rejected,
+                    ),
+                }
+            }
+        };
+        let compiled = self.diff.compiled();
+        let ncon = compiled.model().constraints.len();
+        let nvar = xo.len();
+        let (inter, inter_err) = compiled
+            .evaluate_intermediates_lenient(&xo, p)
+            .map_err(|e| model_error_to_py(py, &e))?;
+        let d = PyDict::new(py);
+        d.set_item("status", status)?;
+        d.set_item("success", status == "converged")?;
+        d.set_item("message", message)?;
+        d.set_item(
+            "objective",
+            compiled.evaluate_objective(&xo, p).unwrap_or(0.0),
+        )?;
+        d.set_item(
+            "constraints",
+            compiled
+                .evaluate_constraints(&xo, p)
+                .unwrap_or_else(|_| vec![f64::NAN; ncon]),
+        )?;
+        d.set_item("x", xo)?;
+        d.set_item("lambda", vec![0.0; ncon])?;
+        d.set_item("z_lower", vec![0.0; nvar])?;
+        d.set_item("z_upper", vec![0.0; nvar])?;
+        d.set_item("intermediates", inter)?;
+        d.set_item("intermediates_error", inter_err.map(|e| e.to_string()))?;
+        d.set_item("iterations", newton)?;
+        d.set_item("primal_infeasibility", primal)?;
+        d.set_item("dual_infeasibility", 0.0)?;
+        d.set_item("complementarity", 0.0)?;
+        d.set_item("scaled_error", primal)?;
+        d.set_item("solve_time", started.elapsed().as_secs_f64())?;
+        d.set_item("log", PyList::empty(py))?;
+        let info = PyDict::new(py);
+        info.set_item("method", plan.label())?;
+        info.set_item("steps", steps)?;
+        info.set_item("rejected", rejected)?;
+        info.set_item("newton_iterations", newton)?;
+        d.set_item("integrator", info)?;
+        Ok(d)
     }
 }
 
@@ -415,6 +603,12 @@ impl PyCompiledModel {
     #[getter]
     fn cold_start(&self) -> Option<(usize, Option<usize>)> {
         self.cold
+    }
+
+    /// IMODE 7: the shooting method and integrator (shooting.md §6), `None` otherwise.
+    #[getter]
+    fn shooting(&self) -> Option<String> {
+        self.shooting.as_ref().map(ShootPlan::label)
     }
 
     /// IMODE 5: `(cv, measurements, prior, node variable indices)` of each measured CV on this
@@ -791,6 +985,9 @@ impl PyCompiledModel {
                     )))
                 }
             };
+            if let Some(plan) = &self.shooting {
+                return self.shoot(py, plan, &x, &p, tol);
+            }
             let opts = SolveOptions {
                 tol,
                 max_iter,
@@ -886,6 +1083,7 @@ fn compile_raw(
         let aliases = connection_aliases(&raw);
         let mut cold: Option<(usize, Option<usize>)> = None;
         let mut seq_x0: Option<Vec<f64>> = None;
+        let mut shooting: Option<ShootPlan> = None;
         let (model, dynamic) = if [1, 3].contains(&imode(&raw)) {
             let m = lower(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
             (m, None)
@@ -996,6 +1194,46 @@ fn compile_raw(
                 biases,
                 references,
             };
+            if imode(&raw) == 7 {
+                let set = shooting_settings(&raw, &mut Vec::new());
+                let dae = Dae::new(&lowered).map_err(|e| model_error_to_py(py, &e))?;
+                let nodes = raw
+                    .global_options
+                    .get("NODES")
+                    .and_then(crate::raw::OptionValue::as_f64)
+                    .unwrap_or(2.0) as usize;
+                let method = match set.integrator.as_str() {
+                    "rk45" => Method::Rk45,
+                    "lobatto" => Method::Collocation(nodes),
+                    _ => Method::Radau,
+                };
+                shooting = Some(ShootPlan {
+                    dae,
+                    time: raw.time.clone().unwrap_or_default(),
+                    var_grid: t.variables.iter().map(|v| index(v)).collect(),
+                    par_grid: t
+                        .parameters
+                        .iter()
+                        .map(|v| v.iter().map(|i| i.index()).collect())
+                        .collect(),
+                    bounds: lowered
+                        .variables
+                        .values()
+                        .map(|v| (v.name.clone(), v.lower, v.upper))
+                        .collect(),
+                    opts: IntegratorOptions {
+                        method,
+                        rtol: set.rtol,
+                        atol: set.atol,
+                        ..IntegratorOptions::default()
+                    },
+                    shooting: if set.multiple {
+                        Shooting::Multiple
+                    } else {
+                        Shooting::Single
+                    },
+                });
+            }
             (t.model, Some(d))
         };
         let x0 = match seq_x0 {
@@ -1015,6 +1253,7 @@ fn compile_raw(
             aliases,
             dynamic,
             cold,
+            shooting,
         })
     })
 }

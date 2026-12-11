@@ -95,6 +95,9 @@ class RustSolveResult:
         # Dynamic modes (IMODE 4): the time grid and each GEKKO entity's values on it.
         # COLDSTART = 2: (intervals solved one at a time, interval that failed), else None.
         self.cold_start = getattr(compiled, "cold_start", None)
+        # IMODE 7 (shooting.md): method, integrator steps, rejected steps and Newton iterations
+        # on the continuity conditions (multiple shooting); None for the other modes.
+        self.integrator: dict | None = report.get("integrator")
         # IMODE 4 retry from the sequential start (A-31): the first attempt's status and
         # iterations, or None when there was no retry.
         self.retry: dict | None = None
@@ -163,6 +166,12 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
         n, failed = cold
         state = f"stopped at interval {failed}" if failed is not None else "all converged"
         print(f" COLDSTART=2: sequential start over {n} interval(s), {state}")
+    if res.integrator is not None:
+        it = res.integrator
+        print(
+            f" IMODE 7: integrated by {it['method']} ({it['steps']} steps, {it['rejected']}"
+            f" rejected, {it['newton_iterations']} Newton iterations on continuity)"
+        )
     if res.retry is not None:
         rt = res.retry
         start = "solved" if rt["sequential_status"] == "converged" else rt["sequential_status"]

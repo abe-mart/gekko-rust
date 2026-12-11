@@ -1,6 +1,7 @@
 # Sequential modes by shooting (IMODE 7, 8, 9) — specification
 
-Status: **draft, Phase 8** (2026-12-09). Owner's decision (2026-12-09): IMODE 7–9 are shooting
+Status: **Phase 8 in progress** (2026-12-10). Done: integrators (§3) and IMODE 7 (§4, contracts
+A-35). Open: IMODE 8 and 9 (§5). Owner's decision (2026-12-09): IMODE 7–9 are shooting
 methods, not collocation; support both single and multiple shooting.
 
 ## 1. What GEKKO and APMonitor document
@@ -9,7 +10,7 @@ imode.rst lists IMODE 7, 8 and 9 as the sequential counterparts of simulation (4
 and control (6): the model is integrated through time instead of solved on the whole horizon at
 once. It names no integrator. A probe of local APMonitor
 (`tools/reference/probes/probe_sequential_modes.py`, frozen as
-`tests/fixtures/reference/local/sequential-modes.json`) shows:
+`tests/fixtures/reference/local/probes/sequential-modes.json`) shows:
 
 - IMODE 7 returns IMODE 4's values to every printed digit for NODES 2, 3 and 4, a slow and a stiff
   decay: APMonitor steps through the horizon with the same Gauss–Lobatto collocation, one interval

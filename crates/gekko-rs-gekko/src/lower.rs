@@ -374,7 +374,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     let mut diags: Vec<Diagnostic> = Vec::new();
     let s = model_checks(raw, &mut diags)?;
     let ob = collect_objects(raw, &s, &mut diags);
-    if purpose == LowerPurpose::Solve && !raw.solver_options.is_empty() {
+    if purpose == LowerPurpose::Solve && SHOOTING_IMODES.contains(&imode(raw)) {
+        shooting_settings(raw, &mut diags);
+    } else if purpose == LowerPurpose::Solve && !raw.solver_options.is_empty() {
         diags.push(
             unsupported("m.solver_options (APOPT/IPOPT option strings) are not forwarded to the Rust solvers", "model.solver_options")
                 .remedy("remove m.solver_options"),
@@ -443,6 +445,9 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
         .get("IMODE")
         .and_then(OptionValue::as_f64)
         .unwrap_or(3.0) as i64;
+    // IMODE 7 builds the IMODE 4 problem; the adapter integrates it instead of solving it on the
+    // whole horizon at once (shooting.md §4, A-35).
+    let imode = if imode == 7 { 4 } else { imode };
     let dynamic = !STEADY_IMODES.contains(&imode);
     let first_solve = global(raw, "CYCLECOUNT").unwrap_or(0.0) == 0.0;
     let n_time = raw.time.as_ref().map_or(0, Vec::len);
@@ -467,7 +472,7 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
     if !SUPPORTED_IMODES.contains(&imode) {
         diags.push(
             unsupported(
-                format!("IMODE={imode} is not supported yet (supported: 1 to 6)"),
+                format!("IMODE={imode} is not supported yet (supported: 1 to 7)"),
                 &format!("imode.{imode}"),
             )
             .entity("m.options.IMODE"),
@@ -1906,6 +1911,62 @@ pub fn data_rows(raw: &RawModel) -> usize {
     changed.or_else(|| rows(false)).unwrap_or(1)
 }
 
+/// The sequential (shooting) modes (shooting.md).
+pub const SHOOTING_IMODES: [i64; 3] = [7, 8, 9];
+
+/// How a sequential mode is solved: `m.solver_options` strings on the Rust path (shooting.md §6).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ShootingSettings {
+    /// Multiple shooting (`shooting multiple`) instead of single shooting.
+    pub multiple: bool,
+    /// `radau`, `rk45` or `lobatto` (GEKKO's collocation with NODES, one step per interval).
+    pub integrator: String,
+    /// Relative tolerance of the adaptive integrators.
+    pub rtol: f64,
+    /// Absolute tolerance of the adaptive integrators.
+    pub atol: f64,
+}
+
+/// The shooting settings of a sequential mode, with their defaults (single shooting for
+/// IMODE 7, multiple for 8 and 9; Radau IIA; rtol 1e-8, atol 1e-10). Strings that are not a
+/// shooting option are reported in `diags`.
+pub fn shooting_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> ShootingSettings {
+    let mut s = ShootingSettings {
+        multiple: imode(raw) != 7,
+        integrator: "radau".into(),
+        rtol: 1e-8,
+        atol: 1e-10,
+    };
+    for opt in &raw.solver_options {
+        let words: Vec<&str> = opt.split_whitespace().collect();
+        let bad = |what: &str| {
+            unsupported(
+                format!("m.solver_options entry {opt:?}: {what}"),
+                "model.solver_options",
+            )
+            .entity("m.solver_options")
+            .remedy("use 'shooting single|multiple', 'integrator radau|rk45|lobatto', 'integrator_rtol <x>' or 'integrator_atol <x>'")
+        };
+        match words.as_slice() {
+            ["shooting", "single"] => s.multiple = false,
+            ["shooting", "multiple"] => s.multiple = true,
+            ["integrator", m @ ("radau" | "rk45" | "lobatto")] => s.integrator = m.to_string(),
+            [key @ ("integrator_rtol" | "integrator_atol"), v] => match v.parse::<f64>() {
+                Ok(x) if x > 0.0 && x.is_finite() => {
+                    if *key == "integrator_rtol" {
+                        s.rtol = x
+                    } else {
+                        s.atol = x
+                    }
+                }
+                _ => diags.push(bad("the tolerance must be a positive number")),
+            },
+            _ => diags.push(bad("not an option of the Rust shooting methods")),
+        }
+    }
+    s
+}
+
 /// The IMODE of a raw model (GEKKO's default is 3).
 pub fn imode(raw: &RawModel) -> i64 {
     raw.global_options
@@ -3037,7 +3098,7 @@ mod tests {
     #[test]
     fn imode_and_arrays() {
         let mut r = base();
-        r.global_options.insert("IMODE".into(), OptionValue::Int(7));
+        r.global_options.insert("IMODE".into(), OptionValue::Int(8));
         let mut v = var("x", 0.0);
         v.value = RawValue::Array(vec![1.0, 2.0]);
         r.variables = vec![v];
@@ -3045,7 +3106,7 @@ mod tests {
         assert!(e
             .diagnostics
             .iter()
-            .any(|d| d.feature.as_deref() == Some("imode.7")));
+            .any(|d| d.feature.as_deref() == Some("imode.8")));
         r.global_options.insert("IMODE".into(), OptionValue::Int(1));
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);
