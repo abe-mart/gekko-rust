@@ -82,6 +82,35 @@ carried over from Phase 6.
 4. Still open from earlier phases: P0-15 (remaining object parsers), P4-C, P5-M,
    CV_WGT_SLOPE.
 
+## Close-out (2026-12-09)
+
+Re-running every recorded cycle on main before Phase 8 turned up two fixes:
+
+- **Square systems (filter-line-search.md §6, deviation 6, 7d7aae9).** When a simulation
+  reached a feasible point and the line search then failed, it was reported as a failure.
+  Now that case counts as converged if the system is square (n = m). Result: mhe_example
+  IMODE 4 goes from 49/50 to 50/50 calls.
+- **IMODE 2 with a new number of rows on a later solve (A-34, 55b5897).** The rows now come
+  from the arrays that changed. Result: test_regression model 1 solves both calls.
+
+Recorded cycles after the close-out (local APMonitor, `tools/reference/chain_cycles.py`):
+
+| Example | Mode | Calls that agree |
+|---|---|---|
+| mhe_example | IMODE 4 | 50/50 |
+| hw_MHEandMPC | IMODE 5 | 48/50 (1.2e-4) |
+| mhe_example | IMODE 5 | 46/50 |
+| mpc_closedloop | IMODE 6 | 19/50 (4.3e-5) |
+| mpc_nonlinear | IMODE 6 | 58/60 |
+
+Unchanged: hw_HIV and hw_HIV_test call 2 (known gap 1) and test_pwl_fit (A-32). Still blocked
+by objects (Phase 9): if3_test and max_function (integer variables, `max2`/`min2`) and
+test_vsum (`vsum`). On test_regression call 1 the Rust objective is 59.45 and APMonitor's is
+5.25, a different local optimum. APMonitor's call 2 objective could not be reproduced
+(A-34), so only the values are compared there.
+
+Phase 7 is closed; the gaps listed above carry forward.
+
 ## Recommended next task
 
 hw_HIV call 2 needs a robustness change other than scaling (for example a better multiplier
