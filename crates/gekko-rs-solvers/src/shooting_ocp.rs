@@ -20,10 +20,14 @@
 //! meaning), and an eliminated variable with a finite bound becomes a row `x_e − s = 0` with a
 //! bounded slack. Inequality rows get slacks as in [`crate::nlp::ModelNlp`].
 //!
-//! The Lagrangian Hessian is a damped BFGS approximation over the free variables (Nocedal &
-//! Wright, *Numerical Optimization*, 2nd ed., Procedure 18.2, with the Shanno–Phua initial
-//! scaling, eq. 6.20), restarted when the objective factor σ changes (entering or leaving
-//! feasibility restoration). The BFGS update follows the cloud prototype of this module
+//! The Lagrangian Hessian is a damped BFGS approximation (Nocedal & Wright, *Numerical
+//! Optimization*, 2nd ed., Procedure 18.2, with the Shanno–Phua initial scaling, eq. 6.20),
+//! restarted when the objective factor σ changes (entering or leaving feasibility restoration).
+//! It is dense only on the columns where the Lagrangian can be nonlinear: from the structural
+//! pattern (T's Hessian pattern mapped through the dependencies of the eliminated variables),
+//! ℓ₁ slacks and other columns that enter only linearly get none, which keeps the KKT matrix
+//! sparse. [`HessianMode::FiniteDifference`] instead differences the exact Lagrangian gradient
+//! along column groups of that pattern (Curtis, Powell & Reid 1974). The BFGS update follows the cloud prototype of this module
 //! (2026-12-10).
 
 #![allow(clippy::needless_range_loop)]
@@ -131,6 +135,16 @@ struct Eval {
     sens: Option<(Vec<f64>, Vec<f64>)>,
 }
 
+/// Approximation of the Lagrangian Hessian of the shooting NLP.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HessianMode {
+    /// Damped BFGS, dense on the columns where the Lagrangian can be nonlinear.
+    Bfgs,
+    /// Forward differences of the exact Lagrangian gradient along grouped columns, on the
+    /// structural pattern of the Hessian.
+    FiniteDifference,
+}
+
 struct Bfgs {
     sigma: f64,
     b: Vec<f64>,
@@ -166,6 +180,15 @@ pub struct ShootingOcp<'a> {
     hi: Vec<f64>,
     jac_struct: Vec<(usize, usize)>,
     hess_struct: Vec<(usize, usize)>,
+    /// How the Lagrangian Hessian is approximated.
+    hess_mode: HessianMode,
+    /// Size of the BFGS matrix (`nl_cols.len()`).
+    nb: usize,
+    /// Columns where the Lagrangian can be nonlinear (the BFGS matrix lives on them).
+    nl_cols: Vec<usize>,
+    /// Column groups of the finite-difference Hessian: no row of the pattern has two columns
+    /// of one group (Curtis, Powell & Reid 1974).
+    colors: Vec<Vec<usize>>,
     /// Columns of `w` each eliminated variable depends on.
     elim_dep: Vec<Vec<usize>>,
     /// Columns of `w` each continuity row depends on.
@@ -188,6 +211,7 @@ pub struct ShootingOcp<'a> {
 
 impl<'a> ShootingOcp<'a> {
     /// The NLP for `T = d` with parameters `p`, starting from the `T` point `x0`.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         d: &'a DiffModel,
         p: &[f64],
@@ -196,6 +220,7 @@ impl<'a> ShootingOcp<'a> {
         lay: &'a OcpLayout,
         iopts: IntegratorOptions,
         shooting: Shooting,
+        hess_mode: HessianMode,
     ) -> Result<Self, ModelError> {
         let model = d.compiled().model();
         let nt = model.variables.len();
@@ -388,11 +413,77 @@ impl<'a> ShootingOcp<'a> {
                 jac_struct.push((m0 + j, c));
             }
         }
-        let mut hess_struct = Vec::with_capacity(nw * (nw + 1) / 2);
-        for i in 0..nw {
-            for j in 0..=i {
-                hess_struct.push((i, j));
+        // Structural pattern of the reduced Lagrangian Hessian: a pair of T variables coupled
+        // in T's Hessian couples their columns (an eliminated variable stands for the columns
+        // it depends on), and an eliminated variable is a nonlinear function of its columns.
+        let cols_of = |v: usize| -> Vec<usize> {
+            if let Some(c) = col_of[v] {
+                vec![c]
+            } else if let Some(e) = elim_of[v] {
+                elim_dep[e].clone()
+            } else {
+                Vec::new()
             }
+        };
+        let mut pairs = std::collections::BTreeSet::new();
+        let mut add = |a: &[usize], b: &[usize]| {
+            for &i in a {
+                for &j in b {
+                    pairs.insert((i.max(j), i.min(j)));
+                }
+            }
+        };
+        let hp = d.hessian_pattern();
+        for r in 0..hp.nrows {
+            let a = cols_of(r);
+            for q in hp.row_ptr[r]..hp.row_ptr[r + 1] {
+                add(&a, &cols_of(hp.col_idx[q] as usize));
+            }
+        }
+        for dep in &elim_dep {
+            add(dep, dep);
+        }
+        let mut nl_cols: Vec<usize> = pairs.iter().flat_map(|&(i, j)| [i, j]).collect();
+        nl_cols.sort_unstable();
+        nl_cols.dedup();
+        let hess_struct: Vec<(usize, usize)> = match hess_mode {
+            HessianMode::FiniteDifference => pairs.iter().copied().collect(),
+            HessianMode::Bfgs => {
+                let mut h = Vec::new();
+                for (a, &i) in nl_cols.iter().enumerate() {
+                    for &j in &nl_cols[..=a] {
+                        h.push((i, j));
+                    }
+                }
+                h
+            }
+        };
+        // Greedy grouping of the columns of the symmetric pattern.
+        let mut adj: Vec<Vec<usize>> = vec![Vec::new(); nw];
+        for &(i, j) in &hess_struct {
+            adj[i].push(j);
+            if i != j {
+                adj[j].push(i);
+            }
+        }
+        let mut color_of = vec![usize::MAX; nw];
+        let mut colors: Vec<Vec<usize>> = Vec::new();
+        for &c in &nl_cols {
+            // Columns sharing a row with c (distance-2 neighbours) cannot share its group.
+            let mut used = std::collections::BTreeSet::new();
+            for &r in &adj[c] {
+                for &o in &adj[r] {
+                    if color_of[o] != usize::MAX {
+                        used.insert(color_of[o]);
+                    }
+                }
+            }
+            let k = (0..).find(|k| !used.contains(k)).expect("unbounded");
+            color_of[c] = k;
+            if k == colors.len() {
+                colors.push(Vec::new());
+            }
+            colors[k].push(c);
         }
         Ok(Self {
             d,
@@ -416,6 +507,10 @@ impl<'a> ShootingOcp<'a> {
             hi,
             jac_struct,
             hess_struct,
+            hess_mode,
+            nb: nl_cols.len(),
+            nl_cols,
+            colors,
             elim_dep,
             cont_dep,
             theta_cols,
@@ -428,7 +523,7 @@ impl<'a> ShootingOcp<'a> {
             cache: None,
             bfgs: Bfgs {
                 sigma: f64::NAN,
-                b: vec![0.0; nw * nw],
+                b: Vec::new(),
                 initialized: false,
                 prev: None,
             },
@@ -835,29 +930,111 @@ impl<'a> ShootingOcp<'a> {
         result
     }
 
-    fn bfgs_update(&mut self, z: &[f64], sigma: f64, lambda: &[f64]) -> Result<(), ModelError> {
+    /// `∇_w L` at `z` with multipliers `lambda` and objective factor `sigma`.
+    fn grad_lagrangian(
+        &mut self,
+        z: &[f64],
+        sigma: f64,
+        lambda: &[f64],
+    ) -> Result<Vec<f64>, ModelError> {
         let nw = self.nw();
-        let n = self.n();
-        let mut grad = vec![0.0; n];
+        let mut grad = vec![0.0; self.n()];
         let mut g = vec![0.0; self.m()];
         let mut vals = vec![0.0; self.jac_struct.len()];
         self.derivatives(z, &mut grad, &mut g, &mut vals)?;
-        let w = z[..nw].to_vec();
-        // ∇_w L at this point with the current multipliers, and at the previous one.
+        let mut gl: Vec<f64> = grad[..nw].iter().map(|v| sigma * v).collect();
+        for (&(r, c), v) in self.jac_struct.iter().zip(&vals) {
+            if c < nw {
+                gl[c] += lambda[r] * v;
+            }
+        }
+        Ok(gl)
+    }
+
+    /// Finite-difference Hessian on the pattern, one gradient per column group. The step is
+    /// `√rtol` relative: the integrator's own error (≈ rtol) then perturbs the result by about
+    /// `√rtol`, as much as the truncation error.
+    fn fd_hessian(
+        &mut self,
+        z: &[f64],
+        sigma: f64,
+        lambda: &[f64],
+        vals: &mut [f64],
+    ) -> Result<(), ModelError> {
+        let nw = self.nw();
+        let g0 = self.grad_lagrangian(z, sigma, lambda)?;
+        let rel = self.iopts.rtol.sqrt().max(1e-7);
+        let mut h = vec![0.0; nw];
+        // H[i][c] from the group holding c: (∇L(z + Σ h_c e_c) − ∇L(z))_i / h_c.
+        let mut col_est: std::collections::HashMap<(usize, usize), f64> = Default::default();
+        let colors = self.colors.clone();
+        let mut in_group = vec![false; nw];
+        for group in &colors {
+            for &c in group {
+                in_group[c] = true;
+            }
+            let mut zp = z.to_vec();
+            for &c in group {
+                let step = rel * z[c].abs().max(1.0);
+                // Stay inside the bounds: step backward at an upper bound.
+                h[c] = if z[c] + step > self.hi[c] {
+                    -step
+                } else {
+                    step
+                };
+                zp[c] += h[c];
+            }
+            let g1 = self.grad_lagrangian(&zp, sigma, lambda)?;
+            for &(i, j) in &self.hess_struct {
+                // Entry (i, j) is seen in column j's group (row i) and column i's (row j).
+                if in_group[j] {
+                    col_est.insert((i, j), (g1[i] - g0[i]) / h[j]);
+                }
+                if i != j && in_group[i] {
+                    col_est.insert((j, i), (g1[j] - g0[j]) / h[i]);
+                }
+            }
+            for &c in group {
+                in_group[c] = false;
+            }
+        }
+        for (v, &(i, j)) in vals.iter_mut().zip(&self.hess_struct) {
+            let a = col_est.get(&(i, j)).copied().unwrap_or(0.0);
+            let b = col_est.get(&(j, i)).copied().unwrap_or(a);
+            *v = 0.5 * (a + b);
+        }
+        // The cache now holds the last perturbed point; the next call recomputes z.
+        Ok(())
+    }
+
+    fn bfgs_update(&mut self, z: &[f64], sigma: f64, lambda: &[f64]) -> Result<(), ModelError> {
+        let nb = self.nb;
+        let nl = self.nl_cols.clone();
+        let mut grad = vec![0.0; self.n()];
+        let mut g = vec![0.0; self.m()];
+        let mut vals = vec![0.0; self.jac_struct.len()];
+        self.derivatives(z, &mut grad, &mut g, &mut vals)?;
+        let w: Vec<f64> = nl.iter().map(|&c| z[c]).collect();
+        // ∇L on the BFGS columns at this point with the current multipliers, and at the
+        // previous one.
+        let mut pos = vec![usize::MAX; self.nw()];
+        for (a, &c) in nl.iter().enumerate() {
+            pos[c] = a;
+        }
         let grad_l = |grad: &[f64], vals: &[f64], js: &[(usize, usize)]| -> Vec<f64> {
-            let mut gl: Vec<f64> = grad[..nw].iter().map(|v| sigma * v).collect();
+            let mut gl: Vec<f64> = nl.iter().map(|&c| sigma * grad[c]).collect();
             for (&(r, c), v) in js.iter().zip(vals) {
-                if c < nw {
-                    gl[c] += lambda[r] * v;
+                if c < pos.len() && pos[c] != usize::MAX {
+                    gl[pos[c]] += lambda[r] * v;
                 }
             }
             gl
         };
-        if sigma != self.bfgs.sigma {
+        if sigma != self.bfgs.sigma || self.bfgs.b.len() != nb * nb {
             self.bfgs.sigma = sigma;
-            self.bfgs.b.iter_mut().for_each(|v| *v = 0.0);
-            for i in 0..nw {
-                self.bfgs.b[i * nw + i] = 1.0;
+            self.bfgs.b = vec![0.0; nb * nb];
+            for i in 0..nb {
+                self.bfgs.b[i * nb + i] = 1.0;
             }
             self.bfgs.initialized = false;
             self.bfgs.prev = Some((w, grad, vals));
@@ -877,13 +1054,13 @@ impl<'a> ShootingOcp<'a> {
                 if !self.bfgs.initialized && sy > 0.0 {
                     let gam = yy / sy;
                     b.iter_mut().for_each(|v| *v = 0.0);
-                    for i in 0..nw {
-                        b[i * nw + i] = gam;
+                    for i in 0..nb {
+                        b[i * nb + i] = gam;
                     }
                     self.bfgs.initialized = true;
                 }
-                let bs: Vec<f64> = (0..nw)
-                    .map(|i| (0..nw).map(|j| b[i * nw + j] * s[j]).sum())
+                let bs: Vec<f64> = (0..nb)
+                    .map(|i| (0..nb).map(|j| b[i * nb + j] * s[j]).sum())
                     .collect();
                 let sbs: f64 = s.iter().zip(&bs).map(|(a, b)| a * b).sum();
                 if sbs > 0.0 {
@@ -899,9 +1076,9 @@ impl<'a> ShootingOcp<'a> {
                         .collect();
                     let sr: f64 = s.iter().zip(&rr).map(|(a, b)| a * b).sum();
                     if sr > 0.0 {
-                        for i in 0..nw {
-                            for j in 0..nw {
-                                b[i * nw + j] += -bs[i] * bs[j] / sbs + rr[i] * rr[j] / sr;
+                        for i in 0..nb {
+                            for j in 0..nb {
+                                b[i * nb + j] += -bs[i] * bs[j] / sbs + rr[i] * rr[j] / sr;
                             }
                         }
                     }
@@ -970,12 +1147,22 @@ impl Nlp for ShootingOcp<'_> {
         lambda: &[f64],
         vals: &mut [f64],
     ) -> Result<(), ModelError> {
-        self.bfgs_update(z, sigma, lambda)?;
-        let nw = self.nw();
-        for (v, &(i, j)) in vals.iter_mut().zip(&self.hess_struct) {
-            *v = 0.5 * (self.bfgs.b[i * nw + j] + self.bfgs.b[j * nw + i]);
+        match self.hess_mode {
+            HessianMode::FiniteDifference => self.fd_hessian(z, sigma, lambda, vals),
+            HessianMode::Bfgs => {
+                self.bfgs_update(z, sigma, lambda)?;
+                let nb = self.nb;
+                let mut pos = vec![usize::MAX; self.nw()];
+                for (a, &c) in self.nl_cols.iter().enumerate() {
+                    pos[c] = a;
+                }
+                for (v, &(i, j)) in vals.iter_mut().zip(&self.hess_struct) {
+                    let (a, b) = (pos[i], pos[j]);
+                    *v = 0.5 * (self.bfgs.b[a * nb + b] + self.bfgs.b[b * nb + a]);
+                }
+                Ok(())
+            }
         }
-        Ok(())
     }
     fn objective_scale(&self) -> f64 {
         self.obj_scale
@@ -994,10 +1181,11 @@ pub fn solve_shooting(
     lay: &OcpLayout,
     iopts: IntegratorOptions,
     shooting: Shooting,
+    hess_mode: HessianMode,
     opts: &SolveOptions,
 ) -> Result<(SolveReport, ShootingStats), ModelError> {
     let started = Instant::now();
-    let mut nlp = ShootingOcp::new(d, p, x0, dae, lay, iopts, shooting)?;
+    let mut nlp = ShootingOcp::new(d, p, x0, dae, lay, iopts, shooting, hess_mode)?;
     let z0 = nlp.initial()?;
     nlp.scale_objective(&z0);
     let rep: NlpReport = solve_nlp(&mut nlp, &z0, opts)?;
@@ -1066,6 +1254,16 @@ mod tests {
     }
 
     fn solve_t(src: &Model, time: &[f64], method: Method, shooting: Shooting) -> Vec<f64> {
+        solve_h(src, time, method, shooting, HessianMode::Bfgs)
+    }
+
+    fn solve_h(
+        src: &Model,
+        time: &[f64],
+        method: Method,
+        shooting: Shooting,
+        hess: HessianMode,
+    ) -> Vec<f64> {
         let t = transcribe(src, time, 2).unwrap();
         let lay = OcpLayout::new(src, &t, time);
         let dae = Dae::new(src).unwrap();
@@ -1084,6 +1282,7 @@ mod tests {
             &lay,
             iopts,
             shooting,
+            hess,
             &SolveOptions::default(),
         )
         .unwrap();
@@ -1153,9 +1352,11 @@ mod tests {
         let reference = crate::filter::solve(&d, Some(&x0), &p, &SolveOptions::default()).unwrap();
         assert!(reference.status.is_success());
         for shooting in [Shooting::Single, Shooting::Multiple] {
-            let sol = solve_t(&src, &time, Method::Collocation(2), shooting);
-            for (a, b) in sol.iter().zip(&reference.x) {
-                assert!((a - b).abs() < 1e-6, "{shooting:?}: {a} vs {b}");
+            for hess in [HessianMode::Bfgs, HessianMode::FiniteDifference] {
+                let sol = solve_h(&src, &time, Method::Collocation(2), shooting, hess);
+                for (a, b) in sol.iter().zip(&reference.x) {
+                    assert!((a - b).abs() < 1e-6, "{shooting:?} {hess:?}: {a} vs {b}");
+                }
             }
         }
         // Radau: single and multiple shooting agree, and u_k acts over (t_{k−1}, t_k].

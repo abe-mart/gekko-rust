@@ -974,7 +974,7 @@ tests = [
   "tests/python/test_sequential.py::test_imode8_lobatto_is_the_imode5_estimate",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::estimation_recovers_the_rate_of_exact_data",
 ]
-limitations = "The IMODE 5 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting with Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 5's estimate) via m.solver_options (A-36, shooting.md §5). Dense BFGS Hessian: a few hundred free variables at most. Multipliers not reported. Pins and complementarity rejected"
+limitations = "The IMODE 5 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting with Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 5's estimate) via m.solver_options (A-36, shooting.md §5). BFGS Hessian, dense on the nonlinear columns ('hessian fd' for finite differences). Multipliers not reported. Pins and complementarity rejected"
 
 [[feature]]
 id = "imode.9"
@@ -988,7 +988,7 @@ tests = [
   "tests/python/test_sequential.py::test_imode9_single_and_multiple_shooting_agree",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::collocation_steps_give_the_simultaneous_solution",
 ]
-limitations = "The IMODE 6 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting; an MV move u_k acts over (t_{k-1}, t_k] (A-36). Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 6's solution) via m.solver_options. Dense BFGS Hessian: a few hundred free variables at most. Multipliers not reported. Pins and complementarity rejected"
+limitations = "The IMODE 6 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting; an MV move u_k acts over (t_{k-1}, t_k] (A-36). Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 6's solution) via m.solver_options. BFGS Hessian, dense on the nonlinear columns ('hessian fd' for finite differences). Multipliers not reported. Pins and complementarity rejected"
 
 # ======================================================================
 # Global options (contracts §9, spec §11.2). Defaults when None live in APMonitor: record default_source per option.

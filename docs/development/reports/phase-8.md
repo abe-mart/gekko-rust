@@ -45,11 +45,27 @@ repository's integrators and transcription and was not copied.
 
 ## Known limitations
 
-1. **Speed.** Shooting is much slower than the simultaneous IMODE 5/6 solve. On the 41-point
-   example: IMODE 6 takes 0.03 s, IMODE 9 single shooting 1.0 s, and multiple shooting 4.5 s.
-   The reasons are the dense sensitivity matrices and the dense BFGS Hessian. A block-sparse
-   multiple-shooting Hessian is future work. Problems with more than a few hundred free
-   variables are not practical yet.
+1. **Speed.** Shooting is slower than the simultaneous IMODE 5/6 solve. On the 41-point
+   example, IMODE 6 takes 0.03 s. IMODE 9 now takes 0.30 s with single shooting and 0.63 s with
+   multiple shooting (before the follow-up below: 1.0 s and 4.5 s).
+
+### Follow-up: faster shooting (2026-12-11)
+
+Profiling showed that integration and sensitivities took 0.25 s of the 4 s. The rest was the KKT
+factorization, because the BFGS matrix was dense over all 280 free columns, ℓ₁ slacks included.
+
+- **Fix:** BFGS is now dense only on the columns where the Lagrangian can be nonlinear, taken from
+  the structural pattern. With that change the multiple-shooting Hessian has 7140 entries instead
+  of 39340, and the single-shooting one has 820 instead of 20100.
+- **Results:** multiple shooting went from 4.0 s to 0.63 s, single shooting from 1.0 s to 0.30 s,
+  and `lobatto` from 4.2 s to 0.44 s. Every answer is unchanged (same objective to 1e-5).
+- **Alternative kept as an option:** a finite-difference Hessian on the sparse pattern
+  (`hessian fd`). It did not reduce the iteration count, which stays near 100 as in IMODE 6, so
+  BFGS remains the default.
+- **Ideas not pursued:** parallel intervals and reusing the integrator's Jacobians. Both target
+  the 0.25 s spent in integration and are not worth their complexity yet (CLAUDE.md rule 10).
+
+Table: [shooting.md](../numerical/shooting.md) §5.
 2. **RK45 rejects many steps** at the start of each interval in IMODE 8 sensitivities (1431 of
    1560 on the probe). The results are correct; only the work is wasted.
 3. **Multipliers are not reported** for IMODE 8/9 (zeros). The NLP's own multipliers refer to

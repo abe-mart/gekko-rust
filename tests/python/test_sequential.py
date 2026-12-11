@@ -237,8 +237,9 @@ def _control(imode, options=()):
     return m, np.array(u.value), np.array(x.value)
 
 
-def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext):
-    m9, u9, x9 = _control(9, ["integrator lobatto"])
+@pytest.mark.parametrize("hessian", ["bfgs", "fd"])
+def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext, hessian):
+    m9, u9, x9 = _control(9, ["integrator lobatto", f"hessian {hessian}"])
     m6, u6, x6 = _control(6)
     assert m9.options.APPSTATUS == 1
     assert np.allclose(u9, u6, atol=1e-6) and np.allclose(x9, x6, atol=1e-6)

@@ -17,7 +17,7 @@ use gekko_rs_core::CompiledModel;
 use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method};
 use gekko_rs_solvers::sequential::sequential_start;
 use gekko_rs_solvers::shooting::{simulate_shooting, Shooting};
-use gekko_rs_solvers::shooting_ocp::{solve_shooting, OcpLayout};
+use gekko_rs_solvers::shooting_ocp::{solve_shooting, HessianMode, OcpLayout};
 use gekko_rs_solvers::{Algorithm, LinearSolver, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
@@ -334,6 +334,7 @@ struct OcpPlan {
     layout: OcpLayout,
     opts: IntegratorOptions,
     shooting: Shooting,
+    hessian: HessianMode,
     imode: i64,
 }
 
@@ -354,8 +355,12 @@ fn shooting_label(s: Shooting) -> &'static str {
 
 impl OcpPlan {
     fn label(&self) -> String {
+        let h = match self.hessian {
+            HessianMode::Bfgs => "BFGS",
+            HessianMode::FiniteDifference => "finite-difference Hessian",
+        };
         format!(
-            "{} shooting, {}",
+            "{} shooting, {}, {h}",
             shooting_label(self.shooting),
             method_label(self.opts.method)
         )
@@ -1044,6 +1049,7 @@ impl PyCompiledModel {
                                 &plan.layout,
                                 plan.opts,
                                 plan.shooting,
+                                plan.hessian,
                                 &opts,
                             )
                         })
@@ -1305,6 +1311,11 @@ fn compile_raw(
                         Shooting::Multiple
                     } else {
                         Shooting::Single
+                    },
+                    hessian: if set.fd_hessian {
+                        HessianMode::FiniteDifference
+                    } else {
+                        HessianMode::Bfgs
                     },
                     imode: shoot_imode,
                 });

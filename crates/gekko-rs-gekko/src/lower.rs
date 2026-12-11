@@ -1929,6 +1929,8 @@ pub struct ShootingSettings {
     pub rtol: f64,
     /// Absolute tolerance of the adaptive integrators.
     pub atol: f64,
+    /// IMODE 8/9: finite-difference Lagrangian Hessian (`hessian fd`) instead of BFGS.
+    pub fd_hessian: bool,
 }
 
 /// The shooting settings of a sequential mode, with their defaults (single shooting for
@@ -1940,6 +1942,7 @@ pub fn shooting_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Shootin
         integrator: "radau".into(),
         rtol: 1e-8,
         atol: 1e-10,
+        fd_hessian: false,
     };
     for opt in &raw.solver_options {
         let words: Vec<&str> = opt.split_whitespace().collect();
@@ -1949,12 +1952,14 @@ pub fn shooting_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Shootin
                 "model.solver_options",
             )
             .entity("m.solver_options")
-            .remedy("use 'shooting single|multiple', 'integrator radau|rk45|lobatto', 'integrator_rtol <x>' or 'integrator_atol <x>'")
+            .remedy("use 'shooting single|multiple', 'integrator radau|rk45|lobatto', 'hessian bfgs|fd', 'integrator_rtol <x>' or 'integrator_atol <x>'")
         };
         match words.as_slice() {
             ["shooting", "single"] => s.multiple = false,
             ["shooting", "multiple"] => s.multiple = true,
             ["integrator", m @ ("radau" | "rk45" | "lobatto")] => s.integrator = m.to_string(),
+            ["hessian", "bfgs"] => s.fd_hessian = false,
+            ["hessian", "fd"] => s.fd_hessian = true,
             [key @ ("integrator_rtol" | "integrator_atol"), v] => match v.parse::<f64>() {
                 Ok(x) if x > 0.0 && x.is_finite() => {
                     if *key == "integrator_rtol" {

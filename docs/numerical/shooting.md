@@ -94,10 +94,29 @@ integrated values.
 
 Derivatives: forward sensitivities of the discretized integrator (internal numerical
 differentiation; Bock 1981), the exact derivatives of the computed map, chained across intervals
-for single shooting. Hessian: damped BFGS of the Lagrangian over the free variables (Nocedal &
+for single shooting. Hessian (`hessian bfgs`, default): damped BFGS of the Lagrangian (Nocedal &
 Wright Procedure 18.2, Shanno–Phua initial scaling), restarted on entering or leaving
-restoration; dense, so problem size is limited to a few hundred free variables. The filter
-method is unchanged (`filter::solve_nlp`, a generic entry). Multipliers are not reported (zeros).
+restoration, dense only on the columns where the Lagrangian can be nonlinear. Those come from the
+structural pattern: T's Hessian pattern, with each eliminated variable standing for the columns
+it depends on, plus each eliminated variable's own dependencies. ℓ₁ slacks, reference-trajectory
+and other columns that enter only linearly get no Hessian entries, so the KKT matrix stays
+sparse. `hessian fd`: forward differences of the exact Lagrangian gradient along column groups of
+that pattern (Curtis, Powell & Reid 1974), step √rtol relative. The filter method is unchanged
+(`filter::solve_nlp`, a generic entry). Multipliers are not reported (zeros).
+
+Speed (41-point IMODE 9 example with dead band, DMAX and TAU, two states; `test_sequential.py`
+models are too small to time). Profiling showed that integration and sensitivities took 0.25 s of
+the 4 s; the rest was the KKT factorization with a dense Hessian over all 280 free columns.
+
+| Method | dense BFGS (all columns) | BFGS on nonlinear columns | `hessian fd` |
+|---|---|---|---|
+| multiple shooting, Radau | 4.0 s (102 it.) | 0.63 s (104 it.) | 1.3 s (101 it.) |
+| single shooting, Radau | 1.0 s (114 it.) | 0.30 s (108 it.) | 5.9 s (103 it.) |
+| multiple shooting, `lobatto` | 4.2 s | 0.44 s | — |
+
+The same objective (5511.43315; `lobatto` 5506.89327 = IMODE 6) is reached in every column. The
+iteration count is set by the barrier method rather than by the Hessian (IMODE 6 also needs 106),
+so an exact Hessian does not pay for its extra integrations. IMODE 6 takes 0.03 s.
 
 Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 
@@ -115,7 +134,8 @@ Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 
 - `shooting single` or `shooting multiple`;
 - `integrator radau|rk45|lobatto`;
-- `integrator_rtol <x>` and `integrator_atol <x>`.
+- `integrator_rtol <x>` and `integrator_atol <x>`;
+- `hessian bfgs` or `hessian fd` (IMODE 8/9).
 
 The method, the integrator, its step count and rejected steps are written to the solve log and to
 `m._rust_result`.
