@@ -15,20 +15,20 @@ References are frozen fixtures from the separately labelled reference environmen
 
 | Verdict | local | remote |
 |---|---|---|
-| blocked by unsupported feature | 3 | 3 |
+| blocked by unsupported feature | 2 | 2 |
 | both fail | 9 | 7 |
 | different local optimum (reference lower) | 1 | 1 |
 | different local optimum (rust lower) | 9 | 8 |
-| match | 169 | 170 |
+| match | 170 | 171 |
 | reference point fails KKT (rust lower) | 13 | 12 |
 | rust fails, reference solves | 1 | 3 |
 | rust solves, reference fails | 2 | 2 |
 | same objective, other point | 5 | 6 |
 | **total** | 212 | 212 |
 
-**Against `local` references:** 174/212 (82%) of in-scope corpus models agree; **198/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
+**Against `local` references:** 175/212 (83%) of in-scope corpus models agree; **199/212 (94%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
-**Against `remote` references:** 176/212 (83%) of in-scope corpus models agree; **198/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
+**Against `remote` references:** 177/212 (83%) of in-scope corpus models agree; **199/212 (94%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
 ## Summary: tests
 
@@ -158,7 +158,6 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 |---|---|
 | `model.compounds` | 2 |
 | `obj.unknown` | 2 |
-| `expr.derivative` | 1 |
 
 ## Per model
 
@@ -247,7 +246,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | corpus | examples/Optimization_Introduction.ipynb#badb181f3e99 | match | -66.1482 | APOPT (v1.0) | match | -66.1482 | APOPT (v1.0) | -66.1482 | 1.4e-12 | 4.6e-11 |
 | corpus | examples/Optimization_Introduction.ipynb#d247e91816bd | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 1.3e-08 | 5.0e-08 |
 | corpus | examples/Optimization_Introduction.ipynb#f056b6b0f33c | match | 7 | IPOPT (v3.14) | match | 7 | IPOPT (v3.14.20) | 7 | 4.0e-08 | 5.1e-08 |
-| corpus | examples/distillation.py#2cf979611ee6 | blocked: expr.derivative | | | | | | | | |
+| corpus | examples/distillation.py#2cf979611ee6 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 3.4e-12 |
 | corpus | examples/gekko_18examples.ipynb#04071076432f | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 3.7e-17 |
 | corpus | examples/gekko_18examples.ipynb#16aa2ae8949f | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 1.9e-11 |
 | corpus | examples/gekko_18examples.ipynb#327cabd38ceb | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 2.4e-12 |
