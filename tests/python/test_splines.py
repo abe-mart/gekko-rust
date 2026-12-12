@@ -54,6 +54,82 @@ def test_cspline_imode2_matches_apmonitor_and_scipy(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
+@pytest.mark.parametrize(
+    "probe", ["cspline_nonuniform_probe.json", "cspline_nonuniform_small_probe.json"]
+)
+def test_cspline_unequal_spacing_matches_apmonitor(no_apmonitor, ext, probe):
+    # A-29: with unequally spaced data APMonitor's spline is not the natural spline (its
+    # tridiagonal system takes the off-diagonal intervals one further out). The frozen probe
+    # outputs are APMonitor's own values; the natural spline differs by up to 0.06 and 0.7.
+    ref = _probe(probe)
+    m = GEKKO(remote=False)
+    m.options.IMODE = 2
+    x = m.Param(value=ref["x"])
+    y = m.Var()
+    m.cspline(x, y, ref["xm"], ref["ym"])
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    # APMonitor prints 11 significant digits.
+    assert list(y.value) == pytest.approx(ref["y"], rel=1e-10, abs=1e-9)
+    order = np.argsort(ref["xm"])
+    natural = interpolate.CubicSpline(
+        np.asarray(ref["xm"])[order], np.asarray(ref["ym"])[order], bc_type="natural"
+    )(ref["x"])
+    assert max(abs(np.asarray(y.value) - natural)) > 0.05
+    no_apmonitor.assert_clean(m)
+
+
+def test_cspline_natural_on_request(no_apmonitor, ext):
+    # gekko_rust.set_cspline(m, "natural"): the textbook natural spline (SciPy as reference)
+    # on the same unequally spaced data, instead of APMonitor's.
+    ref = _probe("cspline_nonuniform_small_probe.json")
+    m = GEKKO(remote=False)
+    m.options.IMODE = 2
+    x = m.Param(value=ref["x"])
+    y = m.Var()
+    m.cspline(x, y, ref["xm"], ref["ym"])
+    gekko_rust.set_cspline(m, "natural")
+    assert gekko_rust.inspect(m)["cspline"] == "natural"
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    order = np.argsort(ref["xm"])
+    natural = interpolate.CubicSpline(
+        np.asarray(ref["xm"])[order], np.asarray(ref["ym"])[order], bc_type="natural"
+    )(ref["x"])
+    assert list(y.value) == pytest.approx(list(natural), abs=1e-9)
+    # Back to the default; the key is then left out of the capture.
+    gekko_rust.set_cspline(m, "apmonitor")
+    assert "cspline" not in gekko_rust.inspect(m)
+    with pytest.raises(ValueError, match="set_cspline"):
+        gekko_rust.set_cspline(m, "clamped")
+    no_apmonitor.assert_clean(m)
+
+
+def test_cspline_corpus_example_reaches_the_ipopt_reference(no_apmonitor, ext):
+    # examples/test_cspline.py as the reference harness ran it (numpy seed 0, random data):
+    # APMonitor's IPOPT 3.14 reached y = -17.489850342 at x = 17.565964681
+    # (tests/fixtures/reference/local/examples_test_cspline_py.json). With the natural spline
+    # the Rust solve stopped at the natural spline's minimum, -17.4465.
+    rng = np.random.RandomState(0)
+    xd = rng.rand(50) * 10 + 10
+    yd = 3 * np.sin(xd) - (xd - 3)
+    x0 = rng.rand(1) * 10 + 10
+    m = GEKKO(remote=False)
+    x = m.Var(value=x0)
+    y = m.Var()
+    m.cspline(x, y, xd, yd, True)
+    m.Obj(y)
+    m.options.IMODE = 3
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert y.value[0] == pytest.approx(-17.489850342, abs=1e-8)
+    assert x.value[0] == pytest.approx(17.565964681, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
 def test_cspline_minimum_of_a_spline(no_apmonitor, ext):
     # test_cspline.py with fixed data: minimize y = S(x) over the data range (bound_x=True).
     # At the optimum S'(x) = 0 and y = S(x) (SciPy's spline as the independent reference).

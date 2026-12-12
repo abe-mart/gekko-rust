@@ -21,6 +21,35 @@ pieces continue. GEKKO sorts the data; equal x values are an error in Rust.
 Tests: `table::tests::natural_cubic_matches_scipy_inside_and_outside` and the derivative FD
 tests in `gekko-rs-core`.
 
+**Unequal spacing (2026-12-12).** The probe above has equally spaced data, which hides a
+difference. `examples/test_cspline.py` (50 random points in [10, 20], numpy seed 0) ended in
+Rust at y = −17.4465, the minimum of the natural spline, where APMonitor's IPOPT reached
+−17.48985 at x = 17.56596: not a solver failure but a different curve.
+`cspline_nonuniform_probe.py` evaluates APMonitor's cspline on that data (461 points including
+every knot) and, with argument `small`, on six points with intervals 0.5 to 3 given unsorted
+(441 points in [−2, 9]). Fitting a cubic to the probe values on each interval (residual ≤ 6e-10)
+shows that APMonitor's pieces interpolate the points and have a continuous second derivative
+but a first derivative that jumps at the points (by up to 0.4 on the random data). The second
+derivatives M at the points satisfy, to the fit's precision (7e-6), out of the 15 625 variants
+of the natural-spline system with each interval index shifted by −2 … 2,
+
+```text
+h[i-2] M[i-1] + 2 (h[i-1] + h[i]) M[i] + h[i+1] M[i+1] = 6 (s[i] − s[i-1]),   M[0] = M[n-1] = 0
+```
+
+(`h[i-2]`, `h[i+1]` where the natural spline has `h[i-1]`, `h[i]`; `s` the secant slopes). The
+spline built from this system reproduces APMonitor on both data sets to 5e-10 inside and
+outside the data (the probe's 11 printed digits); the natural spline differs by 0.057 and 0.74.
+With equal spacing the two systems coincide, as the first probe found. Rust builds this spline
+for `m.cspline` by default (`Table::apmonitor_cubic`), and
+`gekko_rust.set_cspline(m, "natural")` selects the natural spline (`Table::natural_cubic`) for
+users who want the smooth curve GEKKO's docstring describes (owner's request, 2026-12-12); and `test_cspline.py` now reaches −17.489850342 at x = 17.565964681.
+The kinks are APMonitor's: at a point the derivative used is that of the piece to the right.
+Frozen outputs: `tests/fixtures/reference/local/objects/cspline_nonuniform_probe.json` and
+`cspline_nonuniform_small_probe.json`. Tests: `table::tests::apmonitor_cubic_*`,
+`test_splines.py::test_cspline_unequal_spacing_matches_apmonitor` and
+`test_cspline_corpus_example_reaches_the_ipopt_reference`.
+
 ### bspline with knots and coefficients (A-30)
 
 `bspline_probe.py` evaluates `test_bspline.py`'s first spline (bicubic, Bézier knots on

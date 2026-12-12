@@ -200,6 +200,10 @@ pub struct RawModel {
     /// adapter between solves (A-45). A CV missing here takes it from its current VALUE.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub cv_set_points: BTreeMap<String, f64>,
+    /// `m.cspline` builds the natural cubic spline instead of APMonitor's (A-29), when the user
+    /// asked for it with `gekko_rust.set_cspline(m, "natural")`. False when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub natural_cspline: bool,
 }
 
 /// The IMODE 5 state APMonitor keeps for one measured CV between solves (A-26, A-27): one entry

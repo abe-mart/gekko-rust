@@ -283,6 +283,21 @@ fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
             Some(f) if !f.is_none() => f.extract()?,
             _ => BTreeMap::new(),
         },
+        natural_cspline: match d.get_item("cspline")? {
+            Some(f) if !f.is_none() => {
+                let v: String = f.extract()?;
+                match v.as_str() {
+                    "apmonitor" => false,
+                    "natural" => true,
+                    _ => {
+                        return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                            "cspline must be 'apmonitor' or 'natural', got '{v}'"
+                        )))
+                    }
+                }
+            }
+            _ => false,
+        },
     })
 }
 

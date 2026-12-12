@@ -1558,7 +1558,7 @@ fn expand_splines(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects) 
     // ---- spline objects: y = S(x) (cspline A-29, pwl A-32), z = S(x, y) (bspline A-30; ADR-0015) -
     for (name, (kind, binds)) in splines {
         let label = format!("object {name}");
-        let table = match kind.read(name, &raw.object_files) {
+        let table = match kind.read(name, &raw.object_files, raw.natural_cspline) {
             Ok(t) => t,
             Err(d) => {
                 diags.push(d.entity(label));
@@ -2493,7 +2493,12 @@ impl SplineKind {
     /// one point per line) for cspline; `<name>.txt` (`x,y` per line, no header) for pwl;
     /// `<name>_tx.csv`, `_ty.csv`, `_c.csv` (numbers) and
     /// `_info.csv` (kx, ky, sf) for a bspline built from knots and coefficients.
-    fn read(self, name: &str, files: &BTreeMap<String, String>) -> Result<Table, Diagnostic> {
+    fn read(
+        self,
+        name: &str,
+        files: &BTreeMap<String, String>,
+        natural_cspline: bool,
+    ) -> Result<Table, Diagnostic> {
         let bad = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg);
         let file = |f: String| {
             files.get(&f).ok_or_else(|| {
@@ -2541,7 +2546,12 @@ impl SplineKind {
                     return Err(bad(format!("{f}: expected the header 'x_data,y_data'")));
                 }
                 let (x, y) = points(&f, &mut lines)?;
-                Table::natural_cubic(x, y).map_err(as_model)
+                // APMonitor's spline unless the natural one was asked for (contracts A-29).
+                if natural_cspline {
+                    Table::natural_cubic(x, y).map_err(as_model)
+                } else {
+                    Table::apmonitor_cubic(x, y).map_err(as_model)
+                }
             }
             SplineKind::Linear => {
                 let f = format!("{name}.txt");

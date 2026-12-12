@@ -40,6 +40,24 @@ MEAS_WINDOWS_ATTR = "_gekko_rust_meas"
 REF_STARTS_ATTR = "_gekko_rust_tr"
 #: Attribute where it keeps each CV's default set point, frozen on the first solve (A-45).
 CV_SET_POINTS_ATTR = "_gekko_rust_sp"
+#: Attribute where :func:`set_cspline` records which cubic spline ``m.cspline`` builds (A-29).
+CSPLINE_ATTR = "_gekko_rust_cspline"
+#: Choices for :func:`set_cspline`.
+CSPLINE_KINDS = ("apmonitor", "natural")
+
+
+def set_cspline(m: Any, kind: str) -> None:
+    """Choose the cubic spline that ``m.cspline`` objects of model ``m`` build on the Rust path.
+
+    ``"apmonitor"`` (the default) is the spline APMonitor 1.0.3 builds, so that results match
+    GEKKO's default backend. With unequally spaced data its first derivative jumps at the data
+    points. ``"natural"`` is the textbook natural cubic spline (continuous first and second
+    derivatives, second derivative zero at both ends), as GEKKO's docstring describes. The two
+    are the same for equally spaced data. See docs/numerical/object-data.md (contracts A-29).
+    """
+    if kind not in CSPLINE_KINDS:
+        raise ValueError(f"set_cspline: kind must be one of {CSPLINE_KINDS}, got {kind!r}")
+    m.__dict__[CSPLINE_ATTR] = kind
 
 
 def check_gekko_version() -> str:
@@ -206,7 +224,14 @@ def extract(m: Any) -> dict:
         **_measurement_windows(m),
         **_reference_starts(m),
         **_cv_set_points(m),
+        **_cspline(m),
     }
+
+
+def _cspline(m: Any) -> dict:
+    # Left out unless set_cspline chose the natural spline, so default captures are unchanged.
+    kind = m.__dict__.get(CSPLINE_ATTR)
+    return {"cspline": kind} if kind == "natural" else {}
 
 
 def _measurement_windows(m: Any) -> dict:

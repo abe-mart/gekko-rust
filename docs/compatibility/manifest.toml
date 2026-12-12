@@ -787,8 +787,11 @@ tests = [
   "tests/python/test_splines.py::test_cspline_imode2_matches_apmonitor_and_scipy",
   "tests/python/test_splines.py::test_cspline_minimum_of_a_spline",
   "tests/python/test_splines.py::test_cspline_linear_data_is_exact_outside",
+  "tests/python/test_splines.py::test_cspline_unequal_spacing_matches_apmonitor",
+  "tests/python/test_splines.py::test_cspline_natural_on_request",
+  "tests/python/test_splines.py::test_cspline_corpus_example_reaches_the_ipopt_reference",
 ]
-limitations = "natural cubic spline continued by its end pieces outside the data (A-29); repeated x values are rejected"
+limitations = "APMonitor's cubic spline (natural end conditions; with unequally spaced data its first derivative jumps at the data points), continued by its end pieces outside the data (A-29); gekko_rust.set_cspline(m, 'natural') selects the C2 natural spline; repeated x values are rejected"
 notes = "Data files read per ADR-0009; IR table per ADR-0015; docs/numerical/object-data.md"
 
 [[feature]]

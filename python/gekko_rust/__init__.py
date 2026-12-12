@@ -12,6 +12,7 @@ Public API:
 * :func:`check` -- list of diagnostics (empty = nothing unsupported or invalid found).
 * :func:`compile_model` -- compile to a :class:`CompiledModel`.
 * :func:`solve` -- solve ``m`` in Rust and write results back (like ``m.solve()``).
+* :func:`set_cspline` -- choose APMonitor's (default) or the natural cubic spline for ``m.cspline``.
 * :func:`install_extension` -- make ``m.solve()`` honour ``m.options.SOLVER_EXTENSION = "RUST"``.
 """
 
@@ -29,7 +30,7 @@ from ._native import (
     ParseError,
     UnsupportedFeatureError,
 )
-from .model_adapter import UnsupportedGekkoVersion, extract
+from .model_adapter import UnsupportedGekkoVersion, extract, set_cspline
 from .solve import (
     RustSolveResult,
     SolveError,
@@ -56,6 +57,7 @@ __all__ = [
     "compile_model",
     "inspect",
     "install_extension",
+    "set_cspline",
     "solve",
     "solver_options",
     "uninstall_extension",
