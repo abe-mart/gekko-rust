@@ -253,14 +253,16 @@ def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext, hessian, shoot
 
 
 def test_imode9_reports_its_hessian_and_profile(no_apmonitor, ext):
-    # Multiple shooting defaults to the structured Hessian with finite-difference integration
-    # curvature (shooting.md §5.4), `hessian bfgs` gives its BFGS form (§5.3), single shooting
-    # the dense BFGS; `hessian bfgs-dense` asks for the dense one. The profile and the NLP's
-    # size are reported, and the structured pattern is the smaller.
+    # Multiple shooting defaults to the structured Hessian, BFGS first and differences if that
+    # does not converge (shooting.md §5.6); `hessian bfgs` (§5.3) and `hessian fd` (§5.4) ask
+    # for one of them, single shooting uses the dense BFGS, `hessian bfgs-dense` asks for it.
+    # The Hessian used, the profile and the NLP's size are reported; the structured pattern
+    # is the smaller.
     info = {}
     for name, opts in [
         ("multiple", []),
         ("bfgs", ["hessian bfgs"]),
+        ("fd", ["hessian fd"]),
         ("single", ["shooting single"]),
         ("dense", ["hessian bfgs-dense"]),
     ]:
@@ -268,10 +270,12 @@ def test_imode9_reports_its_hessian_and_profile(no_apmonitor, ext):
         assert m.options.APPSTATUS == 1
         info[name] = m._rust_result.integrator
         no_apmonitor.assert_clean(m)
-    assert info["multiple"]["method"].endswith(
-        "structured Hessian, finite-difference integration curvature"
-    )
+    assert info["multiple"]["method"].endswith("structured Hessian, BFGS then finite differences")
     assert info["bfgs"]["method"].endswith("structured Hessian")
+    assert info["fd"]["method"].endswith("finite-difference integration curvature")
+    # This model converges with the BFGS: no retry.
+    assert info["multiple"]["hessian"] == "bfgs" and not info["multiple"]["switched"]
+    assert info["fd"]["hessian"] == "fd" and info["single"]["hessian"] == "bfgs-dense"
     assert info["single"]["method"].endswith("BFGS")
     assert info["dense"]["method"].endswith("BFGS")
     for i in info.values():
@@ -845,15 +849,20 @@ def _fishing(imode, options=(), n=101):
     return m
 
 
+@pytest.mark.parametrize("hessian", ["fd", None])
 @pytest.mark.parametrize("integrator", ["lobatto", "radau"])
-def test_imode9_fishing_starts_from_the_guesses(no_apmonitor, ext, integrator):
-    # Multiple shooting starts at the guesses, as IMODE 6 does: a single-shooting sweep of the
+def test_imode9_fishing_starts_from_the_guesses(no_apmonitor, ext, integrator, hessian):
+    # `hessian fd` starts at the guesses, as IMODE 6 does: a single-shooting sweep of the
     # guess (u = 1) hits the singularity (Radau: step-size underflow at t = 8.33; lobatto: a
-    # start near x = 0 from which the solve did not converge). The singular arc needs the
-    # integration curvature, which the per-interval differences give (shooting.md §5.4).
-    m9 = _fishing(9, [f"integrator {integrator}"])
+    # start near x = 0 from which the BFGS solve does not converge). The singular arc needs
+    # the integration curvature, which the per-interval differences give (shooting.md §5.4).
+    # The default tries the BFGS from the sweep, fails, and retries so (§5.6).
+    opts = [f"integrator {integrator}"] + ([f"hessian {hessian}"] if hessian else [])
+    m9 = _fishing(9, opts)
     r = m9._rust_result
     assert r.iterations < 60, r.iterations
+    assert r.integrator["hessian"] == "fd"
+    assert r.integrator["switched"] == (hessian is None)
     if integrator == "lobatto":
         m6 = _fishing(6)
         assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-7 * abs(m6.options.OBJFCNVAL)
@@ -918,9 +927,11 @@ def _storage(imode, options=()):
 def test_imode9_free_variable_start_meets_the_guesses(no_apmonitor, ext):
     # The free variable's column starts where the variables it stands for meet their guesses
     # (shooting.md §8), so the start no longer depends on which variable the matching freed:
-    # 91 iterations where it was 250 and more, the IMODE 6 objective.
-    m9 = _storage(9, ["integrator lobatto"])
+    # about 100 iterations with either Hessian where it was 250 and more, the IMODE 6
+    # objective.
     m6 = _storage(6)
-    assert m9._rust_result.iterations < 150, m9._rust_result.iterations
-    assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-6 * abs(m6.options.OBJFCNVAL)
-    no_apmonitor.assert_clean(m9)
+    for hessian in ["fd", "bfgs"]:
+        m9 = _storage(9, ["integrator lobatto", f"hessian {hessian}"])
+        assert m9._rust_result.iterations < 150, (hessian, m9._rust_result.iterations)
+        assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-6 * abs(m6.options.OBJFCNVAL)
+        no_apmonitor.assert_clean(m9)

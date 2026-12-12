@@ -2853,16 +2853,15 @@ pub struct ShootingSettings {
 /// Lagrangian Hessian of the shooting NLP (shooting.md §5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShootingHessian {
-    /// No `hessian` option: in multiple shooting the structured Hessian with finite-difference
-    /// integration curvature (shooting.md §5.4), in single shooting the dense BFGS.
+    /// No `hessian` option: as `hessian bfgs`.
     Default,
-    /// `hessian bfgs`: the structured Hessian with partitioned BFGS integration curvature in
-    /// multiple shooting (§5.3), the dense BFGS in single shooting.
+    /// `hessian bfgs` (the default): the structured Hessian with partitioned BFGS integration
+    /// curvature in multiple shooting (shooting.md §5.3), the dense BFGS in single shooting.
     Bfgs,
     /// `hessian bfgs-dense`: damped BFGS dense on the nonlinear columns, in both methods.
     DenseBfgs,
     /// `hessian fd`: finite differences of the exact Lagrangian gradient (in multiple shooting,
-    /// the structured form of §5.4, the default).
+    /// the structured form of §5.4: the remedy for singular arcs).
     FiniteDifference,
 }
 

@@ -20,10 +20,10 @@
 //! meaning), and an eliminated variable with a finite bound becomes a row `x_e − s = 0` with a
 //! bounded slack. Inequality rows get slacks as in [`crate::nlp::ModelNlp`].
 //!
-//! In multiple shooting the default Lagrangian Hessian is [`HessianMode::StructuredFd`]: the
-//! model's curvature exactly plus the integration curvature differenced per interval
-//! (docs/numerical/shooting.md §5.4); [`HessianMode::Structured`] learns the latter by a
-//! partitioned BFGS (Griewank & Toint 1982; §5.3). Otherwise it is a damped BFGS approximation (Nocedal & Wright, *Numerical
+//! In multiple shooting the default Lagrangian Hessian is [`HessianMode::Structured`]: the
+//! model's curvature exactly plus a partitioned BFGS of the integration curvature (Griewank &
+//! Toint 1982; docs/numerical/shooting.md §5.3); [`HessianMode::StructuredFd`] differences the
+//! latter per interval instead (§5.4). Otherwise it is a damped BFGS approximation (Nocedal & Wright, *Numerical
 //! Optimization*, 2nd ed., Procedure 18.2, with the Shanno–Phua initial scaling, eq. 6.20),
 //! restarted when the objective factor σ changes (entering or leaving feasibility restoration).
 //! It is dense only on the columns where the Lagrangian can be nonlinear: from the structural
@@ -163,6 +163,13 @@ pub struct ShootingStats {
     pub hess_nnz: usize,
     /// Entries of the constraint Jacobian.
     pub jac_nnz: usize,
+    /// [`HessianMode::Adaptive`]: the BFGS solve did not converge and the differenced one was
+    /// run from the guesses.
+    pub switched: bool,
+    /// Iterations of the BFGS solve when it was retried.
+    pub first_iterations: usize,
+    /// Seconds of the BFGS solve when it was retried.
+    pub first_secs: f64,
 }
 
 fn domain(msg: String) -> ModelError {
@@ -182,6 +189,16 @@ struct Eval {
     blocks: Vec<(Vec<f64>, Vec<f64>)>,
 }
 
+/// Where multiple shooting starts its node states (shooting.md §5.5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// At their guesses, as the simultaneous method starts.
+    Guess,
+    /// At one single-shooting sweep of the guesses: continuous from the start, but it follows
+    /// the guess wherever it leads (a singularity included).
+    Sweep,
+}
+
 /// Approximation of the Lagrangian Hessian of the shooting NLP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HessianMode {
@@ -198,6 +215,10 @@ pub enum HessianMode {
     /// grouped so that no interval holds two of a group, about `max |θ_k|` integrations per
     /// Hessian. Single shooting falls back to [`HessianMode::FiniteDifference`].
     StructuredFd,
+    /// The default in multiple shooting (shooting.md §5.6): [`HessianMode::Structured`] from
+    /// the sweep start; when that solve does not converge, a retry from the guesses with
+    /// [`HessianMode::StructuredFd`]. Single shooting: [`HessianMode::Bfgs`].
+    Adaptive,
     /// Forward differences of the exact Lagrangian gradient along grouped columns, on the
     /// structural pattern of the Hessian.
     FiniteDifference,
@@ -327,6 +348,8 @@ pub struct ShootingOcp<'a> {
     bfgs: Bfgs,
     /// Elements of the structured Hessian, one per interval (multiple shooting only).
     elements: Vec<Element>,
+    /// Where the node states start.
+    pub start: Start,
     /// Column groups of the structured finite differences ([`HessianMode::StructuredFd`]).
     elem_colors: Vec<Vec<usize>>,
     /// Position in `hess_struct` of each lower-triangle pair (structured Hessian only).
@@ -392,7 +415,8 @@ impl<'a> ShootingOcp<'a> {
         let multiple = shooting == Shooting::Multiple && n_grid > 2;
         // The structured Hessian needs the interval separation of multiple shooting.
         let hess_mode = match hess_mode {
-            HessianMode::Structured if !multiple => HessianMode::Bfgs,
+            HessianMode::Adaptive if multiple => HessianMode::Structured,
+            HessianMode::Structured | HessianMode::Adaptive if !multiple => HessianMode::Bfgs,
             HessianMode::StructuredFd if !multiple => HessianMode::FiniteDifference,
             h => h,
         };
@@ -653,9 +677,10 @@ impl<'a> ShootingOcp<'a> {
         nl_cols.sort_unstable();
         nl_cols.dedup();
         let hess_struct: Vec<(usize, usize)> = match hess_mode {
-            HessianMode::FiniteDifference | HessianMode::Structured | HessianMode::StructuredFd => {
-                pairs.iter().copied().collect()
-            }
+            HessianMode::FiniteDifference
+            | HessianMode::Structured
+            | HessianMode::StructuredFd
+            | HessianMode::Adaptive => pairs.iter().copied().collect(),
             HessianMode::Bfgs => {
                 let mut h = Vec::new();
                 for (a, &i) in nl_cols.iter().enumerate() {
@@ -778,6 +803,12 @@ impl<'a> ShootingOcp<'a> {
                 prev: None,
             },
             elements,
+            // The BFGS forms start from the sweep, the differenced ones at the guesses
+            // (shooting.md §5.5).
+            start: match hess_mode {
+                HessianMode::Bfgs | HessianMode::Structured => Start::Sweep,
+                _ => Start::Guess,
+            },
             elem_colors,
             bfgs: Bfgs {
                 sigma: f64::NAN,
@@ -811,6 +842,15 @@ impl<'a> ShootingOcp<'a> {
         // where the variables they stand for meet their guesses.
         let mut z: Vec<f64> = self.w_vars.iter().map(|&v| self.x_template[v]).collect();
         self.start_free(&mut z)?;
+        if self.multiple && self.start == Start::Sweep {
+            // Integrate once as single shooting and take the node states from it.
+            let xt = self.sweep(&z)?;
+            for (c, &v) in self.w_vars.iter().enumerate() {
+                if self.is_state(v) {
+                    z[c] = xt[v];
+                }
+            }
+        }
         let xt = self.point(&z, false)?.xt.clone();
         z.resize(self.n(), 0.0);
         let c = self.t_constraints(&xt)?;
@@ -826,6 +866,22 @@ impl<'a> ShootingOcp<'a> {
         }
         debug_assert!(z.len() == nw + (self.n() - nw));
         Ok(z)
+    }
+
+    fn is_state(&self, v: usize) -> bool {
+        let r = &self.dae.residual;
+        r.differential
+            .iter()
+            .any(|&i| self.lay.var_grid[i][1..].contains(&v))
+    }
+
+    /// `T` point at `w` by one single-shooting sweep (values only), ignoring the node states.
+    fn sweep(&mut self, w: &[f64]) -> Result<Vec<f64>, ModelError> {
+        let was = self.multiple;
+        self.multiple = false;
+        let out = self.integrate(w, false).map(|e| e.xt);
+        self.multiple = was;
+        out
     }
 
     /// Start the columns of free variables (A-47) by Gauss–Newton on the guesses: minimize
@@ -2077,7 +2133,7 @@ impl ShootingOcp<'_> {
     ) -> Result<(), ModelError> {
         match self.hess_mode {
             HessianMode::FiniteDifference => self.fd_hessian(z, sigma, lambda, vals),
-            HessianMode::Structured | HessianMode::StructuredFd => {
+            HessianMode::Structured | HessianMode::StructuredFd | HessianMode::Adaptive => {
                 self.point(z, true)?;
                 let e = self.cache.take().expect("just computed");
                 let out = self.structured_hessian(&e, z, sigma, lambda, vals);
@@ -2119,6 +2175,47 @@ pub struct ShootingSolve {
 /// when that fails).
 #[allow(clippy::too_many_arguments)]
 pub fn solve_shooting(
+    d: &DiffModel,
+    p: &[f64],
+    x0: &[f64],
+    dae: &Dae,
+    lay: &OcpLayout,
+    iopts: IntegratorOptions,
+    shooting: Shooting,
+    hess_mode: HessianMode,
+    opts: &SolveOptions,
+) -> Result<ShootingSolve, ModelError> {
+    let once = |h| solve_once(d, p, x0, dae, lay, iopts, shooting, h, opts);
+    if hess_mode != HessianMode::Adaptive || shooting != Shooting::Multiple || lay.time.len() <= 2 {
+        return once(hess_mode);
+    }
+    // shooting.md §5.6: the partitioned BFGS first; if it does not converge (any status but
+    // success, or an error such as a start that cannot be integrated), the differenced
+    // Hessian from the guesses, from scratch.
+    let started = Instant::now();
+    let first = once(HessianMode::Structured);
+    let why = match &first {
+        Ok(s) if s.report.status.is_success() => return first,
+        Ok(s) => s.report.message.clone(),
+        Err(e) => e.to_string(),
+    };
+    let first_secs = started.elapsed().as_secs_f64();
+    let first_iterations = first.as_ref().map(|s| s.report.iterations).unwrap_or(0);
+    let mut second = once(HessianMode::StructuredFd)?;
+    second.stats.switched = true;
+    second.stats.first_iterations = first_iterations;
+    second.stats.first_secs = first_secs;
+    second.stats.total_secs += first_secs;
+    second.report.solve_time += first_secs;
+    second.report.message = format!(
+        "{}; after the BFGS solve ({why}) was retried with differenced integration curvature",
+        second.report.message
+    );
+    Ok(second)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn solve_once(
     d: &DiffModel,
     p: &[f64],
     x0: &[f64],
@@ -2221,10 +2318,9 @@ mod tests {
         }
     }
 
-    /// Solve with the default Hessian (structured with differenced integration curvature in
-    /// multiple shooting, finite differences in single).
+    /// Solve with the default Hessian (structured in multiple shooting, dense BFGS in single).
     fn solve_t(src: &Model, time: &[f64], method: Method, shooting: Shooting) -> Vec<f64> {
-        solve_h(src, time, method, shooting, HessianMode::StructuredFd)
+        solve_h(src, time, method, shooting, HessianMode::Structured)
     }
 
     fn solve_h(
@@ -2528,12 +2624,62 @@ mod tests {
     }
 
     #[test]
+    fn adaptive_hessian_retries_only_when_bfgs_fails() {
+        // shooting.md §5.6: a BFGS solve that converges is the answer; one that does not is
+        // retried with differences from the guesses, and the retry is reported.
+        let time = grid(10, 0.25);
+        let src = cubic(false);
+        let fx = fixture(&src, &time);
+        let run = |max_iter| {
+            let opts = SolveOptions {
+                max_iter,
+                ..SolveOptions::default()
+            };
+            solve_shooting(
+                &fx.d,
+                &fx.p,
+                &fx.x0,
+                &fx.dae,
+                &fx.lay,
+                iopts(Method::Radau),
+                Shooting::Multiple,
+                HessianMode::Adaptive,
+                &opts,
+            )
+            .unwrap()
+        };
+        let ok = run(3000);
+        assert!(ok.report.status.is_success() && !ok.stats.switched);
+        let bfgs = run(3000).report.iterations;
+        // Too few iterations for the BFGS: the retry runs and says so, whatever its outcome.
+        let cut = run(1);
+        assert!(cut.stats.switched, "{}", cut.report.message);
+        assert_eq!(cut.stats.first_iterations, 1);
+        assert!(
+            cut.report.message.contains("retried"),
+            "{}",
+            cut.report.message
+        );
+        assert!(bfgs > 1);
+    }
+
+    #[test]
     fn multiple_shooting_starts_at_the_guesses() {
         // The nodes start at the guesses, not at a sweep of them (shooting.md §5.5).
         let time = grid(6, 0.25);
         let src = cubic(false);
         let fx = fixture(&src, &time);
-        let mut nlp = ocp_of(&fx, Method::Radau, Shooting::Multiple);
+        let mut nlp = ShootingOcp::new(
+            &fx.d,
+            &fx.p,
+            &fx.x0,
+            &fx.dae,
+            &fx.lay,
+            iopts(Method::Radau),
+            Shooting::Multiple,
+            HessianMode::StructuredFd,
+        )
+        .unwrap();
         let z = nlp.initial().unwrap();
         for (c, &v) in nlp.w_vars.iter().enumerate() {
             assert_eq!(z[c], fx.x0[v], "column {c}");
@@ -2760,7 +2906,7 @@ mod tests {
             &fx.lay,
             iopts(method),
             shooting,
-            HessianMode::StructuredFd,
+            HessianMode::Structured,
             &opts,
         )
         .unwrap();

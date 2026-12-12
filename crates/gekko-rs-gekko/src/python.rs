@@ -389,6 +389,7 @@ impl OcpPlan {
                 "structured Hessian, finite-difference integration curvature"
             }
             HessianMode::FiniteDifference => "finite-difference Hessian",
+            HessianMode::Adaptive => "structured Hessian, BFGS then finite differences",
         };
         format!(
             "{} shooting, {}, {h}",
@@ -1375,6 +1376,19 @@ impl PyCompiledModel {
                 info.set_item("n_nonlinear", st.n_nonlinear)?;
                 info.set_item("hess_nnz", st.hess_nnz)?;
                 info.set_item("jac_nnz", st.jac_nnz)?;
+                // Which Hessian produced the answer (shooting.md §5.6): the adaptive default
+                // reports whether its BFGS solve was retried with differences.
+                let used = match (plan.hessian, st.switched) {
+                    (HessianMode::Adaptive, false) if plan.shooting == Shooting::Multiple => "bfgs",
+                    (HessianMode::Adaptive, true) | (HessianMode::StructuredFd, _) => "fd",
+                    (HessianMode::Structured, _) => "bfgs",
+                    (HessianMode::Adaptive, false) | (HessianMode::Bfgs, _) => "bfgs-dense",
+                    (HessianMode::FiniteDifference, _) => "fd-global",
+                };
+                info.set_item("hessian", used)?;
+                info.set_item("switched", st.switched)?;
+                info.set_item("first_iterations", st.first_iterations)?;
+                info.set_item("first_secs", st.first_secs)?;
                 d.set_item("integrator", info)?;
                 // Costates of the problem solved (shooting-pins.md §5), per differential
                 // variable on t_0 … t_N.
@@ -1606,12 +1620,11 @@ fn compile_raw(
                         Shooting::Single
                     },
                     hessian: match set.hessian {
-                        ShootingHessian::Default | ShootingHessian::FiniteDifference
-                            if set.multiple =>
-                        {
+                        ShootingHessian::FiniteDifference if set.multiple => {
                             HessianMode::StructuredFd
                         }
                         ShootingHessian::FiniteDifference => HessianMode::FiniteDifference,
+                        ShootingHessian::Default if set.multiple => HessianMode::Adaptive,
                         ShootingHessian::Default => HessianMode::Bfgs,
                         ShootingHessian::DenseBfgs => HessianMode::Bfgs,
                         // The structured Hessian needs the intervals of multiple shooting.
