@@ -178,6 +178,49 @@ and its size grows linearly with the horizon.
 
 The speed numbers are in [reports/shooting-block-hessian.md](../development/reports/shooting-block-hessian.md).
 
+### 5.4 Differenced integration curvature (default in multiple shooting)
+
+The partitioned BFGS of §5.3 assumes that each element can be approximated by a positive definite
+matrix. That fails on a singular arc. In the fishing example the Hamiltonian is linear in u, so
+each interval's integration curvature is dominated by an x–u cross term (`c U / x²`) and has
+almost no u–u curvature. Partitioned BFGS (the lobatto run fails), partitioned SR1 (176
+iterations) and the dense BFGS (77 iterations) all trail finite differences of the exact gradient,
+which need 18, the same as IMODE 6.
+
+So the default in multiple shooting keeps the exact model curvature of §5.3 and differences the
+integration curvature, element by element:
+- With `μ` and `λ` frozen, column `a` of element `k` is
+  `(∇E_k(sensitivities at w + h e_c) − ∇E_k(sensitivities at w)) / h`, with `c` the `a`-th column
+  of `θ_k`.
+- Columns are grouped so that no element holds two columns of one group, and each group costs one
+  integration with sensitivities. Elements depend only on their own `θ_k`, so a column shared by
+  many intervals (an FV, `k` in an estimation) is perturbed in all of them at once.
+- That needs at most `max |θ_k|` groups. The global differences of `hessian fd` in single shooting
+  need one group per column once a column spans the horizon, which made jennings take more than
+  600 s with them.
+- The step is `√rtol` relative, backward at an upper bound or when the forward point cannot be
+  integrated.
+- The two halves are symmetrized.
+
+`hessian fd` in multiple shooting is this method. `hessian bfgs` selects §5.3, and
+`hessian bfgs-dense` the dense BFGS.
+
+Validation (`shooting_ocp.rs`): `structured_differences_match_global_differences` checks that
+this method equals the global finite-difference Hessian to 1e-4 relative (cubic dynamics, and a
+rate `k` spanning the horizon), with at most `max |θ_k|` groups against at least twice as many
+for the global ones. The corpus timings are in
+[reports/shooting-failures.md](../development/reports/shooting-failures.md).
+
+### 5.5 Start point
+
+Multiple shooting starts every column at its guess, the node states included, which is where the
+simultaneous method starts. It used to start the nodes from one single-shooting sweep of the
+guesses. That sweep can run into a singularity the solution never visits. In fishing, the guess
+u = 1 runs the stock to x = 0 at t = 8.33, where `c/x` is singular: Radau aborted there and the
+collocation step started next to it. The continuity rows start violated, and the method resolves
+them, as IMODE 6 resolves its collocation rows. Single shooting has no node states and still
+integrates from the guesses.
+
 Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 
 | Check | Result |
@@ -195,8 +238,11 @@ Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 - `shooting single` or `shooting multiple`;
 - `integrator radau|rk45|lobatto`;
 - `integrator_rtol <x>` and `integrator_atol <x>`;
-- `hessian bfgs` (default: structured in multiple shooting, §5.3; dense BFGS in single shooting),
-  `hessian bfgs-dense` or `hessian fd` (IMODE 8/9).
+- the Hessian (IMODE 8/9):
+  - with no option, §5.4 in multiple shooting and the dense BFGS in single shooting;
+  - `hessian fd`: §5.4 in multiple shooting, global differences in single;
+  - `hessian bfgs`: §5.3 in multiple shooting, the dense BFGS in single;
+  - `hessian bfgs-dense`: the dense BFGS in both.
 
 The method, the integrator, its step count and rejected steps are written to the solve log and to
 `m._rust_result`. `m._rust_result.integrator` also says where the time went (`integrate_secs`,
@@ -265,3 +311,17 @@ multipliers; Radau trajectory = the exact zero-order-hold solution with `v_k` on
 `lobatto` = IMODE 6 to 1e-7 and the same answer as the equivalent MV with DCOST = 0 for Radau,
 single and multiple shooting; IMODE 8 with a freed rate parameter recovers k = 1.3 on every
 interval from exact data and `lobatto` = IMODE 5; IMODE 7 rejection.
+
+**Start of free variables.** Which variable is free is a structural choice made in declaration
+order, so the guess of the freed variable decides where the others start. In Energy_Dispatch
+(second model) the matching frees the CV `err`. Holding `err` at its guess 0 forces
+`s_out = −(d − g − r)/(1 − η)`, so store and recover start near 70 and `store·recover ≤ 0` is
+violated by 5e3. That run needed more than 250 iterations.
+
+The free columns therefore start by Gauss–Newton on the guesses. The objective is
+`Σ ((x_a(w) − x̂_a)/max(1, |x̂_a|))²` over the eliminated algebraic variables `x_a` with guesses
+`x̂_a`, using at most three steps, each clamped to the bounds and solved by dense LDLᵀ with a
+1e-10 relative shift. The start is skipped when the guesses cannot be integrated or the system
+exceeds the dense size. For linear algebraic relations one step finds the point that meets the
+guesses best, whichever variable was freed. Energy_Dispatch then converges in 91 iterations, at
+IMODE 6's objective (`test_imode9_free_variable_start_meets_the_guesses`).
