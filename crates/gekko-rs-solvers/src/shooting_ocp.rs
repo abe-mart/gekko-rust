@@ -238,6 +238,40 @@ impl<'a> ShootingOcp<'a> {
         shooting: Shooting,
         hess_mode: HessianMode,
     ) -> Result<Self, ModelError> {
+        Self::build(d, p, x0, dae, lay, iopts, shooting, hess_mode, false)
+    }
+
+    /// The square system of an IMODE 7 boundary value problem (shooting-pins.md §4): the free
+    /// values at `t_0` of differential variables (`free_initial`) are the unknowns, with the
+    /// multiple-shooting states; the rows are the pinned copies, the equality rows of `T` that
+    /// are not replaced by integration (ties, periodic objects) and the continuity rows.
+    /// Inequalities and bounds are left out: IMODE 7 checks them, it does not impose them
+    /// (A-35). A free algebraic value at `t_0` is not an unknown: the integration starts from
+    /// consistent values. Square when `n() == m()`.
+    pub fn new_square(
+        d: &'a DiffModel,
+        p: &[f64],
+        x0: &[f64],
+        dae: &'a Dae,
+        lay: &'a OcpLayout,
+        iopts: IntegratorOptions,
+        shooting: Shooting,
+    ) -> Result<Self, ModelError> {
+        Self::build(d, p, x0, dae, lay, iopts, shooting, HessianMode::Bfgs, true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        d: &'a DiffModel,
+        p: &[f64],
+        x0: &[f64],
+        dae: &'a Dae,
+        lay: &'a OcpLayout,
+        iopts: IntegratorOptions,
+        shooting: Shooting,
+        hess_mode: HessianMode,
+        square: bool,
+    ) -> Result<Self, ModelError> {
         let model = d.compiled().model();
         let nt = model.variables.len();
         let r = &dae.residual;
@@ -271,6 +305,12 @@ impl<'a> ShootingOcp<'a> {
         }
         let vars: Vec<_> = model.variables.values().collect();
         let mut x_template: Vec<f64> = x0.to_vec();
+        let mut held = vec![false; nt];
+        if square {
+            for &i in &r.algebraic {
+                held[lay.var_grid[i][0]] = true;
+            }
+        }
         let mut col_of = vec![None; nt];
         let mut w_vars = Vec::new();
         let (mut lo, mut hi) = (Vec::new(), Vec::new());
@@ -280,6 +320,8 @@ impl<'a> ShootingOcp<'a> {
             }
             if vars[v].lower == vars[v].upper {
                 x_template[v] = vars[v].lower;
+            } else if held[v] {
+                // Square system: a free algebraic value at t_0 keeps its given value.
             } else {
                 col_of[v] = Some(w_vars.len());
                 w_vars.push(v);
@@ -373,7 +415,7 @@ impl<'a> ShootingOcp<'a> {
         let mut slack_hi = Vec::new();
         let mut row_cols: Vec<Vec<usize>> = Vec::new();
         for (q, c) in model.constraints.values().enumerate() {
-            if is_dae[q] {
+            if is_dae[q] || (square && !c.is_equality()) {
                 continue;
             }
             let mut cols: Vec<usize> = Vec::new();
@@ -406,7 +448,7 @@ impl<'a> ShootingOcp<'a> {
                 brows.push((e, None));
                 pin_value.push(l);
                 row_cols.push(elim_dep[e].clone());
-            } else if l.is_finite() || h.is_finite() {
+            } else if !square && (l.is_finite() || h.is_finite()) {
                 brows.push((e, Some(nw + slack_lo.len())));
                 pin_value.push(f64::NAN);
                 slack_lo.push(l);
@@ -1365,6 +1407,35 @@ impl<'a> ShootingOcp<'a> {
         })
     }
 
+    /// Residuals and the dense Jacobian (`m × n`, row-major) at `z` (the square IMODE 7 system).
+    pub(crate) fn residual_jacobian(
+        &mut self,
+        z: &[f64],
+    ) -> Result<(Vec<f64>, Vec<f64>), ModelError> {
+        let (n, m) = (self.n(), self.m());
+        let mut grad = vec![0.0; n];
+        let mut g = vec![0.0; m];
+        let mut vals = vec![0.0; self.jac_struct.len()];
+        self.derivatives(z, &mut grad, &mut g, &mut vals)?;
+        let mut jac = vec![0.0; m * n];
+        for (&(r, c), v) in self.jac_struct.iter().zip(&vals) {
+            jac[r * n + c] += v;
+        }
+        Ok((g, jac))
+    }
+
+    /// Residuals at `z`.
+    pub(crate) fn residual(&mut self, z: &[f64]) -> Result<Vec<f64>, ModelError> {
+        let mut g = vec![0.0; self.m()];
+        self.residuals(z, &mut g)?;
+        Ok(g)
+    }
+
+    /// Integrator work so far and the grid of the layout.
+    pub(crate) fn start_time(&self) -> f64 {
+        self.lay.time[0]
+    }
+
     /// Gradient-based objective scaling at `z` (W&B §3.8, as the model solves).
     pub fn scale_objective(&mut self, z: &[f64]) {
         let mut grad = vec![0.0; self.n()];
@@ -2218,13 +2289,12 @@ mod tests {
                 })
                 .unwrap();
             let fx = fixture(&m.src, &time);
-            let row = fx
-                .t
-                .model
-                .constraints
-                .values()
-                .position(|c| c.origin.label == "tie")
-                .unwrap();
+            let row =
+                fx.t.model
+                    .constraints
+                    .values()
+                    .position(|c| c.origin.label == "tie")
+                    .unwrap();
             for shooting in [Shooting::Single, Shooting::Multiple] {
                 let r = shoot(&fx, Method::Radau, shooting).report;
                 assert!(

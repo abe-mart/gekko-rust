@@ -16,9 +16,12 @@ use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
 use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method};
 use gekko_rs_solvers::minlp::{solve_minlp, MinlpOptions, MinlpStats};
+use gekko_rs_solvers::nlp::Nlp;
 use gekko_rs_solvers::sequential::sequential_start;
-use gekko_rs_solvers::shooting::{simulate_shooting, Shooting};
-use gekko_rs_solvers::shooting_ocp::{solve_shooting, HessianMode, OcpLayout};
+use gekko_rs_solvers::shooting::{simulate_shooting, solve_bvp, Shooting, ShootingResult};
+use gekko_rs_solvers::shooting_ocp::{
+    solve_shooting, HessianMode, InputSource, OcpLayout, ShootingOcp,
+};
 use gekko_rs_solvers::{Algorithm, LinearSolver, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
@@ -388,6 +391,154 @@ struct ShootPlan {
     bounds: Vec<(String, f64, f64)>,
     opts: IntegratorOptions,
     shooting: Shooting,
+    /// IMODE 7 with pins that make a boundary value problem (shooting-pins.md §4).
+    bvp: Option<BvpPlan>,
+}
+
+/// The NODES = 2 transcription an IMODE 7 boundary value problem is solved on, and where its
+/// grid copies are in the model's own transcription (which may have more NODES).
+struct BvpPlan {
+    d: DiffModel,
+    layout: OcpLayout,
+    x0: Vec<f64>,
+    p0: Vec<f64>,
+    /// `(index in the model's transcription, index in this one)` of every grid copy.
+    x_map: Vec<(usize, usize)>,
+    p_map: Vec<(usize, usize)>,
+}
+
+/// The boundary value problem of an IMODE 7 model with pins, `None` when the pins only change
+/// data (inputs, start values). Fails with `shooting.pins_dof` when the freed values and the
+/// equations the pins add are not as many.
+fn bvp_plan(
+    lowered: &gekko_rs_core::Model,
+    t: &gekko_rs_core::transcribe::Transcription,
+    time: &[f64],
+    dae: &Dae,
+    opts: IntegratorOptions,
+) -> Result<Option<BvpPlan>, CoreError> {
+    let t2 = gekko_rs_core::transcribe::transcribe(lowered, time, 2)?;
+    let layout = OcpLayout::new(lowered, &t2, time);
+    let x0 = t2.model.initial_point().unwrap_or_default();
+    let p0 = t2.model.parameter_point().unwrap_or_default();
+    let grid = |a: &[Vec<gekko_rs_core::ids::VariableId>],
+                b: &[Vec<gekko_rs_core::ids::VariableId>]|
+     -> Vec<(usize, usize)> {
+        a.iter()
+            .zip(b)
+            .flat_map(|(u, v)| u.iter().zip(v).map(|(i, j)| (i.index(), j.index())))
+            .collect()
+    };
+    let x_map = grid(&t.variables, &t2.variables);
+    let p_map = t
+        .parameters
+        .iter()
+        .zip(&t2.parameters)
+        .flat_map(|(u, v)| u.iter().zip(v).map(|(i, j)| (i.index(), j.index())))
+        .collect();
+    let d = DiffModel::new(CompiledModel::new(t2.model)?);
+    let (n, m) = {
+        let ocp = ShootingOcp::new_square(&d, &p0, &x0, dae, &layout, opts, Shooting::Single)?;
+        (ocp.n(), ocp.m())
+    };
+    if n == 0 && m == 0 {
+        return Ok(None);
+    }
+    if n != m {
+        return Err(Diagnostic::new(
+            ErrorKind::UnsupportedFeature,
+            format!(
+                "IMODE 7 needs as many freed values as fixed values and connections: {n} freed (free_initial), {m} fixed after t_0 or tied"
+            ),
+        )
+        .feature("shooting.pins_dof")
+        .remedy("free as many initial values as you fix or tie, or use IMODE 4 to solve the problem on the whole horizon")
+        .into());
+    }
+    Ok(Some(BvpPlan {
+        d,
+        layout,
+        x0,
+        p0,
+        x_map,
+        p_map,
+    }))
+}
+
+/// Solve the boundary value problem of `plan` from the model point `x`, `p` and return the
+/// grid values as a simulation: the unknowns by Newton (shooting.rs `solve_bvp`), algebraic
+/// values at `t_0` consistent with the solved start (as the plain simulation reports them).
+fn bvp_simulation(
+    sp: &ShootPlan,
+    plan: &BvpPlan,
+    x: &[f64],
+    p: &[f64],
+) -> Result<ShootingResult, gekko_rs_solvers::integrate::IntegrationError> {
+    let fail = |e: CoreError| gekko_rs_solvers::integrate::IntegrationError {
+        t: sp.time[0],
+        message: e.to_string(),
+    };
+    let mut x2 = plan.x0.clone();
+    for &(i, j) in &plan.x_map {
+        x2[j] = x[i];
+    }
+    let mut p2 = plan.p0.clone();
+    for &(i, j) in &plan.p_map {
+        p2[j] = p[i];
+    }
+    let mut ocp = ShootingOcp::new_square(
+        &plan.d,
+        &p2,
+        &x2,
+        &sp.dae,
+        &plan.layout,
+        sp.opts,
+        sp.shooting,
+    )
+    .map_err(fail)?;
+    let sol = solve_bvp(&mut ocp, &sp.opts)?;
+    let xt = ocp.t_point(&sol.z).map_err(fail)?;
+    let r = &sp.dae.residual;
+    let lay = &plan.layout;
+    let n = sp.time.len();
+    let mut values: Vec<Vec<f64>> = (0..n)
+        .map(|k| (0..r.n_vars).map(|i| xt[lay.var_grid[i][k]]).collect())
+        .collect();
+    let mut rates: Vec<Vec<f64>> = vec![vec![f64::NAN; r.differential.len()]];
+    for k in 1..n {
+        rates.push(
+            r.differential
+                .iter()
+                .map(|&i| xt[lay.deriv_grid[i][k - 1]])
+                .collect(),
+        );
+    }
+    let inputs0: Vec<f64> = lay
+        .inputs
+        .iter()
+        .map(|q| match q[0] {
+            InputSource::Parameter(j) => p2[j],
+            InputSource::Variable(v) => xt[v],
+        })
+        .collect();
+    let w0 = gekko_rs_solvers::integrate::start_rates(
+        &sp.dae, sp.time[0], &values[0], &inputs0, &sp.opts,
+    )?;
+    let nd = r.differential.len();
+    rates[0] = w0[..nd].to_vec();
+    for (b, &i) in r.algebraic.iter().enumerate() {
+        values[0][i] = w0[nd + b];
+    }
+    Ok(ShootingResult {
+        simulation: gekko_rs_solvers::integrate::Simulation {
+            values,
+            rates,
+            steps: ocp.stats.steps,
+            rejected: ocp.stats.rejected,
+        },
+        newton_iterations: sol.iterations,
+        defect: sol.defect,
+    })
 }
 
 impl ShootPlan {
@@ -451,8 +602,9 @@ impl PyCompiledModel {
             .iter()
             .map(|ix| ix.iter().map(|&j| p[j]).collect())
             .collect();
-        let res = py.allow_threads(|| {
-            simulate_shooting(
+        let res = py.allow_threads(|| match &plan.bvp {
+            Some(b) => bvp_simulation(plan, b, x, p),
+            None => simulate_shooting(
                 &plan.dae,
                 &plan.time,
                 &s0,
@@ -461,7 +613,7 @@ impl PyCompiledModel {
                 &[],
                 &plan.opts,
                 plan.shooting,
-            )
+            ),
         });
         let mut xo = x.to_vec();
         let mut primal = 0.0f64;
@@ -1417,18 +1569,6 @@ fn compile_raw(
                 });
             }
             if imode(&raw) == 7 {
-                if !lowered.pins.is_empty() {
-                    return Err(model_error_to_py(
-                        py,
-                        &CoreError::from(
-                            gekko_rs_core::diag::Diagnostic::new(
-                                gekko_rs_core::diag::ErrorKind::UnsupportedFeature,
-                                "values fixed or tied at time points are not supported in IMODE 7 yet",
-                            )
-                            .feature("shooting.pins"),
-                        ),
-                    ));
-                }
                 let set = shooting_settings(&raw, &mut Vec::new());
                 let dae = Dae::new(&lowered).map_err(|e| model_error_to_py(py, &e))?;
                 let nodes = raw
@@ -1466,7 +1606,16 @@ fn compile_raw(
                     } else {
                         Shooting::Single
                     },
+                    bvp: None,
                 });
+                // Pins that add equations and unknowns make a boundary value problem
+                // (shooting-pins.md §4); pins on data alone change the inputs and start values.
+                if !lowered.pins.is_empty() {
+                    let time = raw.time.clone().unwrap_or_default();
+                    let plan = shooting.as_mut().expect("just set");
+                    plan.bvp = bvp_plan(&lowered, &t, &time, &plan.dae, plan.opts)
+                        .map_err(|e| model_error_to_py(py, &e))?;
+                }
             }
             (t.model, Some(d))
         };

@@ -156,7 +156,8 @@ def test_a_fixed_point_is_rejected(no_apmonitor, ext):
     m.options.SOLVER_EXTENSION = "RUST"
     with pytest.raises(gekko_rust.ModelError) as ei:
         gekko_rust.solve(m, disp=False)
-    assert "shooting.pins" in [d["feature"] for d in ei.value.diagnostics]
+    # x_2 is fixed and nothing is freed: 0 freed values for 1 fixed (shooting-pins.md §4).
+    assert "shooting.pins_dof" in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)
 
 
@@ -300,3 +301,351 @@ def test_imode9_single_and_multiple_shooting_agree(no_apmonitor, ext):
     assert np.allclose(us, um, atol=1e-5) and np.allclose(xs, xm, atol=1e-6)
     no_apmonitor.assert_clean(ms)
     no_apmonitor.assert_clean(mm)
+
+
+# ---- Pins, connections and periodic objects under shooting (shooting-pins.md, A-46) -----------
+
+PINS = {}
+for _f in ("shooting-pins", "shooting-pins2"):
+    PINS.update(
+        json.loads(
+            (
+                pathlib.Path(__file__).resolve().parents[1]
+                / f"fixtures/reference/local/probes/{_f}.json"
+            ).read_text(encoding="utf-8")
+        )
+    )
+LAM = json.loads(
+    (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "fixtures/reference/local/probes/shooting-lam.json"
+    ).read_text(encoding="utf-8")
+)
+
+T5 = np.linspace(0, 1, 6)
+
+
+def _mv_state(m, lb=-10, ub=10):
+    u = m.MV(0, lb=lb, ub=ub)
+    u.STATUS = 1
+    x = m.Var(0.0)
+    m.Equation(x.dt() == -x + u)
+    return u, x
+
+
+def _term_ctl(m):
+    m.time = T5
+    u, x = _mv_state(m)
+    m.fix_final(x, 1.0)
+    m.Minimize(u**2)
+    return u, x
+
+
+def _state_tie(m):
+    m.time = T5
+    u, x = _mv_state(m)
+    m.Connection(x, x, pos1=5, pos2=2)
+    m.Minimize((x - 1) ** 2 + 0.01 * u**2)
+    return u, x
+
+
+def _fv_tie(m):
+    m.time = T5
+    u, x = _mv_state(m)
+    f = m.FV(0, lb=-5, ub=5)
+    f.STATUS = 1
+    m.Connection(f, x, pos2="end")
+    m.Minimize(0.01 * u**2 + (f - 0.8) ** 2)
+    return u, x
+
+
+def _periodic_ctl(m, free0=False):
+    m.time = np.linspace(0, 2, 11)
+    u = m.MV(0, lb=-2, ub=2)
+    u.STATUS = 1
+    x = m.Var(0.5)
+    if free0:
+        m.free_initial(x)
+    m.periodic(x)
+    s = m.Param(np.sin(np.pi * m.time))
+    m.Equation(x.dt() == -x + u + s)
+    m.Minimize((x - 1) ** 2 + 0.1 * u**2)
+    return u, x
+
+
+def _mv_fix(m):
+    m.time = T5
+    u, x = _mv_state(m)
+    m.fix(u, pos=3, val=0.0)
+    m.Minimize((x - 1) ** 2 + 0.01 * u**2)
+    return u, x
+
+
+def _term_mv(m):
+    m.time = T5
+    u, x = _mv_state(m)
+    m.fix_final(u, 0.5)
+    m.Minimize((x - 1) ** 2 + 0.01 * u**2)
+    return u, x
+
+
+def _plain(m):
+    m.time = T5
+    u, x = _mv_state(m)
+    m.Minimize((x - 1) ** 2 + 0.01 * u**2)
+    return u, x
+
+
+MODELS = {
+    "term_ctl": _term_ctl,
+    "state_tie": _state_tie,
+    "fv_tie": _fv_tie,
+    "periodic_ctl": _periodic_ctl,
+    "periodic_free0": lambda m: _periodic_ctl(m, True),
+    "mv_fix": _mv_fix,
+    "term_mv": _term_mv,
+    "plain": _plain,
+}
+# APMonitor's IMODE 6 objective (NODES = 2) of each probe model. term_ctl and state_tie: APMonitor
+# applies the pin or tie at a step's end to both nodes of the step (its x_4 = x_5 = 1, and
+# x_1 = x_4, x_2 = x_5, u_2 = u_5), a different and more constrained problem than GEKKO's
+# positions (A-20); ours is the lower objective there and is checked against closed forms.
+APM_OBJ = {
+    "term_ctl": PINS["term_ctl_i6_n2"]["obj"],
+    "state_tie": PINS["state_tie_i6_n2"]["obj"],
+    "fv_tie": PINS["fv_tie_i6_n2"]["obj"],
+    "periodic_ctl": PINS["periodic_ctl_i6_n2"]["obj"],
+    "periodic_free0": PINS["periodic_free0_i6_n2"]["obj"],
+    "mv_fix": PINS["mv_fix_i6_n2"]["obj"],
+    "term_mv": PINS["term_mv_i6_n2"]["obj"],
+    "plain": float(LAM["plain_6"]["obj"]),
+}
+APM_SAME_PROBLEM = {"fv_tie", "periodic_ctl", "periodic_free0", "mv_fix", "term_mv", "plain"}
+
+
+def _solve(model, imode, options=(), dcost=None):
+    m = GEKKO(remote=False)
+    u, x = MODELS[model](m)
+    if dcost is not None:
+        u.DCOST = dcost
+    m.options.IMODE = imode
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1, (model, imode, options)
+    return m, np.array(u.value), np.array(x.value)
+
+
+@pytest.mark.parametrize("model", sorted(MODELS))
+def test_imode9_pins_lobatto_equal_imode6(no_apmonitor, ext, model):
+    m9, u9, x9 = _solve(model, 9, ["integrator lobatto"])
+    m6, u6, x6 = _solve(model, 6)
+    assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-6
+    # The objectives are flat in u (weight 0.01 on u^2 in fv_tie): a solver tolerance of 1e-6
+    # leaves u within 1e-4 of the optimum, and the objective within 1e-9.
+    assert np.allclose(u9, u6, atol=5e-4) and np.allclose(x9, x6, atol=5e-5)
+    ref = APM_OBJ[model]
+    if model in APM_SAME_PROBLEM:
+        assert abs(m9.options.OBJFCNVAL - ref) < 1e-5 * max(1.0, abs(ref)), (model, ref)
+    else:
+        assert m9.options.OBJFCNVAL < ref
+    no_apmonitor.assert_clean(m9)
+    no_apmonitor.assert_clean(m6)
+
+
+def _term_ctl_closed_form():
+    # x' = -x + u from x_0 = 0, u held over each step: x_N = g·u with
+    # g_k = e^{-(1 - t_k)} (1 - e^{-h}); min |u|^2 subject to g·u = 1 gives u = g / |g|^2,
+    # J = 1 / |g|^2 and dJ/dx_N = 2 / |g|^2.
+    t = T5[1:]
+    g = np.exp(-(1 - t)) * (1 - np.exp(-0.2))
+    return g / (g @ g), 1 / (g @ g)
+
+
+@pytest.mark.parametrize("shooting", ["single", "multiple"])
+def test_imode9_terminal_pin_radau_closed_form(no_apmonitor, ext, shooting):
+    # DCOST = 0: GEKKO's default 1e-5 on the moves would add 2.5e-5 to the objective.
+    m, u, x = _solve("term_ctl", 9, [f"shooting {shooting}", "integrator_rtol 1e-11"], dcost=0)
+    us, j = _term_ctl_closed_form()
+    assert abs(j - 11.603701) < 1e-6
+    assert np.allclose(u[1:], us, atol=1e-5)
+    assert abs(m.options.OBJFCNVAL - j) < 1e-5
+    assert abs(x[-1] - 1.0) < 1e-8
+    # The pin's multiplier: the bound multiplier of the fixed x_N is dJ*/dv (§5 step 4).
+    r = m._rust_result
+    i = r.variable_names.index("v1[5]")
+    assert abs(r.z_lower[i] - r.z_upper[i] - 2 * j) < 1e-3 * 2 * j
+    assert abs(r.z_lower[i] - 23.207403) < 1e-2
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("model", sorted(MODELS))
+def test_single_equals_multiple_with_pins(no_apmonitor, ext, model):
+    ms, us, xs = _solve(model, 9, ["shooting single"])
+    mm, um, xm = _solve(model, 9, ["shooting multiple"])
+    assert abs(ms.options.OBJFCNVAL - mm.options.OBJFCNVAL) < 1e-5 * max(1, ms.options.OBJFCNVAL)
+    assert np.allclose(us, um, atol=1e-4) and np.allclose(xs, xm, atol=1e-5)
+    no_apmonitor.assert_clean(ms)
+    no_apmonitor.assert_clean(mm)
+
+
+def test_imode9_multipliers_equal_imode6_and_apmonitor(no_apmonitor, ext):
+    m9, _, _ = _solve("plain", 9, ["integrator lobatto"])
+    m6, _, _ = _solve("plain", 6)
+    r9, r6 = m9._rust_result, m6._rust_result
+    assert r9.constraint_labels == r6.constraint_labels
+    assert np.allclose(r9.lambda_, r6.lambda_, atol=1e-6)
+    assert np.allclose(r9.z_lower, r6.z_lower, atol=1e-6)
+    assert np.allclose(r9.z_upper, r6.z_upper, atol=1e-6)
+    lam = dict(zip(r6.constraint_labels, r6.lambda_))
+    # APMonitor's apm_lam.txt for the same model: rows 0-4 the equation, rows 5-9 the
+    # collocation rows written with the opposite sign.
+    apm = np.array(LAM["plain_6"]["lam"][:10])
+    eq = [lam[f"equation 1 [{k}]"] for k in range(1, 6)]
+    col = [lam[f"collocation v1[{k}.1]"] for k in range(1, 6)]
+    assert np.allclose(eq, apm[:5], atol=1e-3)
+    assert np.allclose(col, -apm[5:], atol=1e-3)
+    # Costates on t_0 … t_N for the shooting solve; none for the simultaneous one.
+    c = r9.costates["v1"]
+    assert len(c) == 6 and all(np.isfinite(c)) and max(abs(v) for v in c) > 1e-2
+    assert r6.costates is None
+    no_apmonitor.assert_clean(m9)
+    no_apmonitor.assert_clean(m6)
+
+
+def _est_x0(imode, options=()):
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 11)
+    k = m.FV(0.5, lb=0.1, ub=5)
+    k.STATUS = 1
+    x = m.CV(1.0)
+    x.FSTATUS = 1
+    m.free_initial(x)
+    m.Equation(x.dt() == -k * x)
+    m.options.IMODE = imode
+    m.options.EV_TYPE = 2
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    x.value = 3.0 * np.exp(-1.3 * m.time)
+    x.value[0] = 1.0
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    return m, k.value[0], np.array(x.value)
+
+
+@pytest.mark.parametrize("options", [[], ["shooting single"]])
+def test_imode8_free_initial_state(no_apmonitor, ext, options):
+    # The data are 3 e^{-1.3 t} apart from the first point; exact integration recovers both.
+    m, k, x = _est_x0(8, options)
+    assert abs(k - 1.3) < 1e-6 and abs(x[0] - 3.0) < 1e-6
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode8_free_initial_lobatto_is_imode5(no_apmonitor, ext):
+    m8, k8, x8 = _est_x0(8, ["integrator lobatto"])
+    m5, k5, x5 = _est_x0(5)
+    assert abs(k8 - k5) < 1e-8 and np.allclose(x8, x5, atol=1e-8)
+    assert abs(k5 - PINS["est_x0_i5_n2"]["k"][0]) < 1e-6
+    no_apmonitor.assert_clean(m8)
+    no_apmonitor.assert_clean(m5)
+
+
+def test_interior_pin_is_rejected(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    m.time = T5
+    u, x = _mv_state(m)
+    y = m.Var(0.0)
+    m.Equation(y == 2 * x)
+    m.Connection(x, y, pos1=2, node1=2, pos2=2, node2=2)
+    m.Minimize((x - 1) ** 2 + 0.01 * u**2)
+    m.options.IMODE = 9
+    m.options.NODES = 3
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert "shooting.interior_pin" in [d["feature"] for d in ei.value.diagnostics]
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("imode", [6, 9])
+def test_a_tie_of_an_fv_to_itself_is_dropped(no_apmonitor, ext, imode):
+    def build(tie):
+        m = GEKKO(remote=False)
+        m.time = T5
+        u, x = _mv_state(m)
+        f = m.FV(0.2, lb=-5, ub=5)
+        f.STATUS = 1
+        if tie:
+            # GEKKO's periodic() refuses an FV; this is the same row written by hand.
+            m.Connection(f, f, pos1=1, pos2="end")
+        m.Minimize((x - f) ** 2 + 0.01 * u**2 + (f - 0.7) ** 2)
+        m.options.IMODE = imode
+        m.options.NODES = 2
+        m.options.SOLVER_EXTENSION = "RUST"
+        m.solve(disp=False)
+        return m, f.value[0]
+
+    m1, f1 = build(True)
+    m0, f0 = build(False)
+    assert abs(f1 - f0) < 1e-8
+    assert abs(m1.options.OBJFCNVAL - m0.options.OBJFCNVAL) < 1e-10
+    assert any("same value" in n for n in m1._rust_result.notes)
+    assert not m0._rust_result.notes
+    no_apmonitor.assert_clean(m1)
+    no_apmonitor.assert_clean(m0)
+
+
+def _mid_alg(imode, options=()):
+    # x' = -x, y = x^2, x_0 free and y(t_2) = 0.25: a boundary-value problem.
+    m = GEKKO(remote=False)
+    m.time = T5
+    x = m.Var(1.0)
+    y = m.Var(0.0)
+    m.Equation(x.dt() == -x)
+    m.Equation(y == x**2)
+    m.free_initial(x)
+    m.fix(y, pos=2, val=0.25)
+    m.options.IMODE = imode
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    return m, np.array(x.value), np.array(y.value)
+
+
+@pytest.mark.parametrize("shooting", ["single", "multiple"])
+def test_imode7_boundary_value_problem(no_apmonitor, ext, shooting):
+    m, x, y = _mid_alg(7, [f"shooting {shooting}", "integrator_rtol 1e-11"])
+    # x(0.4) = 0.5, so x_0 = 0.5 e^{0.4}.
+    assert abs(x[0] - 0.5 * np.exp(0.4)) < 1e-8
+    assert np.allclose(x, 0.5 * np.exp(0.4 - T5), atol=1e-8)
+    assert np.allclose(y[1:], x[1:] ** 2, atol=1e-8)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode7_boundary_value_lobatto_is_imode4(no_apmonitor, ext):
+    m7, x7, y7 = _mid_alg(7, ["integrator lobatto"])
+    m4, x4, y4 = _mid_alg(4)
+    assert np.allclose(x7, x4, atol=1e-8) and np.allclose(y7, y4, atol=1e-8)
+    ref = PINS["mid_alg_i4_n2"]
+    assert np.allclose(x7, ref["x"], atol=1e-6) and np.allclose(y7, ref["y"], atol=1e-6)
+    no_apmonitor.assert_clean(m7)
+    no_apmonitor.assert_clean(m4)
+
+
+def test_imode7_pins_must_match_freed_values(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    m.time = T5
+    x = m.Var(1.0)
+    m.Equation(x.dt() == -x)
+    m.fix_final(x, 0.5)
+    m.options.IMODE = 7
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    d = [d for d in ei.value.diagnostics if d["feature"] == "shooting.pins_dof"]
+    assert d and "0 freed" in d[0]["message"]
+    no_apmonitor.assert_clean(m)
