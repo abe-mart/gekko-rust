@@ -67,15 +67,11 @@ fn unsupported(msg: impl Into<String>, feature: &str) -> ModelError {
 }
 
 /// Build the point residual of `src`. Fails when the model holds something a time-stepping
-/// method cannot integrate: values fixed or tied at time points, complementarity conditions, or
-/// a DAE that is not square (as many equalities as variables).
+/// method cannot integrate: complementarity conditions, or a DAE that is not square (as many
+/// equalities as variables). Pins (`Model::pins`) never enter the point residual: they act on
+/// the copies of the transcription, which the shooting methods handle
+/// (docs/numerical/shooting-pins.md); lowering rejects the ones they cannot (interior nodes).
 pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
-    if !src.pins.is_empty() {
-        return Err(unsupported(
-            "values fixed at a time point, connections between time points and periodic objects couple time steps and cannot be integrated",
-            "shooting.pins",
-        ));
-    }
     if !src.complementarity.is_empty() {
         return Err(unsupported(
             "complementarity conditions (pwl of a free input) cannot be integrated",

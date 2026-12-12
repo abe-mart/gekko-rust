@@ -136,6 +136,10 @@ pub struct Transcription {
     /// equality equations at every node after `t_0`. Shooting replaces them by integration;
     /// every other row (inequalities, objective terms, move limits, …) stays.
     pub dae_rows: Vec<crate::ids::EquationId>,
+    /// Remarks about the transcription that do not change its meaning, such as a tie between
+    /// two copies that are one and the same variable, dropped because its row would be
+    /// identically zero (docs/numerical/shooting-pins.md §3.3).
+    pub notes: Vec<String>,
 }
 
 /// A parameter leaf at one node: a fixed value or a decision variable.
@@ -454,8 +458,11 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         np,
         m,
     };
+    let mut notes = Vec::new();
     for pin in &src.pins {
-        apply_pin(&mut b, &copies, pin)?;
+        if let Some(note) = apply_pin(&mut b, &copies, pin)? {
+            notes.push(note);
+        }
     }
 
     // ---- collocation equations ---------------------------------------------------------------
@@ -737,6 +744,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         references,
         derivatives,
         dae_rows,
+        notes,
     })
 }
 
@@ -1106,6 +1114,7 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
         references: Vec::new(),
         derivatives: vec![Vec::new(); vars.len()],
         dae_rows: Vec::new(),
+        notes: Vec::new(),
         variables: vars,
     })
 }
@@ -1223,7 +1232,13 @@ fn unsupported_pin(msg: String) -> ModelError {
         .into()
 }
 
-fn apply_pin(b: &mut ModelBuilder, c: &Copies<'_>, pin: &Pin) -> Result<(), ModelError> {
+/// Apply one pin to the copies; returns a note when the pin adds nothing (a tie between a copy and
+/// itself).
+fn apply_pin(
+    b: &mut ModelBuilder,
+    c: &Copies<'_>,
+    pin: &Pin,
+) -> Result<Option<String>, ModelError> {
     match pin {
         Pin::Fix { target, at, value } => {
             for copy in c.resolve(*target, *at)? {
@@ -1286,6 +1301,16 @@ fn apply_pin(b: &mut ModelBuilder, c: &Copies<'_>, pin: &Pin) -> Result<(), Mode
                 }
             };
             let (xa, xb) = (one(a.0, pa)?, one(rhs.0, pb)?);
+            // Both sides are one copy (an FV's periodic object, a tie of a point to itself): the
+            // row would be identically zero, which makes the constraint Jacobian rank-deficient.
+            if xa == xb {
+                return Ok(Some(format!(
+                    "{}: '{}' and '{}' are the same value at these points; the tie is always met and adds no equation",
+                    origin.label,
+                    c.name(a.0),
+                    c.name(rhs.0)
+                )));
+            }
             let expr = |b: &mut ModelBuilder, x: Copy| match x {
                 Copy::Var(v) => b.var(v),
                 Copy::Param(q) => b.param(q),
@@ -1294,7 +1319,7 @@ fn apply_pin(b: &mut ModelBuilder, c: &Copies<'_>, pin: &Pin) -> Result<(), Mode
             b.equal(ea, eb, origin.clone());
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Factor `R(z)` of one collocation step of `r' = −r/τ` with `z = h/τ`: the step maps
@@ -1663,6 +1688,53 @@ mod tests {
         b.equal(yv, tx, origin("equation 2", None));
         b.intermediate("i", tx);
         b.finish()
+    }
+
+    #[test]
+    fn a_tie_of_one_copy_to_itself_is_dropped_with_a_note() {
+        // shooting-pins.md §3.3: periodic(f) on an FV (one variable for the horizon) and a tie
+        // of a point to itself resolve to one copy; the row would be identically zero.
+        use crate::model::DecisionSpec;
+        let mut src = decay();
+        let a = src.parameters.iter().next().unwrap().0;
+        src.parameters[a].role = ParameterRole::Decision(DecisionSpec {
+            kind: DecisionKind::Constant,
+            step: 1,
+            move_cost: 0.0,
+            move_cost_slope: 0.0,
+            move_norm: 2,
+            max_up: f64::INFINITY,
+            max_down: f64::INFINITY,
+            cost: 0.0,
+            linear: false,
+        });
+        let x = src.variables.iter().next().unwrap().0;
+        let time = [0.0, 0.5, 1.0];
+        let base = transcribe(&src, &time, 2).unwrap();
+        assert!(base.notes.is_empty());
+        src.pins = vec![
+            Pin::Equal {
+                a: (PinTarget::Parameter(a), HorizonPoint::Grid(2)),
+                b: (PinTarget::Parameter(a), HorizonPoint::Grid(0)),
+                origin: origin("object periodic_obj_1", None),
+            },
+            Pin::Equal {
+                a: (PinTarget::Variable(x), HorizonPoint::Grid(1)),
+                b: (PinTarget::Variable(x), HorizonPoint::Grid(1)),
+                origin: origin("connection 1", None),
+            },
+            Pin::Equal {
+                a: (PinTarget::Variable(x), HorizonPoint::Grid(2)),
+                b: (PinTarget::Variable(x), HorizonPoint::Grid(0)),
+                origin: origin("object periodic_obj_2", None),
+            },
+        ];
+        let t = transcribe(&src, &time, 2).unwrap();
+        assert_eq!(t.notes.len(), 2, "{:?}", t.notes);
+        assert!(t.notes[0].contains("periodic_obj_1"));
+        assert!(t.notes[1].contains("connection 1"));
+        // Only the state's periodic row is added.
+        assert_eq!(t.model.constraints.len(), base.model.constraints.len() + 1);
     }
 
     #[test]

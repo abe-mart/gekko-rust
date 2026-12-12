@@ -333,6 +333,8 @@ pub struct PyCompiledModel {
     ocp: Option<OcpPlan>,
     /// Branch-and-bound settings for a model with integer variables (ADR-0017, A-39).
     minlp: MinlpOptions,
+    /// Remarks of the transcription (a tie dropped because both sides are one copy).
+    notes: Vec<String>,
 }
 
 /// How an IMODE 8 or 9 model is solved by shooting.
@@ -674,6 +676,13 @@ impl PyCompiledModel {
     #[getter]
     fn cold_start(&self) -> Option<(usize, Option<usize>)> {
         self.cold
+    }
+
+    /// Remarks about the transcription that do not change the problem, such as a tie between
+    /// two copies that are one variable, dropped (shooting-pins.md §3.3).
+    #[getter]
+    fn notes(&self) -> Vec<String> {
+        self.notes.clone()
     }
 
     /// IMODE 7: the shooting method and integrator (shooting.md §6), `None` otherwise.
@@ -1225,6 +1234,7 @@ fn compile_raw(
             let mut diags = Vec::new();
             let set = shooting_settings(&raw, &mut diags);
             crate::lower::shooting_integer_check(&raw, shoot_imode, &mut diags);
+            crate::lower::shooting_pin_check(&raw, shoot_imode, &mut diags);
             if !diags.is_empty() {
                 return Err(model_error_to_py(py, &CoreError { diagnostics: diags }));
             }
@@ -1251,6 +1261,7 @@ fn compile_raw(
         let mut cold: Option<(usize, Option<usize>)> = None;
         let mut seq_x0: Option<Vec<f64>> = None;
         let mut shooting: Option<ShootPlan> = None;
+        let mut notes: Vec<String> = Vec::new();
         let (model, dynamic) = if [1, 3].contains(&imode(&raw)) {
             let m = lower(&raw, purpose).map_err(|e| model_error_to_py(py, &e))?;
             (m, None)
@@ -1285,6 +1296,7 @@ fn compile_raw(
                     seq_x0 = Some(s.x0);
                 }
             }
+            notes.clone_from(&t.notes);
             let src = &t.model;
             // Original names: the static name minus its "[k]" suffix at t_0.
             let base = |n: &str| n.strip_suffix("[0]").unwrap_or(n).to_string();
@@ -1391,6 +1403,18 @@ fn compile_raw(
                 });
             }
             if imode(&raw) == 7 {
+                if !lowered.pins.is_empty() {
+                    return Err(model_error_to_py(
+                        py,
+                        &CoreError::from(
+                            gekko_rs_core::diag::Diagnostic::new(
+                                gekko_rs_core::diag::ErrorKind::UnsupportedFeature,
+                                "values fixed or tied at time points are not supported in IMODE 7 yet",
+                            )
+                            .feature("shooting.pins"),
+                        ),
+                    ));
+                }
                 let set = shooting_settings(&raw, &mut Vec::new());
                 let dae = Dae::new(&lowered).map_err(|e| model_error_to_py(py, &e))?;
                 let nodes = raw
@@ -1452,6 +1476,7 @@ fn compile_raw(
             shooting,
             ocp,
             minlp,
+            notes,
         })
     })
 }

@@ -457,6 +457,7 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
     // IMODE 7, 8 and 9 build the IMODE 4, 5 and 6 problems; the binding integrates them or
     // solves them by shooting instead of on the whole horizon at once (shooting.md, A-35, A-36).
     shooting_integer_check(raw, imode, diags);
+    shooting_pin_check(raw, imode, diags);
     let imode = if SHOOTING_IMODES.contains(&imode) {
         imode - 3
     } else {
@@ -2788,6 +2789,42 @@ pub fn shooting_integer_check(raw: &RawModel, imode: i64, diags: &mut Vec<Diagno
     }
 }
 
+/// Pins at interior collocation nodes in IMODE 7, 8 and 9 are rejected (shooting-pins.md §7):
+/// IMODE 8/9 build their problem with NODES = 2, which has no interior nodes, and an adaptive
+/// integrator has no fixed nodes inside an interval. The positions are read with the model's own
+/// `NODES`, before IMODE 8/9 replace it by 2.
+pub fn shooting_pin_check(raw: &RawModel, imode: i64, diags: &mut Vec<Diagnostic>) {
+    if !SHOOTING_IMODES.contains(&imode) {
+        return;
+    }
+    let nodes = global(raw, "NODES").unwrap_or(2.0).max(0.0) as usize;
+    let n = raw.time.as_ref().map_or(0, |t| t.len()).saturating_sub(1);
+    for c in &raw.connections {
+        let sides: Vec<(String, Option<Pos>)> = match parse_connection(c) {
+            Conn::Pin { name, pos, .. } => vec![(name, pos)],
+            Conn::Tie { a, b } => vec![a, b],
+            _ => continue,
+        };
+        for (name, pos) in sides {
+            let Some(pos) = pos else { continue };
+            if let Ok(HorizonPoint::Interior { interval, node }) = horizon_point(pos, n, nodes) {
+                diags.push(
+                    unsupported(
+                        format!(
+                            "'{name}' is fixed or tied at interior node {} of step {interval} (NODES={nodes}); IMODE {imode} integrates between the grid points and has no interior nodes",
+                            node + 1
+                        ),
+                        "shooting.interior_pin",
+                    )
+                    .entity("connection")
+                    .at(c.clone(), None)
+                    .remedy("fix or tie the value at a grid point (node 1 or the last node of a step), or use IMODE 4 to 6"),
+                );
+            }
+        }
+    }
+}
+
 /// How a sequential mode is solved: `m.solver_options` strings on the Rust path (shooting.md §6).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShootingSettings {
@@ -4061,6 +4098,45 @@ mod tests {
         r.global_options.insert("IMODE".into(), OptionValue::Int(1));
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);
+    }
+
+    #[test]
+    fn shooting_rejects_interior_node_pins() {
+        // shooting-pins.md §7: IMODE 7–9 have no interior nodes; positions are read with the
+        // model's NODES (3 here), so node 2 of step 2 is interior and node 1 / end are grid points.
+        let mut r = base();
+        r.time = Some(vec![0.0, 0.5, 1.0]);
+        r.global_options.insert("NODES".into(), OptionValue::Int(3));
+        r.variables = vec![var("x", 1.0), var("y", 1.0)];
+        r.equations = vec!["$x=-x".into(), "y=x".into()];
+        r.connections = vec!["p(2).n(2).x = p(2).n(3).y".into()];
+        for mode in [7, 8, 9] {
+            r.global_options
+                .insert("IMODE".into(), OptionValue::Int(mode));
+            let mut diags = Vec::new();
+            shooting_pin_check(&r, mode, &mut diags);
+            assert_eq!(diags.len(), 1, "IMODE {mode}");
+            assert_eq!(diags[0].feature.as_deref(), Some("shooting.interior_pin"));
+            assert!(diags[0].message.contains("'x'"), "{}", diags[0].message);
+        }
+        // Grid points are fine, and IMODE 4–6 keep interior nodes.
+        r.connections = vec![
+            "p(2).n(1).x = p(2).n(end).y".into(),
+            "p(end).n(end).x = 0.5".into(),
+        ];
+        let mut diags = Vec::new();
+        shooting_pin_check(&r, 9, &mut diags);
+        assert!(diags.is_empty());
+        r.connections = vec!["p(2).n(2).x = 0.5".into()];
+        shooting_pin_check(&r, 6, &mut diags);
+        assert!(diags.is_empty());
+        // `lower` runs the check for IMODE 7.
+        r.global_options.insert("IMODE".into(), OptionValue::Int(7));
+        let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
+        assert!(e
+            .diagnostics
+            .iter()
+            .any(|d| d.feature.as_deref() == Some("shooting.interior_pin")));
     }
 
     #[test]

@@ -95,6 +95,9 @@ class RustSolveResult:
         # Dynamic modes (IMODE 4): the time grid and each GEKKO entity's values on it.
         # COLDSTART = 2: (intervals solved one at a time, interval that failed), else None.
         self.cold_start = getattr(compiled, "cold_start", None)
+        # Remarks of the transcription that do not change the problem, such as a tie between
+        # two copies that are one variable, dropped (shooting-pins.md §3.3).
+        self.notes: list = list(getattr(compiled, "notes", []))
         # IMODE 7 (shooting.md): method, integrator steps, rejected steps and Newton iterations
         # on the continuity conditions (multiple shooting); None for the other modes.
         self.integrator: dict | None = report.get("integrator")
@@ -169,6 +172,8 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
         n, failed = cold
         state = f"stopped at interval {failed}" if failed is not None else "all converged"
         print(f" COLDSTART=2: sequential start over {n} interval(s), {state}")
+    for note in res.notes:
+        print(f" Note: {note}")
     if res.integrator is not None:
         it = res.integrator
         if "imode" in it:
