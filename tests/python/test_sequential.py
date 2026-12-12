@@ -253,12 +253,14 @@ def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext, hessian, shoot
 
 
 def test_imode9_reports_its_hessian_and_profile(no_apmonitor, ext):
-    # Multiple shooting defaults to the structured Hessian (shooting.md §5.3), single shooting
-    # to the dense BFGS; `hessian bfgs-dense` asks for the dense one. The profile and the NLP's
+    # Multiple shooting defaults to the structured Hessian with finite-difference integration
+    # curvature (shooting.md §5.4), `hessian bfgs` gives its BFGS form (§5.3), single shooting
+    # the dense BFGS; `hessian bfgs-dense` asks for the dense one. The profile and the NLP's
     # size are reported, and the structured pattern is the smaller.
     info = {}
     for name, opts in [
         ("multiple", []),
+        ("bfgs", ["hessian bfgs"]),
         ("single", ["shooting single"]),
         ("dense", ["hessian bfgs-dense"]),
     ]:
@@ -266,7 +268,10 @@ def test_imode9_reports_its_hessian_and_profile(no_apmonitor, ext):
         assert m.options.APPSTATUS == 1
         info[name] = m._rust_result.integrator
         no_apmonitor.assert_clean(m)
-    assert info["multiple"]["method"].endswith("structured Hessian")
+    assert info["multiple"]["method"].endswith(
+        "structured Hessian, finite-difference integration curvature"
+    )
+    assert info["bfgs"]["method"].endswith("structured Hessian")
     assert info["single"]["method"].endswith("BFGS")
     assert info["dense"]["method"].endswith("BFGS")
     for i in info.values():
@@ -810,3 +815,112 @@ def test_imode7_free_variable_is_rejected(no_apmonitor, ext, kind):
     d = [d for d in ei.value.diagnostics if d["feature"] == "shooting.free_variable"]
     assert d and "no equation determines" in d[0]["message"]
     no_apmonitor.assert_clean(m)
+
+
+# ---- failures found on the corpus (docs/development/reports/shooting-failures.md) ----------
+
+
+def _fishing(imode, options=(), n=101):
+    # gekko examples, fishing: x' = r x (1 - x/k) - U u, J' = (E - c/x) U u, maximize J(t_f).
+    # With u = 1 throughout (the guess) the stock reaches x = 0 at t = 8.33, where c/x is
+    # singular; the optimum has a singular arc (u ~ 0.68).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 10, n)
+    u = m.MV(lb=0, ub=1, value=1)
+    u.STATUS = 1
+    x = m.Var(value=70)
+    m.Equation(x.dt() == 0.71 * x * (1 - x / 80.5) - u * 20)
+    J = m.Var(value=0)
+    Jf = m.FV()
+    Jf.STATUS = 1
+    m.Connection(Jf, J, pos2="end")
+    m.Equation(J.dt() == (1 - 17.5 / x) * u * 20)
+    m.Obj(-Jf)
+    m.options.IMODE = imode
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1, (imode, options)
+    return m
+
+
+@pytest.mark.parametrize("integrator", ["lobatto", "radau"])
+def test_imode9_fishing_starts_from_the_guesses(no_apmonitor, ext, integrator):
+    # Multiple shooting starts at the guesses, as IMODE 6 does: a single-shooting sweep of the
+    # guess (u = 1) hits the singularity (Radau: step-size underflow at t = 8.33; lobatto: a
+    # start near x = 0 from which the solve did not converge). The singular arc needs the
+    # integration curvature, which the per-interval differences give (shooting.md §5.4).
+    m9 = _fishing(9, [f"integrator {integrator}"])
+    r = m9._rust_result
+    assert r.iterations < 60, r.iterations
+    if integrator == "lobatto":
+        m6 = _fishing(6)
+        assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-7 * abs(m6.options.OBJFCNVAL)
+    else:
+        # Radau integrates exactly where the collocation step approximates: a better harvest.
+        assert m9.options.OBJFCNVAL < -10680
+    no_apmonitor.assert_clean(m9)
+
+
+def _storage(imode, options=()):
+    # gekko examples, Energy_Dispatch (second model): one free algebraic variable among
+    # store, s_in, recover, s_out and err; the structural matching frees err (declaration
+    # order), whose guess 0 makes the consistent store and recover ~70 and store*recover <= 0
+    # violated by ~5e3 at the start.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 1, 101)
+    renewable = 3 * np.cos(np.pi * m.time / 6 * 24) + 3
+    num = len(m.time)
+    center = np.ones(num)
+    center[0 : int(num / 4)] = 0
+    center[-int(num / 4) :] = 0
+    renewable *= center
+    r = m.Param(renewable)
+    dg = m.MV(0, lb=-4, ub=4)
+    dg.STATUS = 1
+    d = m.Param(-2 * np.sin(2 * np.pi * m.time) + 7)
+    g = m.Var(d[0])
+    s = m.Var(0, lb=0)
+    store = m.Var()
+    s_in = m.Var(lb=0)
+    recover = m.Var()
+    s_out = m.Var(lb=0)
+    m.periodic(s)
+    eta = 0.85
+    m.Minimize(g)
+    err = m.CV(0)
+    err.STATUS = 1
+    err.SPHI = err.SPLO = 0
+    err.WSPHI = 1000
+    err.WSPLO = 1
+    m.Minimize(0.01 * err**2)
+    m.Equations(
+        [
+            g.dt() == dg,
+            err == d - g - r + recover / eta - store,
+            g + r - d == s_out - s_in,
+            store == g + r - d + s_in,
+            recover == d - g - r + s_out,
+            s.dt() == store - recover / eta,
+            store * recover <= 0,
+        ]
+    )
+    m.options.IMODE = imode
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1, (imode, options)
+    return m
+
+
+def test_imode9_free_variable_start_meets_the_guesses(no_apmonitor, ext):
+    # The free variable's column starts where the variables it stands for meet their guesses
+    # (shooting.md §8), so the start no longer depends on which variable the matching freed:
+    # 91 iterations where it was 250 and more, the IMODE 6 objective.
+    m9 = _storage(9, ["integrator lobatto"])
+    m6 = _storage(6)
+    assert m9._rust_result.iterations < 150, m9._rust_result.iterations
+    assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-6 * abs(m6.options.OBJFCNVAL)
+    no_apmonitor.assert_clean(m9)

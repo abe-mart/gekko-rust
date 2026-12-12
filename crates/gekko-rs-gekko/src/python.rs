@@ -385,6 +385,9 @@ impl OcpPlan {
         let h = match self.hessian {
             HessianMode::Bfgs => "BFGS",
             HessianMode::Structured => "structured Hessian",
+            HessianMode::StructuredFd => {
+                "structured Hessian, finite-difference integration curvature"
+            }
             HessianMode::FiniteDifference => "finite-difference Hessian",
         };
         format!(
@@ -1603,7 +1606,13 @@ fn compile_raw(
                         Shooting::Single
                     },
                     hessian: match set.hessian {
+                        ShootingHessian::Default | ShootingHessian::FiniteDifference
+                            if set.multiple =>
+                        {
+                            HessianMode::StructuredFd
+                        }
                         ShootingHessian::FiniteDifference => HessianMode::FiniteDifference,
+                        ShootingHessian::Default => HessianMode::Bfgs,
                         ShootingHessian::DenseBfgs => HessianMode::Bfgs,
                         // The structured Hessian needs the intervals of multiple shooting.
                         ShootingHessian::Bfgs if set.multiple => HessianMode::Structured,
