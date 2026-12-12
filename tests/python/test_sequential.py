@@ -238,9 +238,11 @@ def _control(imode, options=()):
     return m, np.array(u.value), np.array(x.value)
 
 
-@pytest.mark.parametrize("hessian", ["bfgs", "fd"])
-def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext, hessian):
-    m9, u9, x9 = _control(9, ["integrator lobatto", f"hessian {hessian}"])
+@pytest.mark.parametrize("hessian", ["bfgs", "bfgs-dense", "fd"])
+@pytest.mark.parametrize("shooting", ["multiple", "single"])
+def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext, hessian, shooting):
+    opts = ["integrator lobatto", f"hessian {hessian}", f"shooting {shooting}"]
+    m9, u9, x9 = _control(9, opts)
     m6, u6, x6 = _control(6)
     assert m9.options.APPSTATUS == 1
     assert np.allclose(u9, u6, atol=1e-6) and np.allclose(x9, x6, atol=1e-6)
@@ -248,6 +250,31 @@ def test_imode9_lobatto_is_the_imode6_solution(no_apmonitor, ext, hessian):
     assert np.allclose(u9, REF["ctl_i6"]["u"], atol=1e-4)
     no_apmonitor.assert_clean(m9)
     no_apmonitor.assert_clean(m6)
+
+
+def test_imode9_reports_its_hessian_and_profile(no_apmonitor, ext):
+    # Multiple shooting defaults to the structured Hessian (shooting.md §5.3), single shooting
+    # to the dense BFGS; `hessian bfgs-dense` asks for the dense one. The profile and the NLP's
+    # size are reported, and the structured pattern is the smaller.
+    info = {}
+    for name, opts in [
+        ("multiple", []),
+        ("single", ["shooting single"]),
+        ("dense", ["hessian bfgs-dense"]),
+    ]:
+        m, _, _ = _control(9, opts)
+        assert m.options.APPSTATUS == 1
+        info[name] = m._rust_result.integrator
+        no_apmonitor.assert_clean(m)
+    assert info["multiple"]["method"].endswith("structured Hessian")
+    assert info["single"]["method"].endswith("BFGS")
+    assert info["dense"]["method"].endswith("BFGS")
+    for i in info.values():
+        assert 0 <= i["integrate_secs"] <= i["total_secs"]
+        assert 0 <= i["hessian_secs"] <= i["total_secs"]
+        # Single shooting of this model keeps no rows: its Jacobian may be empty.
+        assert i["n_cols"] > 0 and i["hess_nnz"] > 0 and i["jac_nnz"] >= 0
+    assert info["multiple"]["hess_nnz"] < info["dense"]["hess_nnz"]
 
 
 def test_imode9_is_optimal_for_the_exact_dynamics(no_apmonitor, ext):
@@ -423,7 +450,7 @@ APM_OBJ = {
 APM_SAME_PROBLEM = {"fv_tie", "periodic_ctl", "periodic_free0", "mv_fix", "term_mv", "plain"}
 
 
-def _solve(model, imode, options=(), dcost=None):
+def _solve(model, imode, options=(), dcost=None, tol=None):
     m = GEKKO(remote=False)
     u, x = MODELS[model](m)
     if dcost is not None:
@@ -432,6 +459,8 @@ def _solve(model, imode, options=(), dcost=None):
     m.options.NODES = 2
     m.options.SOLVER_EXTENSION = "RUST"
     m.solver_options = list(options)
+    if tol is not None:
+        m.options.RTOL = m.options.OTOL = tol
     m.solve(disp=False)
     assert m.options.APPSTATUS == 1, (model, imode, options)
     return m, np.array(u.value), np.array(x.value)
@@ -482,8 +511,12 @@ def test_imode9_terminal_pin_radau_closed_form(no_apmonitor, ext, shooting):
 
 @pytest.mark.parametrize("model", sorted(MODELS))
 def test_single_equals_multiple_with_pins(no_apmonitor, ext, model):
-    ms, us, xs = _solve(model, 9, ["shooting single"])
-    mm, um, xm = _solve(model, 9, ["shooting multiple"])
+    # Solved to 1e-10 (integrated to 1e-11 so that it can be): at the default 1e-6 stop, flat
+    # directions (u in fv_tie, term_mv) leave the two methods' iterates 1e-4 apart, depending
+    # on the Hessian approximation.
+    tight = ["integrator_rtol 1e-11"]
+    ms, us, xs = _solve(model, 9, ["shooting single", *tight], tol=1e-10)
+    mm, um, xm = _solve(model, 9, ["shooting multiple", *tight], tol=1e-10)
     assert abs(ms.options.OBJFCNVAL - mm.options.OBJFCNVAL) < 1e-5 * max(1, ms.options.OBJFCNVAL)
     assert np.allclose(us, um, atol=1e-4) and np.allclose(xs, xm, atol=1e-5)
     no_apmonitor.assert_clean(ms)
@@ -724,7 +757,7 @@ def test_imode9_free_variable_is_held_like_an_mv(no_apmonitor, ext, kind, shooti
     no_apmonitor.assert_clean(mv)
 
 
-def _est_rate(imode, options=()):
+def _est_rate(imode, options=(), tol=None):
     # x' = -k x with k a parameter freed over the horizon and x measured as exp(-1.3 t).
     m = GEKKO(remote=False)
     m.time = np.linspace(0, 2, 11)
@@ -739,6 +772,8 @@ def _est_rate(imode, options=()):
     m.options.SOLVER_EXTENSION = "RUST"
     m.solver_options = list(options)
     x.value = np.exp(-1.3 * m.time)
+    if tol is not None:
+        m.options.RTOL = m.options.OTOL = tol
     m.solve(disp=False)
     assert m.options.APPSTATUS == 1
     return m, np.array(k.value), np.array(x.value)
@@ -755,8 +790,10 @@ def test_imode8_freed_parameter_recovers_the_rate(no_apmonitor, ext, options):
 
 
 def test_imode8_freed_parameter_lobatto_is_imode5(no_apmonitor, ext):
-    m8, k8, x8 = _est_rate(8, ["integrator lobatto"])
-    m5, k5, x5 = _est_rate(5)
+    # Solved to 1e-10: late intervals pin k weakly, so the default 1e-6 stop leaves it 1e-4
+    # from IMODE 5's.
+    m8, k8, x8 = _est_rate(8, ["integrator lobatto"], tol=1e-10)
+    m5, k5, x5 = _est_rate(5, tol=1e-10)
     assert np.allclose(k8[1:], k5[1:], atol=1e-6) and np.allclose(x8, x5, atol=1e-8)
     no_apmonitor.assert_clean(m8)
     no_apmonitor.assert_clean(m5)

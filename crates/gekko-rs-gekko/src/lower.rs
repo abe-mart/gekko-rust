@@ -2836,8 +2836,20 @@ pub struct ShootingSettings {
     pub rtol: f64,
     /// Absolute tolerance of the adaptive integrators.
     pub atol: f64,
-    /// IMODE 8/9: finite-difference Lagrangian Hessian (`hessian fd`) instead of BFGS.
-    pub fd_hessian: bool,
+    /// IMODE 8/9: the Lagrangian Hessian (`hessian bfgs|bfgs-dense|fd`).
+    pub hessian: ShootingHessian,
+}
+
+/// Lagrangian Hessian of the shooting NLP (shooting.md §5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShootingHessian {
+    /// `hessian bfgs` (default): the structured Hessian in multiple shooting (exact model
+    /// curvature, partitioned BFGS per interval), the dense BFGS in single shooting.
+    Bfgs,
+    /// `hessian bfgs-dense`: damped BFGS dense on the nonlinear columns, in both methods.
+    DenseBfgs,
+    /// `hessian fd`: finite differences of the exact Lagrangian gradient.
+    FiniteDifference,
 }
 
 /// The shooting settings of a sequential mode, with their defaults (single shooting for
@@ -2849,7 +2861,7 @@ pub fn shooting_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Shootin
         integrator: "radau".into(),
         rtol: 1e-8,
         atol: 1e-10,
-        fd_hessian: false,
+        hessian: ShootingHessian::Bfgs,
     };
     for opt in &raw.solver_options {
         let words: Vec<&str> = opt.split_whitespace().collect();
@@ -2859,14 +2871,15 @@ pub fn shooting_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Shootin
                 "model.solver_options",
             )
             .entity("m.solver_options")
-            .remedy("use 'shooting single|multiple', 'integrator radau|rk45|lobatto', 'hessian bfgs|fd', 'integrator_rtol <x>' or 'integrator_atol <x>'")
+            .remedy("use 'shooting single|multiple', 'integrator radau|rk45|lobatto', 'hessian bfgs|bfgs-dense|fd', 'integrator_rtol <x>' or 'integrator_atol <x>'")
         };
         match words.as_slice() {
             ["shooting", "single"] => s.multiple = false,
             ["shooting", "multiple"] => s.multiple = true,
             ["integrator", m @ ("radau" | "rk45" | "lobatto")] => s.integrator = m.to_string(),
-            ["hessian", "bfgs"] => s.fd_hessian = false,
-            ["hessian", "fd"] => s.fd_hessian = true,
+            ["hessian", "bfgs"] => s.hessian = ShootingHessian::Bfgs,
+            ["hessian", "bfgs-dense"] => s.hessian = ShootingHessian::DenseBfgs,
+            ["hessian", "fd"] => s.hessian = ShootingHessian::FiniteDifference,
             [key @ ("integrator_rtol" | "integrator_atol"), v] => match v.parse::<f64>() {
                 Ok(x) if x > 0.0 && x.is_finite() => {
                     if *key == "integrator_rtol" {

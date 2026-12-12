@@ -7,7 +7,7 @@
 
 use crate::lower::{
     check, cold_start, connection_aliases, data_rows, imode, lower, lower_dynamic_parts,
-    minlp_settings, next_reference_start, shooting_settings, LowerPurpose,
+    minlp_settings, next_reference_start, shooting_settings, LowerPurpose, ShootingHessian,
 };
 use crate::parser::parse_expression;
 use crate::raw::*;
@@ -369,6 +369,7 @@ impl OcpPlan {
     fn label(&self) -> String {
         let h = match self.hessian {
             HessianMode::Bfgs => "BFGS",
+            HessianMode::Structured => "structured Hessian",
             HessianMode::FiniteDifference => "finite-difference Hessian",
         };
         format!(
@@ -1348,6 +1349,14 @@ impl PyCompiledModel {
                 info.set_item("steps", st.steps)?;
                 info.set_item("rejected", st.rejected)?;
                 info.set_item("integrations", st.integrations)?;
+                // Where the time went and how big the NLP was (shooting.md §5).
+                info.set_item("integrate_secs", st.integrate_secs)?;
+                info.set_item("hessian_secs", st.hessian_secs)?;
+                info.set_item("total_secs", st.total_secs)?;
+                info.set_item("n_cols", st.n_cols)?;
+                info.set_item("n_nonlinear", st.n_nonlinear)?;
+                info.set_item("hess_nnz", st.hess_nnz)?;
+                info.set_item("jac_nnz", st.jac_nnz)?;
                 d.set_item("integrator", info)?;
                 // Costates of the problem solved (shooting-pins.md §5), per differential
                 // variable on t_0 … t_N.
@@ -1578,10 +1587,12 @@ fn compile_raw(
                     } else {
                         Shooting::Single
                     },
-                    hessian: if set.fd_hessian {
-                        HessianMode::FiniteDifference
-                    } else {
-                        HessianMode::Bfgs
+                    hessian: match set.hessian {
+                        ShootingHessian::FiniteDifference => HessianMode::FiniteDifference,
+                        ShootingHessian::DenseBfgs => HessianMode::Bfgs,
+                        // The structured Hessian needs the intervals of multiple shooting.
+                        ShootingHessian::Bfgs if set.multiple => HessianMode::Structured,
+                        ShootingHessian::Bfgs => HessianMode::Bfgs,
                     },
                     imode: shoot_imode,
                 });
