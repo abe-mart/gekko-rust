@@ -649,3 +649,127 @@ def test_imode7_pins_must_match_freed_values(no_apmonitor, ext):
     d = [d for d in ei.value.diagnostics if d["feature"] == "shooting.pins_dof"]
     assert d and "0 freed" in d[0]["message"]
     no_apmonitor.assert_clean(m)
+
+
+# ---- Free variables under shooting (shooting.md §7, A-47) ------------------------------------
+
+
+def _free_var(m, kind):
+    # x' = -x + v, where v is a free variable: a Var only inequalities bound ("ineq"), a Var
+    # with bounds ("bounds"), or a Param freed with m.free ("param"); or the same input as an
+    # MV with DCOST = 0 ("mv"), which holds u_k over (t_{k-1}, t_k] (A-36).
+    m.time = T5
+    x = m.Var(0.0)
+    if kind == "ineq":
+        v = m.Var(0.0)
+        m.Equation(v <= 2)
+        m.Equation(v >= -2)
+    elif kind == "bounds":
+        v = m.Var(0.0, lb=-2, ub=2)
+    elif kind == "param":
+        v = m.Param(0.0, lb=-2, ub=2)
+        m.free(v)
+    else:
+        v = m.MV(0.0, lb=-2, ub=2)
+        v.STATUS = 1
+        v.DCOST = 0
+    m.Equation(x.dt() == -x + v)
+    m.Minimize((x - 1) ** 2 + 0.01 * v**2)
+    return v, x
+
+
+def _solve_free(kind, imode, options=()):
+    m = GEKKO(remote=False)
+    v, x = _free_var(m, kind)
+    m.options.IMODE = imode
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1, (kind, imode, options)
+    return m, np.array(v.value), np.array(x.value)
+
+
+@pytest.mark.parametrize("kind", ["ineq", "bounds", "param"])
+@pytest.mark.parametrize("shooting", ["single", "multiple"])
+def test_imode9_free_variable_lobatto_equals_imode6(no_apmonitor, ext, kind, shooting):
+    m9, v9, x9 = _solve_free(kind, 9, ["integrator lobatto", f"shooting {shooting}"])
+    m6, v6, x6 = _solve_free(kind, 6)
+    name = "p1" if kind == "param" else "v2"
+    notes = m9._rust_result.notes
+    assert any(f"no equation determines '{name}'" in n for n in notes), notes
+    assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-7
+    assert np.allclose(v9[1:], v6[1:], atol=1e-5) and np.allclose(x9, x6, atol=1e-6)
+    no_apmonitor.assert_clean(m9)
+    no_apmonitor.assert_clean(m6)
+
+
+@pytest.mark.parametrize("kind", ["ineq", "bounds", "param"])
+@pytest.mark.parametrize("shooting", ["single", "multiple"])
+def test_imode9_free_variable_is_held_like_an_mv(no_apmonitor, ext, kind, shooting):
+    opts = [f"shooting {shooting}", "integrator_rtol 1e-11"]
+    m, v, x = _solve_free(kind, 9, opts)
+    mv, u, xu = _solve_free("mv", 9, opts)
+    # v_k acts over (t_{k-1}, t_k]: x_k = v_k + (x_{k-1} - v_k) e^{-h}, the exact solution.
+    xa = [0.0]
+    for k in range(1, len(T5)):
+        xa.append(v[k] + (xa[-1] - v[k]) * np.exp(-(T5[k] - T5[k - 1])))
+    assert np.allclose(x, xa, atol=1e-8)
+    # The same problem as the MV with DCOST = 0, whose moves act over the same intervals.
+    assert abs(m.options.OBJFCNVAL - mv.options.OBJFCNVAL) < 1e-7
+    assert np.allclose(v[1:], u[1:], atol=1e-5)
+    # Optimal for the exact dynamics: below 2 the gradient of the objective in v_k vanishes.
+    assert v[1] > 2 - 1e-6 and v[-1] < 2 - 1e-2
+    no_apmonitor.assert_clean(m)
+    no_apmonitor.assert_clean(mv)
+
+
+def _est_rate(imode, options=()):
+    # x' = -k x with k a parameter freed over the horizon and x measured as exp(-1.3 t).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 2, 11)
+    k = m.Param(0.5, lb=0.1, ub=5)
+    m.free(k)
+    x = m.CV(1.0)
+    x.FSTATUS = 1
+    m.Equation(x.dt() == -k * x)
+    m.options.IMODE = imode
+    m.options.EV_TYPE = 2
+    m.options.NODES = 2
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solver_options = list(options)
+    x.value = np.exp(-1.3 * m.time)
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    return m, np.array(k.value), np.array(x.value)
+
+
+@pytest.mark.parametrize("options", [[], ["shooting single"]])
+def test_imode8_freed_parameter_recovers_the_rate(no_apmonitor, ext, options):
+    m, k, x = _est_rate(8, options + ["integrator_rtol 1e-11"])
+    # Exact data: k_k = 1.3 on every interval, the fit exact. Late intervals, where x is
+    # small, pin k weakly: the solver's 1e-6 stop leaves k within 1e-4 there (single shooting).
+    assert np.allclose(k[1:], 1.3, atol=1e-4)
+    assert np.allclose(x, np.exp(-1.3 * np.array(m.time)), atol=1e-7)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode8_freed_parameter_lobatto_is_imode5(no_apmonitor, ext):
+    m8, k8, x8 = _est_rate(8, ["integrator lobatto"])
+    m5, k5, x5 = _est_rate(5)
+    assert np.allclose(k8[1:], k5[1:], atol=1e-6) and np.allclose(x8, x5, atol=1e-8)
+    no_apmonitor.assert_clean(m8)
+    no_apmonitor.assert_clean(m5)
+
+
+@pytest.mark.parametrize("kind", ["ineq", "param"])
+def test_imode7_free_variable_is_rejected(no_apmonitor, ext, kind):
+    m = GEKKO(remote=False)
+    _free_var(m, kind)
+    m.options.IMODE = 7
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    d = [d for d in ei.value.diagnostics if d["feature"] == "shooting.free_variable"]
+    assert d and "no equation determines" in d[0]["message"]
+    no_apmonitor.assert_clean(m)

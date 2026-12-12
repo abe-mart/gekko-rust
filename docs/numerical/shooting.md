@@ -156,3 +156,50 @@ The method, the integrator, its step count and rejected steps are written to the
    [shooting-pins.md](shooting-pins.md) (A-46); pins at interior collocation nodes and IMODE 7
    problems whose freed and fixed counts differ are rejected before solving. Index-2 or higher
    systems report `integrator_failed`.
+
+## 8. Free variables (A-47)
+
+A variable that no equality determines makes the DAE `F(ẋ, x, z, p) = 0` non-square: a Param
+freed with `m.free(p)` (lowering makes it a variable at every node, A-20), or a `Var` that only
+bounds or inequalities limit (Energy_Dispatch's slacks `s_in`, `s_out`). The simultaneous modes
+treat such a variable as a free column at every node; shooting needs to know which values the
+integration computes and which it is given.
+
+**Which variables are free.** `dae::free_variables` builds the bipartite graph of the equalities
+against the unknowns of a point (the derivative of every differential variable, every algebraic
+variable; an equality depends on what its expression reaches, intermediates included) and finds
+a maximum matching by augmenting paths (Duff 1981), trying derivatives first and then algebraic
+variables in declaration order. Every equality and every derivative must be matched, otherwise
+the model is structurally singular and is rejected (`InvalidModel`, naming the derivative);
+the algebraic variables left unmatched are free. With as many equalities as variables nothing
+changes (no matching is run). When several choices are possible (`store = g − d + s_in`,
+`recover = d − g + s_out`, `g − d = s_out − s_in`), the matching keeps the earlier-declared
+variables determined. With `lobatto` every choice gives the same problem (`T`); with an adaptive
+integrator the choice decides which value is held constant over a step and which follows the
+state inside it, so the answer can depend on the declaration order. The chosen variables are
+deterministic and listed in the error of IMODE 7.
+
+**How they enter the integration.** The free variables move from block `S` to the end of block
+`P` of the point residual (after the parameters), so the integrator treats them as inputs. In
+IMODE 8/9 their copies at the grid points are columns of `w`, with their bounds, and each is
+**held over the interval it ends**, `v_k` on `(t_{k−1}, t_k]`, as an MV (A-36). This is the
+choice consistent with `T` at NODES = 2: there the equations at `t_k` use `v_k` and nothing at
+`t_0` uses `v_0`, and the inequalities and objective terms at `t_k` then constrain the value that
+acted over the step ending at `t_k`. Holding from the interval start (A-35's rule for fixed
+parameters) would make `v_0` act on the first step and `v_N` on nothing, a different problem
+from `T`. A freed Param is held the same way, for the same reason: lowering has already made it
+a variable. `integrator lobatto` keeps A-15 and so solves `T` itself (= IMODE 5/6).
+
+**IMODE 7** has no degrees of freedom: a free variable has no value to integrate with, so it
+is rejected before solving (`shooting.free_variable`, naming the variables), as APMonitor's
+IMODE 4/7 report "DOF must be zero". (Our IMODE 4 solves the underdetermined collocation system
+for some point; IMODE 7 does not imitate that.)
+
+**Tests.** `dae.rs`: matching on the Energy_Dispatch storage structure (frees `s_out`), a free
+input in block `P`, structurally singular and over-determined models rejected.
+`shooting_ocp.rs` `free_variables_are_held_decisions`: `lobatto` = the simultaneous solution and
+multipliers; Radau trajectory = the exact zero-order-hold solution with `v_k` on
+`(t_{k−1}, t_k]`. `test_sequential.py`: inequality-bounded, bounded and freed-Param inputs,
+`lobatto` = IMODE 6 to 1e-7 and the same answer as the equivalent MV with DCOST = 0 for Radau,
+single and multiple shooting; IMODE 8 with a freed rate parameter recovers k = 1.3 on every
+interval from exact data and `lobatto` = IMODE 5; IMODE 7 rejection.
