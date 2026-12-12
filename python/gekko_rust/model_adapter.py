@@ -38,6 +38,8 @@ MEAS_WINDOWS_ATTR = "_gekko_rust_meas"
 #: Attribute where it keeps, for each CV with TR_INIT = 1, where its reference trajectories
 #: start on the next solve (A-28).
 REF_STARTS_ATTR = "_gekko_rust_tr"
+#: Attribute where it keeps each CV's default set point, frozen on the first solve (A-45).
+CV_SET_POINTS_ATTR = "_gekko_rust_sp"
 
 
 def check_gekko_version() -> str:
@@ -203,6 +205,7 @@ def extract(m: Any) -> dict:
         "object_files": _object_files(m),
         **_measurement_windows(m),
         **_reference_starts(m),
+        **_cv_set_points(m),
     }
 
 
@@ -219,6 +222,28 @@ def _reference_starts(m: Any) -> dict:
     # IMODE 6 cycling with TR_INIT = 1 (A-28); left out when there are none.
     r = m.__dict__.get(REF_STARTS_ATTR)
     return {"reference_starts": {k: list(v) for k, v in r.items()}} if r else {}
+
+
+def _cv_set_points(m: Any) -> dict:
+    # APMonitor's default SP/SPHI/SPLO of a CV is the value its model file declares, which GEKKO
+    # writes only for a scalar VALUE (else APMonitor's own default 1), and it keeps the value
+    # from the first solve (A-45). Read-only here; solve() stores it after a successful solve.
+    kept = m.__dict__.get(CV_SET_POINTS_ATTR) or {}
+    out = {}
+    for v in m._variables:
+        d = v.__dict__
+        if d.get("type") != "CV":
+            continue
+        name = d["NAME"]
+        if name in kept:
+            out[name] = kept[name]
+            continue
+        val = d["VALUE"].value
+        if isinstance(val, (list, tuple)) or hasattr(val, "__len__"):
+            out[name] = 1.0
+        elif isinstance(val, numbers.Real):
+            out[name] = float(val)
+    return {"cv_set_points": out} if out else {}
 
 
 #: Upper limit on the total size of captured object data files (bytes).

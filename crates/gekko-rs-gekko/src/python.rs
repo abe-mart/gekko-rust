@@ -276,6 +276,10 @@ fn raw_from_py(d: &Bound<'_, PyDict>) -> PyResult<RawModel> {
             Some(f) if !f.is_none() => f.extract()?,
             _ => BTreeMap::new(),
         },
+        cv_set_points: match d.get_item("cv_set_points")? {
+            Some(f) if !f.is_none() => f.extract()?,
+            _ => BTreeMap::new(),
+        },
     })
 }
 

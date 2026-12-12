@@ -104,8 +104,10 @@ target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
   "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+  "tests/python/test_option_coverage.py::test_cv_in_steady_state",
+  "tests/python/test_option_coverage.py::test_cv_drives_an_mv_in_imode_3",
 ]
-limitations = "IMODE 4: state variable (A-16); IMODE 6: set-point objective with STATUS=1 (A-18); MEAS rejected"
+limitations = "IMODE 1: a variable; IMODE 3: set-point terms with STATUS=1 (A-45); IMODE 4: state variable (A-16); IMODE 6: set-point objective with STATUS=1 (A-18, A-45); MEAS rejected outside estimation and cycling"
 
 [[feature]]
 id = "entity.intermediate"
@@ -1761,8 +1763,10 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+  "tests/python/test_option_coverage.py::test_cv_default_set_points_in_imode_6",
+  "tests/python/test_option_coverage.py::test_cv_in_steady_state",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 3 and 6 (A-18, A-45); unset, it defaults to the CV's declared value (scalar VALUE, else 1) from the first solve, as in APMonitor"
 
 [[feature]]
 id = "cv.sphi"
@@ -1772,8 +1776,10 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+  "tests/python/test_option_coverage.py::test_cv_default_set_points_in_imode_6",
+  "tests/python/test_option_coverage.py::test_cv_default_set_point_on_repeated_solves",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 3 and 6 (A-18, A-45); APMonitor uses [SPLO, SPHI] only when both are set: otherwise the band collapses to the declared value on the first solve and the unset side takes it on later solves"
 
 [[feature]]
 id = "cv.splo"
@@ -1783,8 +1789,10 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+  "tests/python/test_option_coverage.py::test_cv_default_set_points_in_imode_6",
+  "tests/python/test_option_coverage.py::test_cv_default_set_point_on_repeated_solves",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 3 and 6 (A-18, A-45); APMonitor uses [SPLO, SPHI] only when both are set: otherwise the band collapses to the declared value on the first solve and the unset side takes it on later solves"
 
 [[feature]]
 id = "cv.tau"
@@ -1840,8 +1848,9 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_imode6_cv_squared_error",
+  "tests/python/test_option_coverage.py::test_cv_in_steady_state",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 3 and 6 (A-18, A-45)"
 
 [[feature]]
 id = "cv.wsphi"
@@ -1851,8 +1860,9 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+  "tests/python/test_option_coverage.py::test_cv_in_steady_state",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 3 and 6 (A-18, A-45)"
 
 [[feature]]
 id = "cv.wsplo"
@@ -1862,8 +1872,9 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_imode6_cv_dead_band",
+  "tests/python/test_option_coverage.py::test_cv_in_steady_state",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 3 and 6 (A-18, A-45)"
 
 [[feature]]
 id = "cv.wmeas"

@@ -29,8 +29,8 @@ calls ([phase-7 report](docs/development/reports/phase-7.md)).
 Phase 9 under way: vsum, max2/min2/abs2 (A-37), arx/delay (A-38), integer variables by branch
 and bound in IMODE 1–7 (ADR-0017, A-39), bspline data=True (A-40), axb/qobj (A-41),
 EV_WGT_SLOPE/CV_WGT_SLOPE (A-42), MV and SV in IMODE 1/3 (A-43) and SENSITIVITY in IMODE 1/3
-(A-44) done; open: CV in IMODE 1/3, CV_TYPE=1 band defaults, chemical library, hw_HIV call 2
-(solver scaling), P4-C, P5-M. See roadmap §0.
+(A-44), CVs in IMODE 1/3 and APMonitor's default set points (A-45) done; open: chemical
+library, hw_HIV call 2 (solver scaling), P4-C, P5-M. See roadmap §0.
 Keep build output small (CONTRIBUTING.md "Keeping the project folder small").
 
 ## Read before working

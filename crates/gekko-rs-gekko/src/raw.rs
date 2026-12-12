@@ -195,6 +195,11 @@ pub struct RawModel {
     /// the Python adapter between solves; empty on a first solve and after a cold start.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub reference_starts: BTreeMap<String, [f64; 3]>,
+    /// APMonitor's default SP, SPHI and SPLO of each CV: the value its model file declared on
+    /// the model's first solve (a scalar VALUE; 1 when VALUE was an array), kept by the Python
+    /// adapter between solves (A-45). A CV missing here takes it from its current VALUE.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cv_set_points: BTreeMap<String, f64>,
 }
 
 /// The IMODE 5 state APMonitor keeps for one measured CV between solves (A-26, A-27): one entry

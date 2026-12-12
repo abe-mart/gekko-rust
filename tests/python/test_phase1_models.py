@@ -343,12 +343,15 @@ def test_12_imode7(no_apmonitor):
 
 
 def test_12_cv_in_steady_state(no_apmonitor):
-    # An MV in IMODE 1/3 is an FV (A-43); a CV's steady-state objective is not supported yet.
+    # In IMODE 1 a CV is a plain variable (A-45); its set-point terms apply in IMODE 3 only.
     m = GEKKO(remote=False)
+    m.options.IMODE = 1
     y = m.CV(value=1.0)
+    y.STATUS = 1
     x = m.Var(value=1.0)
     m.Equation(x == y)
-    _expect_reject(m, "entity.cv")
+    c = compile_model(m)
+    assert sorted(c.variable_names) == sorted([y.name, x.name])
     no_apmonitor.assert_clean(m)
 
 
@@ -377,13 +380,14 @@ def test_check_empty_for_supported(no_apmonitor):
 def test_check_reports_all_problems(no_apmonitor):
     m = GEKKO(remote=False)
     x = m.Var(value=1.0)
-    y = m.CV(value=1.0)
+    y = m.SV(value=1.0)
+    y.MEAS = 2.0
     m.Raw("x=1")
     m.Equation(x.dt() == y)
     d = check(m)
     feats = {e["feature"] for e in d}
     assert len(d) >= 3
-    assert {"model.raw", "expr.derivative", "entity.cv"} <= feats
+    assert {"model.raw", "expr.derivative", "sv.meas"} <= feats
     no_apmonitor.assert_clean(m)
 
 

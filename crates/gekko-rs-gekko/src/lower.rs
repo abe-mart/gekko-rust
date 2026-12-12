@@ -1040,7 +1040,10 @@ fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects)
         if let Some(t) = trajectory(v, arrays, n_pts, diags) {
             b.set_variable_values(id, t);
         }
-        if let Some(mut spec) = dynamic_control(raw, v, imode) {
+        if let (Some(spec), false) = (dynamic_control(raw, v, imode), dynamic) {
+            // IMODE 3: a CV with STATUS=1 adds its set-point terms at the one point (A-45).
+            steady_control(b, &v.name, id, &spec);
+        } else if let Some(mut spec) = dynamic_control(raw, v, imode) {
             // IMODE 6: a CV with STATUS=1 adds set-point objective terms.
             spec.bias = cv_bias(v, first_solve);
             if spec.tr_init == 1 && !first_solve && cold_start(raw) == 0 {
@@ -2971,10 +2974,38 @@ fn dynamic_decision(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<Decisio
     })
 }
 
-/// IMODE 6: the set-point objective of a CV with `STATUS=1`, from its options with the documented
-/// defaults (tuning_params.rst; mpc-option-semantics.md part 2). `None` for anything else.
+/// APMonitor's default SP, SPHI and SPLO of a CV (A-45): the value its model file declares, which
+/// GEKKO writes only for a scalar VALUE (1, APMonitor's own default, for an array), frozen on the
+/// first solve of the model. tuning_params.rst documents 0 and ±1e20 instead; neither reproduces
+/// APMonitor 1.0.3 (`tools/reference/probes/cv_default_band_probe.py`).
+fn default_set_point(raw: &RawModel, e: &RawEntity) -> f64 {
+    if let Some(c) = raw.cv_set_points.get(&e.name) {
+        return *c;
+    }
+    match &e.value {
+        RawValue::Scalar(v) => *v,
+        _ => 1.0,
+    }
+}
+
+/// The dead band `[SPLO, SPHI]` of a CV with CV_TYPE = 1 (A-45). APMonitor uses both only when
+/// both are set; on the first solve of a model with one of them unset it collapses the band to
+/// the default set point, and on later solves the unset one takes that value.
+fn set_point_band(raw: &RawModel, e: &RawEntity) -> (f64, f64) {
+    let c = default_set_point(raw, e);
+    let first_solve = global(raw, "CYCLECOUNT").unwrap_or(0.0) == 0.0;
+    match (opt(e, "SPLO"), opt(e, "SPHI")) {
+        (Some(lo), Some(hi)) => (lo, hi),
+        (lo, hi) if !first_solve => (lo.unwrap_or(c), hi.unwrap_or(c)),
+        _ => (c, c),
+    }
+}
+
+/// IMODE 3 and 6: the set-point objective of a CV with `STATUS=1`, from its options with the
+/// documented defaults (tuning_params.rst; mpc-option-semantics.md part 2) except the set points
+/// (A-45). `None` for anything else, IMODE 1 included (a CV is a plain variable there).
 fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlSpec> {
-    if imode != 6
+    if !(imode == 6 || imode == 3)
         || e.class != EntityClass::CV
         || opt(e, "STATUS").unwrap_or(0.0) == 0.0
         || cold_start(raw) >= 1
@@ -2996,9 +3027,9 @@ fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlS
         } else {
             1
         },
-        sp: opt(e, "SP").unwrap_or(0.0),
-        sphi: inf(opt(e, "SPHI").unwrap_or(1e20)),
-        splo: inf(opt(e, "SPLO").unwrap_or(-1e20)),
+        sp: opt(e, "SP").unwrap_or_else(|| default_set_point(raw, e)),
+        sphi: inf(set_point_band(raw, e).1),
+        splo: inf(set_point_band(raw, e).0),
         wsp: opt(e, "WSP").unwrap_or(20.0),
         wsphi: opt(e, "WSPHI").unwrap_or(20.0),
         wsplo: opt(e, "WSPLO").unwrap_or(20.0),
@@ -3013,6 +3044,57 @@ fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlS
         bias: 0.0,
         tr_start: None,
     })
+}
+
+/// IMODE 3: the set-point terms of a CV `y` with `STATUS=1` at its one point (A-45, measured on
+/// APMonitor 1.0.3): `WSP·(y − SP)²` with CV_TYPE = 2, `WSPHI·max(0, y − SPHI) + WSPLO·max(0,
+/// SPLO − y)` with CV_TYPE = 1 (each max an ℓ₁ slack `s ≥ 0`, `s ≥ gap`), and `COST·y`.
+fn steady_control(b: &mut ModelBuilder, name: &str, id: VariableId, spec: &ControlSpec) {
+    let y = b.var(id);
+    let o = |what: &str, formula: &str| origin(format!("{name} {what}"), Some(formula));
+    if spec.norm == 2 {
+        if spec.wsp != 0.0 {
+            let sp = b.num(spec.sp);
+            let d = b.sub(y, sp);
+            let two = b.num(2.0);
+            let sq = b.pow(d, two);
+            let w = b.num(spec.wsp);
+            let t = b.mul(w, sq);
+            b.objective(t, Sense::Minimize, o("set point", "WSP (y - SP)^2"));
+        }
+    } else {
+        for (upper, bound, weight) in [
+            (true, spec.sphi, spec.wsphi),
+            (false, spec.splo, spec.wsplo),
+        ] {
+            if !bound.is_finite() || weight == 0.0 {
+                continue;
+            }
+            let tag = if upper { "SPHI" } else { "SPLO" };
+            let s = b.variable(
+                format!("{name}.s_{}", tag.to_lowercase()),
+                0.0,
+                Some(0.0),
+                None,
+            );
+            let sv = b.var(s);
+            let bd = b.num(bound);
+            let gap = if upper { b.sub(y, bd) } else { b.sub(bd, y) };
+            b.greater_equal(sv, gap, o(&format!("{tag} slack"), "s >= gap"));
+            let w = b.num(weight);
+            let t = b.mul(w, sv);
+            b.objective(
+                t,
+                Sense::Minimize,
+                o(&format!("{tag} band"), "W max(0, gap)"),
+            );
+        }
+    }
+    if spec.cost != 0.0 {
+        let c = b.num(spec.cost);
+        let t = b.mul(c, y);
+        b.objective(t, Sense::Minimize, o("cost", "COST y"));
+    }
 }
 
 /// IMODE 6, TR_INIT = 1 (A-28): where a CV's reference trajectories `[SP, SPHI, SPLO]` start on
@@ -3500,8 +3582,9 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         EntityClass::SV if imode == 1 || imode == 3 => {}
         // Steady state: an MV is an FV (STATUS=1 a decision in IMODE 3, DMAX a move limit; A-43).
         EntityClass::MV if imode == 1 || imode == 3 => {}
-        // A CV in IMODE 6 is a state variable; with STATUS=1 it also adds set-point terms.
-        EntityClass::CV if imode == 6 => {}
+        // A CV in IMODE 6 is a state variable; with STATUS=1 it also adds set-point terms. In
+        // steady state it is a variable, with set-point terms in IMODE 3 only (A-45).
+        EntityClass::CV if imode == 6 || imode == 1 || imode == 3 => {}
         EntityClass::MV => diags.push(
             unsupported(
                 "MV is supported only in IMODE 4 (simulation) so far",
@@ -3517,11 +3600,8 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
             .entity(format!("variable {}", e.name)),
         ),
         EntityClass::CV => diags.push(
-            unsupported(
-                "CV is supported only in IMODE 4 (simulation) so far",
-                "entity.cv",
-            )
-            .entity(format!("variable {}", e.name)),
+            unsupported("CV is not supported in this IMODE", "entity.cv")
+                .entity(format!("variable {}", e.name)),
         ),
     }
 }

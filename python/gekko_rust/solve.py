@@ -22,7 +22,7 @@ from typing import Any
 
 from . import _native
 from ._native import GekkoRustError, ModelError
-from .model_adapter import MEAS_WINDOWS_ATTR, REF_STARTS_ATTR, extract
+from .model_adapter import CV_SET_POINTS_ATTR, MEAS_WINDOWS_ATTR, REF_STARTS_ATTR, extract
 
 #: Iteration log columns (in the order the Rust solver reports them).
 LOG_COLUMNS = (
@@ -365,6 +365,8 @@ def solve(
     if res.success:
         _write_back(m, res)
         _write_cycle_state(m, compiled, res)
+        if raw.get("cv_set_points"):
+            m.__dict__[CV_SET_POINTS_ATTR] = dict(raw["cv_set_points"])
         if _global(raw, "SENSITIVITY", 0) != 0 and res.time is None:
             # APMonitor's sensitivity files in m.path (A-44); IMODE 1 and 3 only (the lowering
             # rejects the other modes before solving).

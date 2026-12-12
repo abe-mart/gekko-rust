@@ -7886,26 +7886,26 @@
   "local": {
    "as_good_or_better": true,
    "f_ref": -4.5527094899e-07,
-   "f_rust": 3.1997532898151385e-06,
-   "obj_err": 3.6550225747795423e-06,
+   "f_rust": 8.830071334577314e-06,
+   "obj_err": 9.285338056222645e-06,
    "rust_kkt": true,
-   "verdict": "same objective, other point",
-   "worst": "p1[1]",
-   "x_err": 0.0009388022432207897
+   "verdict": "match",
+   "worst": "p1[3]",
+   "x_err": 1.5493981486077992e-11
   },
   "remote": {
    "as_good_or_better": true,
    "f_ref": -4.5527092654e-07,
-   "f_rust": 3.1997532898151385e-06,
-   "obj_err": 3.6550225523296345e-06,
+   "f_rust": 8.830071334577314e-06,
+   "obj_err": 9.285338033772863e-06,
    "rust_kkt": true,
-   "verdict": "same objective, other point",
-   "worst": "p1[1]",
-   "x_err": 0.0009388022432207897
+   "verdict": "match",
+   "worst": "p1[3]",
+   "x_err": 1.5493981486077992e-11
   },
   "rust": {
-   "iterations": 14,
-   "objective": 3.1997532898151385e-06,
+   "iterations": 22,
+   "objective": 8.830071334577314e-06,
    "status": "converged"
   }
  },

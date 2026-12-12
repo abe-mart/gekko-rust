@@ -103,10 +103,10 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 
 | Verdict | local | remote |
 |---|---|---|
-| match | 20 | 17 |
+| match | 21 | 18 |
 | reference objective lower | 2 | 2 |
 | rust objective lower | 1 | 2 |
-| same objective, other point | 14 | 13 |
+| same objective, other point | 13 | 12 |
 | **total** | 37 | 34 |
 
 **Against `local` IMODE 6 references:** 34/37 agree; **35/37 are as good or better**.
@@ -147,7 +147,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | examples/gekko_18examples.ipynb#e996d6040aed | 41 pts, NODES 2, CV_TYPE 2 | converged (14) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
 | examples/gekko_18examples.ipynb#ea89e61e8762 | 501 pts, NODES 2, CV_TYPE 1 | converged (33) | 2158.13 | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) |
 | docs/gekko_examples.ipynb#ec4ab8b59e11 | 501 pts, NODES 2, CV_TYPE 1 | converged (33) | 2158.13 | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) | same objective, other point | 2158.13 | 1.3e-02 (p3[101]) |
-| examples/mpc_nonlinear.py#edf3485c60b6 | 9 pts, NODES 2, CV_TYPE 1 | converged (14) | 3.19975e-06 | same objective, other point | -4.55271e-07 | 9.4e-04 (p1[1]) | same objective, other point | -4.55271e-07 | 9.4e-04 (p1[1]) |
+| examples/mpc_nonlinear.py#edf3485c60b6 | 9 pts, NODES 2, CV_TYPE 1 | converged (22) | 8.83007e-06 | match | -4.55271e-07 | 1.5e-11 (p1[3]) | match | -4.55271e-07 | 1.5e-11 (p1[3]) |
 | examples/exam_2016_2.py#efa29e8c3181 | 101 pts, NODES 3, CV_TYPE 1 | converged (16) | 35.687 | same objective, other point | 35.6871 | 1.1e-01 (v1[56]) | same objective, other point | 35.6871 | 1.1e-01 (v1[56]) |
 | examples/mpc_example.py#f10098ac66ee | 50 pts, NODES 2, CV_TYPE 1 | converged (31) | 70.8252 | match | 70.8252 | 9.6e-05 (v3[13]) | match | 70.8252 | 9.4e-05 (v3[13]) |
 | examples/hw_pendulum.py#f7245cd13800 | 71 pts, NODES 2, CV_TYPE 1 | converged (1) | 0.00167546 | match | 0.00167546 | 4.5e-12 (v1[22]) | match | 0.00167546 | 4.5e-12 (v1[22]) |

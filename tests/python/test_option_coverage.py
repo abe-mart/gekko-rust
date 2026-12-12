@@ -365,3 +365,128 @@ def test_sensitivity_without_inputs_writes_nothing(no_apmonitor, ext):
     m.options.SENSITIVITY = 1
     _solve(m, no_apmonitor)
     assert _read(m, "sensitivity.txt") is None
+
+
+# ---- CV set points in IMODE 1/3 and their defaults (A-45) ---------------------------------
+
+
+def _steady_cv(target, value=0.0, cv_type=2, imode=3, status=1, **options):
+    m = GEKKO(remote=False)
+    m.options.IMODE = imode
+    m.options.CV_TYPE = cv_type
+    y = m.CV(value)
+    y.STATUS = status
+    for k, v in options.items():
+        setattr(y, k, v)
+    m.Equation(y == target)
+    return m
+
+
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        # APMonitor 1.0.3 objectives at y = 3 and y = -3 (cv_default_band_probe.py).
+        ({}, (180, 180)),
+        ({"SP": 5}, (80, 1280)),
+        ({"value": 7}, (320, 2000)),
+        ({"SP": 5, "WSP": 3}, (12, 192)),
+        ({"SP": 5, "COST": 2}, (86, 1274)),
+        ({"SP": 5, "status": 0}, (0, 0)),
+        ({"SP": 5, "imode": 1}, (0, 0)),
+        ({"cv_type": 1}, (60, 60)),
+        ({"cv_type": 1, "value": 7}, (80, 200)),
+        ({"cv_type": 1, "SPHI": 5, "SPLO": 4}, (20, 140)),
+        ({"cv_type": 1, "SPHI": 2, "SPLO": 1, "WSPHI": 3}, (3, 80)),
+        ({"cv_type": 1, "SPHI": 5}, (60, 60)),
+        ({"cv_type": 1, "SPLO": 4}, (60, 60)),
+        ({"cv_type": 1, "SP": 5}, (60, 60)),
+        ({"cv_type": 1, "SPHI": 5, "SPLO": 4, "COST": 2}, (26, 134)),
+        ({"cv_type": 1, "SPHI": 5, "SPLO": 4, "WSPLO": 7}, (7, 49)),
+    ],
+)
+def test_cv_in_steady_state(no_apmonitor, ext, kwargs, expected):
+    got = []
+    for target in (3, -3):
+        m = _steady_cv(target, **kwargs)
+        _solve(m, no_apmonitor)
+        got.append(m.options.OBJFCNVAL)
+    assert got == pytest.approx(expected, abs=1e-6)
+
+
+def test_cv_drives_an_mv_in_imode_3(no_apmonitor, ext):
+    m = GEKKO(remote=False)
+    m.options.IMODE = 3
+    m.options.CV_TYPE = 2
+    u = m.MV(0, lb=-10, ub=10)
+    u.STATUS = 1
+    y = m.CV(0)
+    y.STATUS = 1
+    y.SP = 5
+    y.COST = 1
+    m.Equation(y == 2 * u + 1)
+    _solve(m, no_apmonitor)
+    # APMonitor: 20 (y − 5)² + y is least at y = 4.975.
+    assert m.options.OBJFCNVAL == pytest.approx(4.9875, abs=1e-6)
+    assert y.value[0] == pytest.approx(4.975, abs=1e-6)
+
+
+def _band(profile, value=0, cv_type=1, **options):
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    m.options.IMODE = 6
+    m.options.CV_TYPE = cv_type
+    p = m.Param(profile)
+    y = m.CV(value)
+    y.STATUS = 1
+    for k, v in options.items():
+        setattr(y, k, v)
+    m.Equation(y == p)
+    return m
+
+
+@pytest.mark.parametrize(
+    "kwargs,expected",
+    [
+        # APMonitor 1.0.3 objectives for y = [0,1,2], [0,-1,-2], [5,6,7].
+        ({}, (60, 60, 260)),
+        ({"value": 5}, (140, 260, 60)),
+        ({"value": [5, 0, 0]}, (20, 100, 220)),
+        ({"SPHI": 10}, (60, 60, 260)),
+        ({"SPLO": 0.5}, (60, 60, 260)),
+        ({"SP": 3}, (60, 60, 260)),
+        ({"SPHI": 10, "SPLO": -10}, (0, 0, 0)),
+        ({"SPHI": 1.5, "SPLO": 0.5}, (10, 80, 200)),
+        ({"SPHI": 5, "SPLO": 6}, (180, 300, 60)),
+        ({"WSPHI": 5}, (15, 60, 65)),
+        ({"cv_type": 2}, (100, 100, 1700)),
+        ({"cv_type": 2, "value": 5}, (500, 1700, 100)),
+        ({"cv_type": 2, "value": [5, 5, 5]}, (20, 260, 1220)),
+    ],
+)
+def test_cv_default_set_points_in_imode_6(no_apmonitor, ext, kwargs, expected):
+    got = []
+    for profile in ([0, 1, 2], [0, -1, -2], [5, 6, 7]):
+        m = _band(profile, **kwargs)
+        _solve(m, no_apmonitor)
+        got.append(m.options.OBJFCNVAL)
+    assert got == pytest.approx(expected, abs=1e-6)
+
+
+@pytest.mark.parametrize(
+    "level,options,expected",
+    [
+        # APMonitor 1.0.3, five solves of the same model: the default set point stays the
+        # first solve's value, and a lone SPHI applies from the second solve on.
+        (10, {}, [200] * 5),
+        (10, {"cv_type": 2}, [1000] * 5),
+        (0, {"SPHI": 8}, [200] * 5),
+        (10, {"SPHI": 8}, [200, 80, 80, 80, 80]),
+    ],
+)
+def test_cv_default_set_point_on_repeated_solves(no_apmonitor, ext, level, options, expected):
+    m = _band([level] * 3, value=5, **options)
+    got = []
+    for _ in range(5):
+        _solve(m, no_apmonitor)
+        got.append(m.options.OBJFCNVAL)
+    assert got == pytest.approx(expected, abs=1e-6)
