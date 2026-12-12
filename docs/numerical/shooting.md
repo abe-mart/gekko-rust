@@ -94,7 +94,8 @@ integrated values.
 
 Derivatives: forward sensitivities of the discretized integrator (internal numerical
 differentiation; Bock 1981), the exact derivatives of the computed map, chained across intervals
-for single shooting. Hessian (`hessian bfgs`, default): damped BFGS of the Lagrangian (Nocedal &
+for single shooting. Hessian, single shooting (`hessian bfgs`, default; in multiple shooting the
+default is the structured Hessian of §5.3, and this one is `hessian bfgs-dense`): damped BFGS of the Lagrangian (Nocedal &
 Wright Procedure 18.2, Shanno–Phua initial scaling), restarted on entering or leaving
 restoration, dense only on the columns where the Lagrangian can be nonlinear. Those come from the
 structural pattern: T's Hessian pattern, with each eliminated variable standing for the columns
@@ -119,6 +120,64 @@ The same objective (5511.43315; `lobatto` 5506.89327 = IMODE 6) is reached in ev
 iteration count is set by the barrier method rather than by the Hessian (IMODE 6 also needs 106),
 so an exact Hessian does not pay for its extra integrations. IMODE 6 takes 0.03 s.
 
+### 5.3 Structured Hessian in multiple shooting
+
+The table above is for 41 points. At 501 points (`benchmark_jennings`, 4001 columns, 1999 of them
+nonlinear), the dense BFGS block has 1,999,000 entries. A profile in a release build put 359.7 s
+of a 359.8 s multiple-shooting solve in the interior-point method, which means KKT assembly and
+factorization. Integration with sensitivities took 0.47 s and the BFGS update 0.2 s. So in
+multiple shooting `hessian bfgs` (the default) now builds a Hessian with the problem's own
+sparsity. The dense BFGS stays available as `hessian bfgs-dense`. Single shooting keeps the dense
+BFGS: there every eliminated variable depends on all earlier decisions, so no interval structure
+exists to exploit.
+
+**Splitting the Hessian.** Write `x(w)` for the variables of `T` as functions of the NLP columns.
+A column stands for itself; an eliminated variable is integrated from its interval's columns
+`θ_k`. Let `Φ(x) = σ f(x) + Σ_q λ_q c_q(x)` over the rows of `T` that the NLP keeps, with each
+bound row `x_e − s` adding `λ x_e`, and let `μ = ∇_x Φ`. The continuity rows are `s_k − Φ_k(θ_k)`.
+Then exactly
+
+    ∇²_w L = Jᵀ ∇²Φ J  +  Σ_e μ_e ∇²x_e(θ_k(e))  +  Σ_j λ_j ∇²Φ_j(θ_k(j)),   J = ∂x/∂w.
+
+- **Model curvature `Jᵀ ∇²Φ J`** is computed exactly. `∇²Φ` is the automatic-differentiation
+  Hessian of `T` at `x(w)`, with objective factor `σ` times the objective scale and multiplier `λ`
+  on each kept row. The integrator's forward sensitivities give `J`. An entry `(v, v')` of
+  `∇²Φ` adds `h J_v J_v'ᵀ` (symmetrized). In multiple shooting `J_v` has at most `|θ_k|` entries,
+  so the cost is the number of nonzeros of `∇²Φ` times `|θ_k|²`.
+- **Integration curvature** is the sum of element functions
+  `E_k(θ_k) = Σ_{e ∈ k} μ_e x_e + Σ_{j ∈ k} λ_j Φ_j`, one per interval, with `μ` and `λ` frozen at
+  the current values. Each element is a function of `θ_k` alone, so a partitioned quasi-Newton
+  update applies (Griewank & Toint, *Numer. Math.* 39, 1982). Each element keeps a dense matrix
+  `B_k` on `θ_k`. It is updated by damped BFGS (Nocedal & Wright Procedure 18.2, Shanno–Phua
+  scaling on its first usable step) along `s_k = s|θ_k` with
+  `y_k = ∇E_k(new sensitivities) − ∇E_k(old sensitivities)`, both at the current `μ, λ`.
+  `B = Σ_k B_k` is assembled by summation, and every `B_k` restarts at `I` when `σ` changes, as the
+  dense BFGS does. An element that has seen no curvature yet (`‖y_k‖ ≤ 10⁻¹² ‖s_k‖`, for example
+  linear dynamics) contributes nothing until it does.
+
+**Global columns.** An FV, a free `x_0` or an input held across an interval boundary belongs to
+the `θ_k` of every interval it acts on. No separate shared block is needed. Overlapping elements
+are summed, and each element's BFGS learns only how its own interval's integration curves along
+the shared column. The model's coupling through such a column (an objective term in an FV, a row
+`x_k u_k`) sits in `Jᵀ ∇²Φ J` and is exact.
+
+**Pattern.** The pattern is the structural pattern of §5 (`∇²Φ`'s pattern mapped through the
+columns each variable depends on) plus `θ_k × θ_k` per interval. Each entry couples two columns
+of one interval, that is its `θ_k` and the node it ends at. The KKT matrix therefore stays banded,
+and its size grows linearly with the horizon.
+
+**Validation** (`shooting_ocp.rs` tests `structured_*`, `partitioned_bfgs_*`):
+
+| Check | Result |
+|---|---|
+| Linear dynamics, GEKKO's collocation step (no integration curvature), nonlinear objective and kept row `x u ≤ 0.8`, arbitrary `σ` and `λ` | structured Hessian = finite differences of the exact Lagrangian gradient to 1e-5 relative |
+| Nonlinear dynamics `x' = −x³ + u`, Radau, four points | every `B_k` symmetric and positive definite (Cholesky) |
+| Pattern at 8 and 16 intervals | structured grows ≤ 2.2×, dense ≥ 3.5×; no entry couples two intervals |
+| `x' = −x³ + u`, 12 intervals | same optimum as the dense BFGS (objective 1e-7, x 1e-5), fewer iterations |
+| Every shooting test (pins, free variables, multipliers, `lobatto` = IMODE 6), now on the default | unchanged results |
+
+The speed numbers are in [reports/shooting-block-hessian.md](../development/reports/shooting-block-hessian.md).
+
 Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 
 | Check | Result |
@@ -136,10 +195,13 @@ Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 - `shooting single` or `shooting multiple`;
 - `integrator radau|rk45|lobatto`;
 - `integrator_rtol <x>` and `integrator_atol <x>`;
-- `hessian bfgs` or `hessian fd` (IMODE 8/9).
+- `hessian bfgs` (default: structured in multiple shooting, §5.3; dense BFGS in single shooting),
+  `hessian bfgs-dense` or `hessian fd` (IMODE 8/9).
 
 The method, the integrator, its step count and rejected steps are written to the solve log and to
-`m._rust_result`.
+`m._rust_result`. `m._rust_result.integrator` also says where the time went (`integrate_secs`,
+`hessian_secs`, `total_secs`) and how big the NLP was (`n_cols`, `n_nonlinear`, `hess_nnz`,
+`jac_nnz`).
 
 ## 7. Acceptance tests
 
