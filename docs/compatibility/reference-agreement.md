@@ -19,17 +19,16 @@ References are frozen fixtures from the separately labelled reference environmen
 | both fail | 9 | 7 |
 | different local optimum (reference lower) | 1 | 1 |
 | different local optimum (rust lower) | 9 | 8 |
-| match | 168 | 169 |
-| reference point fails KKT (rust higher) | 1 | 1 |
+| match | 169 | 170 |
 | reference point fails KKT (rust lower) | 13 | 12 |
 | rust fails, reference solves | 1 | 3 |
 | rust solves, reference fails | 2 | 2 |
 | same objective, other point | 5 | 6 |
 | **total** | 212 | 212 |
 
-**Against `local` references:** 173/212 (82%) of in-scope corpus models agree; **197/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
+**Against `local` references:** 174/212 (82%) of in-scope corpus models agree; **198/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
-**Against `remote` references:** 175/212 (83%) of in-scope corpus models agree; **197/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
+**Against `remote` references:** 176/212 (83%) of in-scope corpus models agree; **198/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
 ## Summary: tests
 
@@ -362,7 +361,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | corpus | examples/test_arrays.py#bfab23db229d | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | -0 | 0.0e+00 | 6.6e-11 |
 | corpus | examples/test_bspline.py#e46e54cc3a6e | match | -1 | IPOPT (v3.14) | match | -1 | IPOPT (v3.14.20) | -1 | 1.8e-10 | 1.8e-08 |
 | corpus | examples/test_count_bins.py#128aba39ddbe | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 1.3e-08 |
-| corpus | examples/test_cspline.py#8d6e56ab2ce1 | reference point fails KKT (rust higher) | -17.4899 | IPOPT (v3.14) | reference point fails KKT (rust higher) | -17.4899 | IPOPT (v3.14.20) | -17.4465 | 2.3e-03 | 2.9e-03 |
+| corpus | examples/test_cspline.py#8d6e56ab2ce1 | match | -17.4899 | IPOPT (v3.14) | match | -17.4899 | IPOPT (v3.14.20) | -17.4899 | 3.7e-13 | 4.2e-10 |
 | corpus | examples/test_directory.py#44dc83c1556c | match | 4 | IPOPT (v3.14) | match | 4 | IPOPT (v3.14.20) | 4 | 0.0e+00 | 0.0e+00 |
 | corpus | examples/test_function.py#6aa8bcf814e1 | match | 2.35152 | IPOPT (v3.14) | match | 2.35152 | IPOPT (v3.14.20) | 2.35152 | 3.0e-08 | 3.0e-08 |
 | corpus | examples/test_hs071.py#56ae7aea5c37 | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 2.0e-08 | 1.7e-08 |

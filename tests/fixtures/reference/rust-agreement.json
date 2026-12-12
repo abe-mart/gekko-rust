@@ -3483,28 +3483,26 @@
   "group": "corpus",
   "label": "examples/test_cspline.py#8d6e56ab2ce1",
   "local": {
-   "as_good_or_better": false,
+   "as_good_or_better": true,
    "f_ref": -17.489850342,
-   "f_rust": -17.446487365066535,
-   "obj_err": 0.002345231363769672,
-   "ref_kkt": false,
+   "f_rust": -17.489850342006832,
+   "obj_err": 3.694928989670977e-13,
    "rust_kkt": true,
-   "verdict": "reference point fails KKT (rust higher)",
-   "x_err": 0.0029490690288286048
+   "verdict": "match",
+   "x_err": 4.2472767087382533e-10
   },
   "remote": {
-   "as_good_or_better": false,
+   "as_good_or_better": true,
    "f_ref": -17.489850342,
-   "f_rust": -17.446487365066535,
-   "obj_err": 0.002345231363769672,
-   "ref_kkt": false,
+   "f_rust": -17.489850342006832,
+   "obj_err": 3.694928989670977e-13,
    "rust_kkt": true,
-   "verdict": "reference point fails KKT (rust higher)",
-   "x_err": 0.0029490690288286048
+   "verdict": "match",
+   "x_err": 4.2472767087382533e-10
   },
   "rust": {
-   "iterations": 12,
-   "objective": -17.446487365066535,
+   "iterations": 10,
+   "objective": -17.489850342006832,
    "status": "converged"
   }
  },
