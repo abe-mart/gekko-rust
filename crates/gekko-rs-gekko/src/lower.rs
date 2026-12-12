@@ -13,13 +13,15 @@ use crate::raw::{
 };
 use gekko_rs_core::builder::origin;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
+use gekko_rs_core::grid_fit::smoothing_grid_spline;
 use gekko_rs_core::ids::{ExprId, VariableId};
 use gekko_rs_core::model::{
     ControlSpec, DecisionKind, DecisionSpec, EstimateSpec, HorizonPoint, ParameterRole, Pin,
-    PinTarget, Sense, Values,
+    PinTarget, Recurrence, Sense, Values,
 };
 use gekko_rs_core::transcribe::{replicate, transcribe, Transcription};
-use gekko_rs_core::{Model, ModelBuilder, Table};
+use gekko_rs_core::{Func, Model, ModelBuilder, Table};
+use gekko_rs_solvers::minlp::{BranchMethod, MinlpOptions};
 use std::collections::{BTreeMap, HashMap};
 
 /// Why the model is being lowered; some checks only matter for solving.
@@ -331,6 +333,12 @@ struct Objects<'a> {
     signs: BTreeMap<String, (Vec<String>, Vec<String>)>,
     /// `cspline`, `pwl` and `bspline` objects: attribute name → connected variables.
     splines: BTreeMap<String, (SplineKind, HashMap<String, Vec<String>>)>,
+    /// `vsum`, `max`, `min` and `abs` objects (A-37): attribute name → connected variables.
+    ported: BTreeMap<String, (PortKind, HashMap<String, Vec<String>>)>,
+    /// `arx` objects (A-38): (port 'u' or 'y', index from 1, connected variable).
+    arxs: BTreeMap<String, Vec<(char, usize, String)>>,
+    /// `axb` and `qobj` objects (A-41): x[i] index from 1 → connected entity.
+    linear: BTreeMap<String, (LinearKind, Vec<(usize, String)>)>,
     /// Values that `Connection(x, value)` writes, and parameters freed over the whole horizon.
     overrides: HashMap<String, Vec<(usize, f64)>>,
     freed: std::collections::HashSet<String>,
@@ -376,11 +384,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     let ob = collect_objects(raw, &s, &mut diags);
     if purpose == LowerPurpose::Solve && SHOOTING_IMODES.contains(&imode(raw)) {
         shooting_settings(raw, &mut diags);
-    } else if purpose == LowerPurpose::Solve && !raw.solver_options.is_empty() {
-        diags.push(
-            unsupported("m.solver_options (APOPT/IPOPT option strings) are not forwarded to the Rust solvers", "model.solver_options")
-                .remedy("remove m.solver_options"),
-        );
+    } else if purpose == LowerPurpose::Solve {
+        // APOPT's minlp_* options drive the integer search (A-39); anything else is reported.
+        minlp_settings(raw, &mut diags);
     }
     let mut lw = Lowering {
         b: ModelBuilder::new(),
@@ -396,6 +402,9 @@ pub fn lower(raw: &RawModel, purpose: LowerPurpose) -> Result<Model, ModelError>
     expand_state_space(&mut lw, raw, &ob);
     expand_signs(&mut lw, &s, &ob);
     expand_splines(&mut lw, raw, &s, &ob);
+    expand_ported(&mut lw, &s, &ob);
+    expand_arx(&mut lw, raw, &ob);
+    expand_linear(&mut lw, raw, &ob);
     lower_objectives(&mut lw, raw, &s);
     let Lowering { b, diags, .. } = lw;
     if diags.is_empty() {
@@ -447,6 +456,7 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
         .unwrap_or(3.0) as i64;
     // IMODE 7, 8 and 9 build the IMODE 4, 5 and 6 problems; the binding integrates them or
     // solves them by shooting instead of on the whole horizon at once (shooting.md, A-35, A-36).
+    shooting_integer_check(raw, imode, diags);
     let imode = if SHOOTING_IMODES.contains(&imode) {
         imode - 3
     } else {
@@ -482,19 +492,16 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
             .entity("m.options.IMODE"),
         );
     }
-    // CV_WGT_SLOPE changes the CV weights over the horizon by an undocumented formula and no
-    // reference sets it, so it is rejected rather than guessed (mpc-option-semantics.md part 3).
-    let has_control = raw
-        .variables
-        .iter()
-        .any(|v| dynamic_control(raw, v, imode).is_some());
-    if has_control && global(raw, "CV_WGT_SLOPE").unwrap_or(0.0) != 0.0 {
+    // SENSITIVITY=1: the adapter writes APMonitor's sensitivity files after a steady-state solve
+    // (A-44). APMonitor numbers the rows of IMODE 2 and the dynamic modes by its own
+    // discretization, so those are rejected before solving.
+    if global(raw, "SENSITIVITY").unwrap_or(0.0) != 0.0 && !matches!(imode, 1 | 3) {
         diags.push(
             unsupported(
-                "CV_WGT_SLOPE other than 0 is not supported (its formula is undocumented)",
-                "opt.cv_wgt_slope",
+                format!("SENSITIVITY=1 is supported only in IMODE 1 and 3, not IMODE {imode}"),
+                "opt.sensitivity",
             )
-            .entity("m.options.CV_WGT_SLOPE"),
+            .entity("m.options.SENSITIVITY"),
         );
     }
     Ok(Setting {
@@ -531,6 +538,13 @@ fn collect_objects<'a>(raw: &'a RawModel, s: &Setting, diags: &mut Vec<Diagnosti
         String,
         (SplineKind, HashMap<String, Vec<String>>),
     > = Default::default();
+    // `vsum`, `max`, `min` and `abs` objects (m.vsum, m.max2, m.min2, m.abs2; A-37).
+    let mut ported: std::collections::BTreeMap<String, (PortKind, HashMap<String, Vec<String>>)> =
+        Default::default();
+    // `arx` objects (m.arx; A-38) with their (port, index, variable) connections.
+    let mut arxs: BTreeMap<String, Vec<(char, usize, String)>> = Default::default();
+    // `axb` (A x = b, ≤, ≥) and `qobj` (½ xᵀA x + bᵀx) objects with their x[i] bindings (A-41).
+    let mut linear: BTreeMap<String, (LinearKind, Vec<(usize, String)>)> = Default::default();
     let mut unsupported_objects: Vec<String> = Vec::new();
     for o in &raw.objects {
         let (name, ty) = o
@@ -563,6 +577,47 @@ fn collect_objects<'a>(raw: &'a RawModel, s: &Setting, diags: &mut Vec<Diagnosti
             }
             ("pwl", None) => {
                 splines.insert(name.to_string(), (SplineKind::Linear, HashMap::new()));
+            }
+            ("axb", None) => {
+                linear.insert(name.to_string(), (LinearKind::Axb, Vec::new()));
+            }
+            ("qobj", None) => {
+                linear.insert(name.to_string(), (LinearKind::Qobj, Vec::new()));
+            }
+            ("arx", None) if dynamic => {
+                arxs.insert(name.to_string(), Vec::new());
+            }
+            ("arx", None) => {
+                unsupported_objects.push(name.to_string());
+                diags.push(
+                    unsupported(
+                        format!("GEKKO object '{name}' (arx) is a discrete-time model and needs a time horizon (IMODE 4 to 6)"),
+                        "obj.arx",
+                    )
+                    .entity(format!("object {name}")),
+                );
+            }
+            ("vsum", None) if dynamic => {
+                unsupported_objects.push(name.to_string());
+                diags.push(
+                    unsupported(
+                        format!("GEKKO object '{name}' (vsum) is supported only in IMODE 1, 2 and 3: a sum over the time horizon is not defined (APMonitor 1.0.3 itself stops on it in IMODE 4 to 7, A-37)"),
+                        "obj.vsum",
+                    )
+                    .entity(format!("object {name}")),
+                );
+            }
+            ("vsum", None) => {
+                ported.insert(name.to_string(), (PortKind::VSum, HashMap::new()));
+            }
+            ("max", None) => {
+                ported.insert(name.to_string(), (PortKind::Max, HashMap::new()));
+            }
+            ("min", None) => {
+                ported.insert(name.to_string(), (PortKind::Min, HashMap::new()));
+            }
+            ("abs", None) => {
+                ported.insert(name.to_string(), (PortKind::Abs, HashMap::new()));
             }
             _ => {
                 unsupported_objects.push(name.to_string());
@@ -682,6 +737,69 @@ fn collect_objects<'a>(raw: &'a RawModel, s: &Setting, diags: &mut Vec<Diagnosti
                         }
                         continue;
                     }
+                    if let Some((kind, binds)) = linear.get_mut(o) {
+                        // 'v = o.x[i]' (gekko.py axb, qobj).
+                        let parsed = port.as_ref().and_then(|(var, _, attr)| {
+                            let i = attr
+                                .strip_prefix("x[")?
+                                .strip_suffix(']')?
+                                .parse::<usize>()
+                                .ok()?;
+                            Some((i, var.clone()))
+                        });
+                        match parsed {
+                            Some(b) => binds.push(b),
+                            None => diags.push(bad(format!(
+                                "{} objects are connected only as 'v = {o}.x[i]'",
+                                kind.gekko()
+                            ))),
+                        }
+                        continue;
+                    }
+                    if let Some(binds) = arxs.get_mut(o) {
+                        // 'v = o.u', 'o.u[i]', 'o.y', 'o.y[i]' (gekko.py arx).
+                        let parsed = port.as_ref().and_then(|(var, _, attr)| {
+                            let (kind, rest) = attr.split_at(attr.len().min(1));
+                            let kind = match kind {
+                                "u" => 'u',
+                                "y" => 'y',
+                                _ => return None,
+                            };
+                            let i = if rest.is_empty() {
+                                1
+                            } else {
+                                rest.strip_prefix('[')?
+                                    .strip_suffix(']')?
+                                    .parse::<usize>()
+                                    .ok()?
+                            };
+                            Some((kind, i, var.clone()))
+                        });
+                        match parsed {
+                            Some(b) => binds.push(b),
+                            None => diags.push(bad(format!(
+                                "arx objects are connected only as 'v = {o}.u[i]' or 'v = {o}.y[i]'"
+                            ))),
+                        }
+                        continue;
+                    }
+                    if let Some((kind, binds)) = ported.get_mut(o) {
+                        match port {
+                            Some((var, _, attr)) if kind.ports().contains(&attr.as_str()) => {
+                                binds.entry(attr.clone()).or_default().push(var.clone())
+                            }
+                            _ => diags.push(bad(format!(
+                                "{} objects are connected only as {}",
+                                kind.gekko(),
+                                kind.ports()
+                                    .iter()
+                                    .map(|a| format!("'v = {o}.{a}'"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ))),
+                        }
+                        continue;
+                    }
                     if let Some((kind, binds)) = splines.get_mut(o) {
                         match port {
                             Some((var, _, attr)) if kind.ports().contains(&attr.as_str()) => {
@@ -757,6 +875,9 @@ fn collect_objects<'a>(raw: &'a RawModel, s: &Setting, diags: &mut Vec<Diagnosti
         lti,
         signs,
         splines,
+        ported,
+        arxs,
+        linear,
         overrides,
         freed,
         conns,
@@ -845,11 +966,25 @@ fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects)
                 b.set_parameter_values(id, t);
             }
             b.set_parameter_role(id, ParameterRole::Decision(spec));
+            if p.integer {
+                b.integer(PinTarget::Parameter(id));
+            }
             define(syms, diags, &p.name, Sym::Param(id), "parameter");
         } else if is_decision_fv(p, imode) && cold_start(raw) == 0 {
-            // IMODE 3: an FV with STATUS=1 is a single decision value (contracts §13 A-11).
+            // IMODE 3: an FV or MV with STATUS=1 is a single decision value (contracts §13 A-11),
+            // moved at most DMAX from its value (APMonitor probe 2026-12-11; DCOST and COST have
+            // no effect in steady state; A-43).
             check_bounds(p, diags);
-            let id = b.variable(&p.name, value, p.lower, p.upper);
+            let (mut lower, mut upper) = (p.lower, p.upper);
+            if let Some(d) = opt(p, "DMAX").filter(|d| *d < 1e20) {
+                let d = d.abs();
+                lower = Some(lower.map_or(value - d, |l| l.max(value - d)));
+                upper = Some(upper.map_or(value + d, |u| u.min(value + d)));
+            }
+            let id = b.variable(&p.name, value, lower, upper);
+            if p.integer {
+                b.integer(PinTarget::Variable(id));
+            }
             define(syms, diags, &p.name, Sym::Var(id), "parameter");
         } else {
             let id = b.parameter(&p.name, value, p.lower, p.upper);
@@ -899,6 +1034,9 @@ fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects)
             }
         }
         let id = b.variable(&v.name, value, v.lower, v.upper);
+        if v.integer {
+            b.integer(PinTarget::Variable(id));
+        }
         if let Some(t) = trajectory(v, arrays, n_pts, diags) {
             b.set_variable_values(id, t);
         }
@@ -1616,6 +1754,711 @@ fn lower_objectives(lw: &mut Lowering, raw: &RawModel, s: &Setting) {
     }
 }
 
+/// The data of a GEKKO `arx` object (gekko.py 1.3.3 `arx`): `<name>.txt` holds nu, ny, nb, na
+/// (one per line, `!` comments); `<name>.alpha.txt` na rows of ny numbers; `<name>.beta.txt`
+/// for each output nb rows of nu numbers; `<name>.gamma.txt` ny numbers (comma separated).
+struct Arx {
+    nu: usize,
+    ny: usize,
+    /// alpha[i][l]: output l, lag i + 1.
+    alpha: Vec<Vec<f64>>,
+    /// beta[l][j][q]: output l, input q, lag j + 1.
+    beta: Vec<Vec<Vec<f64>>>,
+    gamma: Vec<f64>,
+}
+
+impl Arx {
+    fn read(name: &str, files: &BTreeMap<String, String>) -> Result<Self, Diagnostic> {
+        let bad = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg);
+        let file = |suffix: &str| {
+            files.get(&format!("{name}{suffix}")).ok_or_else(|| {
+                bad(format!(
+                    "the data of arx object '{name}' were not captured ({name}{suffix} is missing)"
+                ))
+            })
+        };
+        let rows = |suffix: &str| -> Result<Vec<Vec<f64>>, Diagnostic> {
+            file(suffix)?
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(|l| {
+                    l.split(|c: char| c == ',' || c.is_whitespace())
+                        .filter(|t| !t.is_empty())
+                        .map(|t| {
+                            t.parse::<f64>()
+                                .ok()
+                                .filter(|v| v.is_finite())
+                                .ok_or_else(|| {
+                                    bad(format!("{name}{suffix}: '{t}' is not a finite number"))
+                                })
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let sizes: Vec<usize> = file(".txt")?
+            .lines()
+            .filter_map(|l| l.split('!').next())
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| t.parse::<usize>())
+            .collect::<Result<_, _>>()
+            .map_err(|_| bad(format!("{name}.txt: expected the numbers nu, ny, nb, na")))?;
+        let [nu, ny, nb, na] = sizes[..] else {
+            return Err(bad(format!(
+                "{name}.txt: expected 4 sizes (nu, ny, nb, na), got {}",
+                sizes.len()
+            )));
+        };
+        if nu == 0 || ny == 0 {
+            return Err(bad(format!(
+                "{name}.txt: an arx model needs at least one input and one output"
+            )));
+        }
+        let alpha = rows(".alpha.txt")?;
+        if alpha.len() != na || alpha.iter().any(|r| r.len() != ny) {
+            return Err(bad(format!(
+                "{name}.alpha.txt: expected {na} rows of {ny} numbers"
+            )));
+        }
+        let flat = rows(".beta.txt")?;
+        if flat.len() != ny * nb || flat.iter().any(|r| r.len() != nu) {
+            return Err(bad(format!(
+                "{name}.beta.txt: expected {} rows of {nu} numbers",
+                ny * nb
+            )));
+        }
+        let beta: Vec<Vec<Vec<f64>>> = flat.chunks(nb.max(1)).map(|c| c.to_vec()).collect();
+        let beta = if nb == 0 { vec![Vec::new(); ny] } else { beta };
+        let gamma: Vec<f64> = rows(".gamma.txt")?.into_iter().flatten().collect();
+        let gamma = match gamma.len() {
+            0 => vec![0.0; ny],
+            n if n == ny => gamma,
+            n => {
+                return Err(bad(format!(
+                    "{name}.gamma.txt: expected {ny} numbers, got {n}"
+                )))
+            }
+        };
+        Ok(Arx {
+            nu,
+            ny,
+            alpha,
+            beta,
+            gamma,
+        })
+    }
+}
+
+/// The branch-and-bound settings from APOPT's `minlp_*` and `nlp_maximum_iterations` strings in
+/// `m.solver_options` (contracts A-39, ADR-0017), with the defaults of [`MinlpOptions`]. Any
+/// other string is reported in `diags`: IPOPT/APOPT options are not forwarded.
+pub fn minlp_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> MinlpOptions {
+    let mut o = MinlpOptions::default();
+    for opt in &raw.solver_options {
+        let words: Vec<&str> = opt.split_whitespace().collect();
+        let bad = |what: &str| {
+            unsupported(
+                format!("m.solver_options entry {opt:?}: {what}"),
+                "model.solver_options",
+            )
+            .entity("m.solver_options")
+            .remedy("the Rust solver reads only minlp_maximum_iterations, minlp_max_iter_with_int_sol, minlp_as_nlp, minlp_branch_method, minlp_integer_tol, minlp_gap_tol, minlp_print_level and nlp_maximum_iterations")
+        };
+        let count = |v: &str| {
+            v.parse::<f64>()
+                .ok()
+                .filter(|x| *x >= 1.0 && x.fract() == 0.0)
+        };
+        let positive = |v: &str| v.parse::<f64>().ok().filter(|x| *x > 0.0 && x.is_finite());
+        match words.as_slice() {
+            ["minlp_maximum_iterations", v] => match count(v) {
+                Some(x) => o.max_nodes = x as usize,
+                None => diags.push(bad("expected a whole number ≥ 1")),
+            },
+            ["minlp_max_iter_with_int_sol", v] => match count(v) {
+                Some(x) => o.max_nodes_with_incumbent = x as usize,
+                None => diags.push(bad("expected a whole number ≥ 1")),
+            },
+            ["nlp_maximum_iterations", v] => match count(v) {
+                Some(x) => o.nlp_max_iter = Some(x as usize),
+                None => diags.push(bad("expected a whole number ≥ 1")),
+            },
+            ["minlp_as_nlp", v @ ("0" | "1")] => o.relax = *v == "1",
+            ["minlp_branch_method", v] => match *v {
+                "1" => o.branch = BranchMethod::DepthFirst,
+                "2" => o.branch = BranchMethod::BreadthFirst,
+                "3" => o.branch = BranchMethod::LowestLeaf,
+                "4" => o.branch = BranchMethod::HighestLeaf,
+                _ => diags.push(bad("expected 1 (depth first), 2 (breadth first), 3 (lowest leaf) or 4 (highest leaf)")),
+            },
+            ["minlp_integer_tol", v] => match positive(v) {
+                Some(x) if x < 0.5 => o.integer_tol = x,
+                _ => diags.push(bad("expected a number in (0, 0.5)")),
+            },
+            ["minlp_gap_tol", v] => match positive(v) {
+                Some(x) => o.gap_tol = x,
+                None => diags.push(bad("expected a positive number")),
+            },
+            // Display only.
+            ["minlp_print_level", v] if v.parse::<i64>().is_ok() => {}
+            _ => diags.push(bad("not an option the Rust solver reads")),
+        }
+    }
+    o
+}
+
+/// `arx` objects (contracts A-38): for each output l at grid points k = 1 … N,
+/// `y_l[k] = Σ_i α[i][l] y_l[k−i] + Σ_j Σ_q β[l][j][q] u_q[k−j] + γ_l`, zero before t_0.
+fn expand_arx(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    for (name, binds) in &ob.arxs {
+        let label = format!("object {name}");
+        let arx = match Arx::read(name, &raw.object_files) {
+            Ok(a) => a,
+            Err(d) => {
+                diags.push(d.entity(label));
+                continue;
+            }
+        };
+        let err = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg).entity(label.clone());
+        let mut port: HashMap<(char, usize), &str> = HashMap::new();
+        let mut ok = true;
+        for (kind, i, var) in binds {
+            let size = if *kind == 'u' { arx.nu } else { arx.ny };
+            if *i == 0 || *i > size || port.insert((*kind, *i), var.as_str()).is_some() {
+                diags.push(err(format!(
+                    "port {kind}[{i}] is out of range 1..={size} or connected twice"
+                )));
+                ok = false;
+            }
+        }
+        let target = |kind: char, i: usize| -> Option<PinTarget> {
+            match syms.get(*port.get(&(kind, i))?)? {
+                Sym::Var(v) => Some(PinTarget::Variable(*v)),
+                Sym::Param(p) if kind == 'u' => Some(PinTarget::Parameter(*p)),
+                _ => None,
+            }
+        };
+        let ys: Option<Vec<VariableId>> = (1..=arx.ny)
+            .map(|l| match target('y', l) {
+                Some(PinTarget::Variable(v)) => Some(v),
+                _ => None,
+            })
+            .collect();
+        let us: Option<Vec<PinTarget>> = (1..=arx.nu).map(|q| target('u', q)).collect();
+        let (Some(ys), Some(us), true) = (ys, us, ok) else {
+            if ok {
+                diags.push(err(format!(
+                    "arx object '{name}' needs every output y[1..={}] connected to a variable and every input u[1..={}] to a parameter or variable",
+                    arx.ny, arx.nu
+                )));
+            }
+            continue;
+        };
+        for (l, &y) in ys.iter().enumerate() {
+            let mut terms = Vec::new();
+            for (i, row) in arx.alpha.iter().enumerate() {
+                if row[l] != 0.0 {
+                    terms.push((row[l], i + 1, PinTarget::Variable(y)));
+                }
+            }
+            for (j, row) in arx.beta[l].iter().enumerate() {
+                for (q, &c) in row.iter().enumerate() {
+                    if c != 0.0 {
+                        terms.push((c, j + 1, us[q]));
+                    }
+                }
+            }
+            b.recurrence(Recurrence {
+                output: y,
+                terms,
+                constant: arx.gamma[l],
+                origin: origin(label.clone(), Some(&format!("arx output y[{}]", l + 1))),
+            });
+        }
+    }
+}
+
+/// `axb` and `qobj` objects (gekko.py 1.3.3 `axb`, `qobj`; contracts A-41).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LinearKind {
+    /// Rows `A x = b`, `A x ≤ b` or `A x ≥ b`.
+    Axb,
+    /// Objective term `½ xᵀA x + bᵀx`, minimized or maximized.
+    Qobj,
+}
+
+impl LinearKind {
+    fn gekko(self) -> &'static str {
+        match self {
+            LinearKind::Axb => "axb",
+            LinearKind::Qobj => "qobj",
+        }
+    }
+}
+
+/// Relation of an `axb` object's rows: GEKKO writes `Ax` + the first character of `etype` + `b`,
+/// so `<` and `<=` are both `≤` (APMonitor gives the same answer for both; A-41).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Relation {
+    Equal,
+    Less,
+    Greater,
+}
+
+/// Data of an `axb` or `qobj` object read from the files GEKKO wrote (ADR-0009).
+#[derive(Debug, PartialEq)]
+struct LinearData {
+    /// Number of x entries.
+    n: usize,
+    /// Rows of A as (column from 0, value), m rows for axb and n for qobj (empty without A).
+    a: Vec<Vec<(usize, f64)>>,
+    /// The vector b (m entries for axb, n for qobj).
+    b: Vec<f64>,
+    relation: Relation,
+    maximize: bool,
+}
+
+impl LinearData {
+    /// Reads `{name}.txt` (header), `{name}.a.txt` and `{name}.b.txt`. Dense files hold
+    /// comma-separated rows (np.savetxt); sparse files hold `row,col,value` and `row,value`
+    /// lines with indices from 1. For qobj GEKKO stores Aᵀ, which gives the same ½ xᵀA x.
+    fn read(
+        name: &str,
+        kind: LinearKind,
+        files: &BTreeMap<String, String>,
+    ) -> Result<Self, Diagnostic> {
+        let bad = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg);
+        let file = |suffix: &str| files.get(&format!("{name}{suffix}"));
+        let header = file(".txt").ok_or_else(|| {
+            bad(format!(
+                "the data of {} object '{name}' were not captured ({name}.txt is missing)",
+                kind.gekko()
+            ))
+        })?;
+        let mut lines = header.lines().map(str::trim).filter(|l| !l.is_empty());
+        let first = lines.next().unwrap_or_default().to_ascii_lowercase();
+        let (form, what) = first.split_once(',').unwrap_or((first.as_str(), ""));
+        let sparse = match form.trim() {
+            "sparse" => true,
+            "dense" => false,
+            other => return Err(bad(format!("{name}.txt: unknown storage '{other}'"))),
+        };
+        let what = what.trim();
+        let mut size = || -> Result<usize, Diagnostic> {
+            lines
+                .next()
+                .and_then(|l| l.split('!').next())
+                .and_then(|t| t.trim().parse::<usize>().ok())
+                .ok_or_else(|| bad(format!("{name}.txt: expected the problem sizes")))
+        };
+        let (relation, maximize, rows, n) = match kind {
+            LinearKind::Axb => {
+                let relation = match what {
+                    "ax=b" => Relation::Equal,
+                    "ax<b" => Relation::Less,
+                    "ax>b" => Relation::Greater,
+                    other => return Err(bad(format!("{name}.txt: unknown relation '{other}'"))),
+                };
+                let m = size()?;
+                (relation, false, m, size()?)
+            }
+            LinearKind::Qobj => {
+                let maximize = match what {
+                    "minimize" => false,
+                    "maximize" => true,
+                    other => return Err(bad(format!("{name}.txt: unknown sense '{other}'"))),
+                };
+                let n = size()?;
+                (Relation::Equal, maximize, n, n)
+            }
+        };
+        let numbers = |suffix: &str, text: &str| -> Result<Vec<Vec<f64>>, Diagnostic> {
+            text.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(|l| {
+                    l.split(',')
+                        .map(|t| {
+                            t.trim().parse::<f64>().map_err(|_| {
+                                bad(format!("{name}{suffix}: '{}' is not a number", t.trim()))
+                            })
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let index = |suffix: &str, v: f64, size: usize| -> Result<usize, Diagnostic> {
+            if v.fract() == 0.0 && v >= 1.0 && v <= size as f64 {
+                Ok(v as usize - 1)
+            } else {
+                Err(bad(format!(
+                    "{name}{suffix}: index {v} is out of range 1..={size}"
+                )))
+            }
+        };
+        let mut a: Vec<Vec<(usize, f64)>> = vec![Vec::new(); rows];
+        match file(".a.txt") {
+            Some(text) => {
+                let lines = numbers(".a.txt", text)?;
+                if sparse {
+                    for l in &lines {
+                        let [r, c, v] = l[..] else {
+                            return Err(bad(format!(
+                                "{name}.a.txt: expected 'row,col,value' lines"
+                            )));
+                        };
+                        a[index(".a.txt", r, rows)?].push((index(".a.txt", c, n)?, v));
+                    }
+                } else {
+                    let vals = lines.concat();
+                    if vals.len() != rows * n {
+                        return Err(bad(format!(
+                            "{name}.a.txt: expected {rows}x{n} values, got {}",
+                            vals.len()
+                        )));
+                    }
+                    for (i, row) in a.iter_mut().enumerate() {
+                        for j in 0..n {
+                            let v = vals[i * n + j];
+                            if v != 0.0 {
+                                row.push((j, v));
+                            }
+                        }
+                    }
+                }
+            }
+            None if kind == LinearKind::Axb => {
+                return Err(bad(format!("{name}.a.txt is missing")));
+            }
+            None => {}
+        }
+        let text = file(".b.txt").ok_or_else(|| bad(format!("{name}.b.txt is missing")))?;
+        let lines = numbers(".b.txt", text)?;
+        let mut b = vec![0.0; rows];
+        if sparse {
+            for l in &lines {
+                let [r, v] = l[..] else {
+                    return Err(bad(format!("{name}.b.txt: expected 'row,value' lines")));
+                };
+                b[index(".b.txt", r, rows)?] += v;
+            }
+        } else {
+            let vals = lines.concat();
+            if vals.len() != rows {
+                return Err(bad(format!(
+                    "{name}.b.txt: expected {rows} values, got {}",
+                    vals.len()
+                )));
+            }
+            b = vals;
+        }
+        Ok(LinearData {
+            n,
+            a,
+            b,
+            relation,
+            maximize,
+        })
+    }
+}
+
+/// `axb` objects: one row `Σ_j A_ij x_j (=, ≤, ≥) b_i` per row of A; `qobj` objects: the
+/// objective term `½ Σ_ij A_ij x_i x_j + Σ_i b_i x_i` (contracts A-41). Like any equation or
+/// objective they apply at every time point of a dynamic mode.
+fn expand_linear(lw: &mut Lowering, raw: &RawModel, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    for (name, (kind, binds)) in &ob.linear {
+        let label = format!("object {name}");
+        let err = |msg: String| Diagnostic::new(ErrorKind::InvalidModel, msg).entity(label.clone());
+        let data = match LinearData::read(name, *kind, &raw.object_files) {
+            Ok(d) => d,
+            Err(d) => {
+                diags.push(d.entity(label));
+                continue;
+            }
+        };
+        let mut port: HashMap<usize, &str> = HashMap::new();
+        let mut ok = true;
+        for (i, var) in binds {
+            if *i == 0 || *i > data.n || port.insert(*i, var.as_str()).is_some() {
+                diags.push(err(format!(
+                    "port x[{i}] is out of range 1..={} or connected twice",
+                    data.n
+                )));
+                ok = false;
+            }
+        }
+        let xs: Option<Vec<ExprId>> = (1..=data.n)
+            .map(|i| match port.get(&i).and_then(|v| syms.get(*v)) {
+                Some(Sym::Var(id)) => Some(b.var(*id)),
+                Some(Sym::Param(id)) => Some(b.param(*id)),
+                Some(Sym::Const(v)) => Some(b.num(*v)),
+                _ => None,
+            })
+            .collect();
+        let (Some(xs), true) = (xs, ok) else {
+            if ok {
+                diags.push(err(format!(
+                    "{} object '{name}' needs every x[1..={}] connected to a variable or parameter",
+                    kind.gekko(),
+                    data.n
+                )));
+            }
+            continue;
+        };
+        let lin = |b: &mut ModelBuilder, row: &[(usize, f64)], scale: f64| {
+            let mut acc = b.num(0.0);
+            for &(j, c) in row {
+                let cj = b.num(c * scale);
+                let t = b.mul(cj, xs[j]);
+                acc = b.add(acc, t);
+            }
+            acc
+        };
+        match kind {
+            LinearKind::Axb => {
+                for (i, row) in data.a.iter().enumerate() {
+                    let lhs = lin(b, row, 1.0);
+                    let rhs = b.num(data.b[i]);
+                    let o = origin(format!("{label} row {}", i + 1), Some("A x (=, <=, >=) b"));
+                    match data.relation {
+                        Relation::Equal => b.equal(lhs, rhs, o),
+                        Relation::Less => b.less_equal(lhs, rhs, o),
+                        Relation::Greater => b.greater_equal(lhs, rhs, o),
+                    };
+                }
+            }
+            LinearKind::Qobj => {
+                let mut acc = b.num(0.0);
+                for (i, row) in data.a.iter().enumerate() {
+                    if row.is_empty() {
+                        continue;
+                    }
+                    let ax = lin(b, row, 0.5);
+                    let t = b.mul(xs[i], ax);
+                    acc = b.add(acc, t);
+                }
+                let bx: Vec<(usize, f64)> = data
+                    .b
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, v)| **v != 0.0)
+                    .map(|(j, v)| (j, *v))
+                    .collect();
+                let lin_part = lin(b, &bx, 1.0);
+                acc = b.add(acc, lin_part);
+                let sense = if data.maximize {
+                    Sense::Maximize
+                } else {
+                    Sense::Minimize
+                };
+                b.objective(
+                    acc,
+                    sense,
+                    origin(label.clone(), Some("1/2 x^T A x + b^T x")),
+                );
+            }
+        }
+    }
+}
+
+/// GEKKO objects with ports and no data (gekko.py 1.3.3 `vsum`, `max2`, `min2`, `abs2`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PortKind {
+    /// `y = Σ x` over the data rows (IMODE 2), `y = x` in IMODE 1/3.
+    VSum,
+    /// `y = max(x[1], x[2])`.
+    Max,
+    /// `y = min(x[1], x[2])`.
+    Min,
+    /// `y = |x|`.
+    Abs,
+}
+
+impl PortKind {
+    fn gekko(self) -> &'static str {
+        match self {
+            PortKind::VSum => "vsum",
+            PortKind::Max => "max",
+            PortKind::Min => "min",
+            PortKind::Abs => "abs",
+        }
+    }
+
+    /// Connection attributes: the inputs, then the output.
+    fn ports(self) -> &'static [&'static str] {
+        match self {
+            PortKind::VSum | PortKind::Abs => &["x", "y"],
+            PortKind::Max | PortKind::Min => &["x[1]", "x[2]", "y"],
+        }
+    }
+}
+
+/// The value of a symbol at the start (its initial guess; 0 for an intermediate).
+fn start_value(b: &ModelBuilder, s: Sym) -> f64 {
+    match s {
+        Sym::Const(v) => v,
+        Sym::Var(id) => first_value(&b.model().variables[id].initial),
+        Sym::Param(id) => first_value(&b.model().parameters[id].values),
+        Sym::Inter(_) => 0.0,
+    }
+}
+
+/// `vsum`, `max`, `min` and `abs` objects (contracts A-37, docs/numerical/complementarity.md):
+///
+/// ```text
+/// vsum:  y = Σ_rows x                      (ModelBuilder::row_sum; y = x with one row)
+/// max:   y − x1 = s1,  y − x2 = s2,  s1, s2 ≥ 0,  s1 · s2 = 0
+/// min:   x1 − y = s1,  x2 − y = s2,  s1, s2 ≥ 0,  s1 · s2 = 0
+/// abs:   x = s1 − s2,  y = s1 + s2,  s1, s2 ≥ 0,  s1 · s2 = 0
+/// ```
+///
+/// The complementarity condition makes each form exact (one slack is zero, so y is the larger
+/// input, the smaller one, or |x|), and the filter method enforces it by its exact penalty. A
+/// kink of the function is a bound of a slack, so an optimum on the kink is an ordinary KKT
+/// point.
+fn expand_ported(lw: &mut Lowering, s: &Setting, ob: &Objects) {
+    let Lowering { b, syms, diags } = lw;
+    let Setting {
+        dynamic, n_time, ..
+    } = *s;
+    for (name, (kind, binds)) in &ob.ported {
+        let label = format!("object {name}");
+        let get = |attr: &str| -> Option<(Sym, String)> {
+            match binds.get(attr).map(Vec::as_slice) {
+                Some([n]) => syms.get(n.as_str()).map(|s| (*s, n.clone())),
+                _ => None,
+            }
+        };
+        let ports: Vec<Option<(Sym, String)>> = kind.ports().iter().map(|a| get(a)).collect();
+        let (inputs, out) = ports.split_at(ports.len() - 1);
+        let (Some(Some((Sym::Var(y), y_name))), Some(inputs)) = (
+            out.first().cloned(),
+            inputs.iter().cloned().collect::<Option<Vec<_>>>(),
+        ) else {
+            let want: Vec<String> = kind.ports().iter().map(|a| format!("{name}.{a}")).collect();
+            diags.push(
+                Diagnostic::new(
+                    ErrorKind::InvalidModel,
+                    format!(
+                        "{} object '{name}' needs exactly one connection to each of {} (the output a variable)",
+                        kind.gekko(),
+                        want.join(", ")
+                    ),
+                )
+                .entity(label),
+            );
+            continue;
+        };
+        let expr = |b: &mut ModelBuilder, s: Sym| match s {
+            Sym::Var(id) => b.var(id),
+            Sym::Param(id) => b.param(id),
+            Sym::Const(v) => b.num(v),
+            Sym::Inter(e) => e,
+        };
+        let names: Vec<&str> = inputs.iter().map(|(_, n)| n.as_str()).collect();
+        let x0: Vec<f64> = inputs.iter().map(|(s, _)| start_value(b, *s)).collect();
+        let xe: Vec<ExprId> = inputs.iter().map(|(s, _)| expr(b, *s)).collect();
+        let ye = b.var(y);
+        if *kind == PortKind::VSum {
+            b.row_sum(
+                y,
+                xe[0],
+                origin(label, Some(&format!("{y_name} = vsum({})", names[0]))),
+            );
+            continue;
+        }
+        // Inputs the solver cannot move: the closed form, exact also where both slacks would be
+        // zero (equal inputs, abs of 0), which the complementarity form meets only to about
+        // √μ (docs/numerical/complementarity.md).
+        let fixed = inputs.iter().all(|(s, _)| match *s {
+            Sym::Const(_) => true,
+            Sym::Param(id) => b.model().parameters[id].role == ParameterRole::Fixed,
+            Sym::Var(_) | Sym::Inter(_) => false,
+        });
+        if fixed {
+            let f = match kind {
+                PortKind::Max | PortKind::Min => {
+                    // max = (a + b + |a − b|) / 2, min = (a + b − |a − b|) / 2
+                    let sum = b.add(xe[0], xe[1]);
+                    let d = b.sub(xe[0], xe[1]);
+                    let ad = b.call(Func::Abs, d);
+                    let t = if *kind == PortKind::Max {
+                        b.add(sum, ad)
+                    } else {
+                        b.sub(sum, ad)
+                    };
+                    let half = b.num(0.5);
+                    b.mul(half, t)
+                }
+                _ => b.call(Func::Abs, xe[0]),
+            };
+            let src = format!("{y_name} = {}({})", kind.gekko(), names.join(", "));
+            b.equal(ye, f, origin(label, Some(&src)));
+            continue;
+        }
+        // Start on the function: the output and the slacks of the inputs' initial values.
+        let (y0, s10, s20) = match kind {
+            PortKind::Max => {
+                let y0 = x0[0].max(x0[1]);
+                (y0, y0 - x0[0], y0 - x0[1])
+            }
+            PortKind::Min => {
+                let y0 = x0[0].min(x0[1]);
+                (y0, x0[0] - y0, x0[1] - y0)
+            }
+            _ => (x0[0].abs(), x0[0].max(0.0), (-x0[0]).max(0.0)),
+        };
+        let traj = |b: &mut ModelBuilder, v: VariableId, x: f64| {
+            if dynamic {
+                b.set_variable_values(v, Values::Trajectory(vec![x; n_time]));
+            }
+        };
+        b.set_variable_values(y, Values::Scalar(y0));
+        traj(b, y, y0);
+        let s1 = b.variable(format!("{name}.s1"), s10, Some(0.0), None);
+        let s2 = b.variable(format!("{name}.s2"), s20, Some(0.0), None);
+        traj(b, s1, s10);
+        traj(b, s2, s20);
+        let (e1, e2) = (b.var(s1), b.var(s2));
+        let src = match kind {
+            PortKind::Max => format!("{y_name} = max({}, {})", names[0], names[1]),
+            PortKind::Min => format!("{y_name} = min({}, {})", names[0], names[1]),
+            _ => format!("{y_name} = abs({})", names[0]),
+        };
+        match kind {
+            PortKind::Max | PortKind::Min => {
+                for (k, &x) in xe.iter().enumerate() {
+                    let si = if k == 0 { e1 } else { e2 };
+                    let gap = if *kind == PortKind::Max {
+                        b.sub(ye, x)
+                    } else {
+                        b.sub(x, ye)
+                    };
+                    b.equal(gap, si, origin(label.clone(), Some(&src)));
+                }
+            }
+            _ => {
+                let d = b.sub(e1, e2);
+                b.equal(xe[0], d, origin(label.clone(), Some(&src)));
+                let t = b.add(e1, e2);
+                b.equal(ye, t, origin(label.clone(), Some(&src)));
+            }
+        }
+        let w = b.complementarity(
+            format!("{name}.w"),
+            e1,
+            e2,
+            s10 * s20,
+            origin(label, Some("one slack is zero")),
+        );
+        traj(b, w, s10 * s20);
+    }
+}
+
 /// GEKKO spline objects (gekko.py 1.3.3 `cspline`, `pwl`, `bspline`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum SplineKind {
@@ -1704,25 +2547,11 @@ impl SplineKind {
                 Table::piecewise_linear(x, y).map_err(as_model)
             }
             SplineKind::BSpline => {
-                if files.contains_key(&format!("{name}_x.csv")) {
-                    return Err(Diagnostic::new(
-                        ErrorKind::UnsupportedFeature,
-                        format!(
-                            "bspline object '{name}' is built from raw data (data=True): fitting the smoothing spline is not supported yet; pass knots and coefficients (data=False)"
-                        ),
-                    )
-                    .feature("obj.bspline"));
-                }
                 let read = |suffix: &str| -> Result<Vec<f64>, Diagnostic> {
                     let f = format!("{name}{suffix}");
                     numbers(&f, file(f.clone())?)
                 };
-                let (tx, ty, c, info) = (
-                    read("_tx.csv")?,
-                    read("_ty.csv")?,
-                    read("_c.csv")?,
-                    read("_info.csv")?,
-                );
+                let info = read("_info.csv")?;
                 let degree = |v: Option<&f64>, axis: &str| match v {
                     Some(&k) if k >= 1.0 && k == k.trunc() => Ok(k as usize),
                     _ => Err(bad(format!(
@@ -1730,6 +2559,19 @@ impl SplineKind {
                     ))),
                 };
                 let (kx, ky) = (degree(info.first(), "x")?, degree(info.get(1), "y")?);
+                if files.contains_key(&format!("{name}_x.csv")) {
+                    // data=True: Dierckx's smoothing spline through the grid data with the
+                    // smoothing factor sf from the third line of _info.csv (A-40).
+                    let (x, y, z) = (read("_x.csv")?, read("_y.csv")?, read("_z.csv")?);
+                    let sf = *info.get(2).ok_or_else(|| {
+                        bad(format!("{name}_info.csv: expected the smoothing factor sf"))
+                    })?;
+                    let g = smoothing_grid_spline(&x, &y, &z, kx, ky, sf)
+                        .map_err(as_model)
+                        .map_err(|d| d.feature("obj.bspline"))?;
+                    return Table::bspline2(g.tx, g.ty, g.c, kx, ky).map_err(as_model);
+                }
+                let (tx, ty, c) = (read("_tx.csv")?, read("_ty.csv")?, read("_c.csv")?);
                 Table::bspline2(tx, ty, c, kx, ky).map_err(as_model)
             }
         }
@@ -1917,6 +2759,31 @@ pub fn data_rows(raw: &RawModel) -> usize {
 
 /// The sequential (shooting) modes (shooting.md).
 pub const SHOOTING_IMODES: [i64; 3] = [7, 8, 9];
+
+/// Integer variables in IMODE 8 and 9 are rejected: GEKKO 1.3.3 itself stops there with APMonitor,
+/// so there is no behavior to match (A-39). IMODE 7 checks that the integrated integer variables
+/// are whole numbers instead (the Python binding's `shoot`).
+pub fn shooting_integer_check(raw: &RawModel, imode: i64, diags: &mut Vec<Diagnostic>) {
+    if imode != 8 && imode != 9 {
+        return;
+    }
+    for e in raw
+        .variables
+        .iter()
+        .chain(&raw.parameters)
+        .filter(|e| e.integer)
+    {
+        diags.push(
+            unsupported(
+                format!(
+                    "integer variables are not supported in IMODE {imode} (GEKKO itself stops there with APMonitor; ADR-0017)"
+                ),
+                "entity.integer",
+            )
+            .entity(format!("variable {}", e.name)),
+        );
+    }
+}
 
 /// How a sequential mode is solved: `m.solver_options` strings on the Rust path (shooting.md §6).
 #[derive(Clone, Debug, PartialEq)]
@@ -2142,6 +3009,7 @@ fn dynamic_control(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<ControlS
         tr_open: opt(e, "TR_OPEN").unwrap_or(1.0),
         cost: opt(e, "COST").unwrap_or(0.0),
         weight_start: global(raw, "CV_WGT_START").unwrap_or(0.0).max(0.0) as usize,
+        weight_slope: global(raw, "CV_WGT_SLOPE").unwrap_or(0.0),
         bias: 0.0,
         tr_start: None,
     })
@@ -2190,6 +3058,7 @@ fn estimate_spec(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<EstimateSp
         // CV_options.rst lists 1.0e-3; tuning_params.rst says 1.0 (A-24).
         gap: opt(e, "MEAS_GAP").unwrap_or(1e-3),
         model_weight: opt(e, "WMODEL").unwrap_or(2.0),
+        slope: global(raw, "EV_WGT_SLOPE").unwrap_or(0.0),
     })
 }
 
@@ -2546,7 +3415,7 @@ const DEFAULT_DCOST: f64 = 1e-5;
 /// An FV with `STATUS=1` in IMODE 3 is a decision variable. In IMODE 1 (simulation) GEKKO/
 /// APMonitor leave STATUS without effect, so the FV stays a fixed value (A-11).
 fn is_decision_fv(e: &RawEntity, imode: i64) -> bool {
-    e.class == EntityClass::FV && imode == 3 && fv_status(e) != 0.0
+    matches!(e.class, EntityClass::FV | EntityClass::MV) && imode == 3 && fv_status(e) != 0.0
 }
 
 fn check_bounds(e: &RawEntity, diags: &mut Vec<Diagnostic>) {
@@ -2568,15 +3437,6 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         EntityClass::Param | EntityClass::FV | EntityClass::MV => "parameter",
         _ => "variable",
     };
-    if e.integer {
-        diags.push(
-            unsupported(
-                "integer variables are not supported (they are never relaxed to continuous)",
-                "entity.integer",
-            )
-            .entity(format!("{what} {}", e.name)),
-        );
-    }
     // Measurement feedback (MEAS with FSTATUS; cycling, A-26). Supported where the references
     // show its effect: an FV/MV in the dynamic modes (whole horizon, or t_N in IMODE 5, or t_0
     // for an IMODE 6 decision), a CV in IMODE 5 (measurement window) and IMODE 6 (BIAS; A-22 on
@@ -2636,6 +3496,10 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         EntityClass::SV | EntityClass::CV if imode == 2 || imode == 5 => {}
         EntityClass::SV | EntityClass::CV if imode == 4 => {}
         EntityClass::SV if imode == 6 => {}
+        // Steady state: an SV is a plain variable (APMonitor IMODE 1/3; probe 2026-12-11).
+        EntityClass::SV if imode == 1 || imode == 3 => {}
+        // Steady state: an MV is an FV (STATUS=1 a decision in IMODE 3, DMAX a move limit; A-43).
+        EntityClass::MV if imode == 1 || imode == 3 => {}
         // A CV in IMODE 6 is a state variable; with STATUS=1 it also adds set-point terms.
         EntityClass::CV if imode == 6 => {}
         EntityClass::MV => diags.push(
@@ -2928,18 +3792,16 @@ mod tests {
     fn collects_all_problems() {
         let mut r = base();
         r.remote = true;
-        let mut iv = var("int_b", 0.0);
-        iv.integer = true;
-        r.variables = vec![var("x", 1.0), var("x", 2.0), iv];
+        r.variables = vec![var("x", 1.0), var("x", 2.0)];
         r.equations = vec!["y=1".into(), "(x+".into(), "$x=1".into()];
-        r.objects = vec!["vsum_1 = vsum".into()];
+        r.objects = vec!["mixer_1 = mixer".into()];
         // Attribute connections of an unsupported object are covered by the object's own
-        // diagnostic (test_mixer.py, test_vsum.py in the corpus).
+        // diagnostic (test_mixer.py in the corpus).
         r.connections = vec![
             "p(1).n(end).x = fixed".into(),
-            "x = vsum_1.x".into(),
-            "vsum_1.y=0".into(),
-            "vsum_1.*=vsum_1.inlet[1].*".into(),
+            "x = mixer_1.x".into(),
+            "mixer_1.y=0".into(),
+            "mixer_1.*=mixer_1.inlet[1].*".into(),
         ];
         r.raw_apm = vec!["Model\nEnd Model".into()];
         let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
@@ -2955,8 +3817,7 @@ mod tests {
             ErrorKind::UnsupportedFeature,
             Some("model.remote_true")
         ));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("entity.integer")));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("obj.vsum")));
+        assert!(has(ErrorKind::UnsupportedFeature, Some("obj.unknown")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("conn.position")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("model.raw")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("expr.derivative")));

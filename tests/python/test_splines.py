@@ -149,9 +149,10 @@ def test_bspline_knots_minimum_is_a_corner(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
-def test_bspline_from_raw_data_is_rejected_before_solving(no_apmonitor, ext):
+def test_bspline_data_too_few_points_is_rejected_before_solving(no_apmonitor, ext):
+    # A cubic needs at least 4 data points per direction (A-40).
     m = GEKKO(remote=False)
-    g = np.linspace(-1, 1, 6)
+    g = np.linspace(-1, 1, 3)
     x = m.Var(0.5, -1, 1)
     y = m.Var(0.5, -1, 1)
     z = m.Var()
@@ -161,8 +162,7 @@ def test_bspline_from_raw_data_is_rejected_before_solving(no_apmonitor, ext):
     with pytest.raises(gekko_rust.ModelError) as ei:
         m.solve(disp=False)
     d = ei.value.diagnostics
-    assert "obj.bspline" in [x["feature"] for x in d]
-    assert any("data=True" in x["message"] for x in d)
+    assert any("more than 3 data points" in x["message"] for x in d)
     no_apmonitor.assert_clean(m)
 
 
@@ -352,4 +352,83 @@ def test_pwl_decision_in_imode6(no_apmonitor, ext):
     m.solve(disp=False)
     assert list(u.value[1:]) == pytest.approx([2.0] * 3, abs=1e-6)
     assert list(y.value[1:]) == pytest.approx([0.0] * 3, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+# ---- bspline from data (data=True): Dierckx's smoothing spline on the grid (A-40) -------------
+
+
+def _bspline_data(xd, yd, Z, xs, ys, **kw):
+    m = GEKKO(remote=False)
+    m.options.IMODE = 2
+    x = m.Param(list(xs))
+    y = m.Param(list(ys))
+    z = m.Var()
+    m.bspline(x, y, z, list(xd), list(yd), np.asarray(Z), data=True, **kw)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    return m, np.array(list(z.value), float)
+
+
+@pytest.mark.parametrize("case", ["smooth", "noisy", "k2k3"])
+def test_bspline_data_matches_apmonitor(no_apmonitor, ext, case):
+    # Default sf: the fit is one polynomial patch, which is what APMonitor returns.
+    ref = _probe("bspline_data_probe.json")
+    c = ref["cases"][case]
+    m, z = _bspline_data(
+        ref["xd"], ref["yd"], c["Z"], ref["xs"], ref["ys"], kx=c["kx"], ky=c["ky"], sf=c["sf"]
+    )
+    assert z == pytest.approx(c["z"], abs=1e-9)
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("case", ["interp", "s05"])
+def test_bspline_data_honours_sf_where_apmonitor_does_not(no_apmonitor, ext, case):
+    # APMonitor ignores sf (A-40): the Rust path gives the documented fit, scipy's
+    # RectBivariateSpline(s=sf), and differs from APMonitor's polynomial patch.
+    ref = _probe("bspline_data_probe.json")
+    c = ref["cases"][case]
+    m, z = _bspline_data(ref["xd"], ref["yd"], c["Z"], ref["xs"], ref["ys"], sf=c["sf"])
+    r = interpolate.RectBivariateSpline(ref["xd"], ref["yd"], np.asarray(c["Z"]), s=c["sf"])
+    assert z == pytest.approx(r.ev(ref["xs"], ref["ys"]), abs=1e-9)
+    assert np.abs(z - np.array(c["z"])).max() > 1e-2
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("kx, ky", [(1, 1), (2, 3), (3, 3), (5, 4)])
+@pytest.mark.parametrize("sf", [0.0, 0.02, 0.3, None])
+def test_bspline_data_matches_scipy(no_apmonitor, ext, kx, ky, sf):
+    # Uneven x, even y; interpolation (sf = 0), smoothing and the default sf. scipy 1.18's
+    # regrid places the same knots here (in some grids with clustered points it chooses others;
+    # the fit on equal knots always agrees, docs/numerical/grid-smoothing.md).
+    rng = np.random.default_rng(11)
+    xd = np.r_[0.0, 0.1, 0.3, 0.35, 0.6, 0.9, 1.2, 1.4, 1.7, 2.0, 2.2, 2.5]
+    yd = np.linspace(-1, 1, 10)
+    X, Y = np.meshgrid(xd, yd, indexing="ij")
+    Z = np.sin(2 * X) * np.cos(2 * Y) + 0.3 * X * Y + 0.02 * rng.standard_normal(X.shape)
+    xs = rng.uniform(0, 2.5, 25)
+    ys = rng.uniform(-1, 1, 25)
+    m, z = _bspline_data(xd, yd, Z, xs, ys, kx=kx, ky=ky, sf=sf)
+    s = len(xd) * len(yd) * 0.01 if sf is None else sf
+    r = interpolate.RectBivariateSpline(xd, yd, Z, kx=kx, ky=ky, s=s)
+    assert z == pytest.approx(r.ev(xs, ys), abs=1e-8)
+    no_apmonitor.assert_clean(m)
+
+
+def test_bspline_data_optimization_finds_the_minimum(no_apmonitor, ext):
+    # z = (x − 0.3)² + (y + 0.2)² sampled on a grid and interpolated (sf = 0): the minimum of the
+    # spline is at the minimum of the data's function.
+    xd = np.linspace(-1, 1, 9)
+    yd = np.linspace(-1, 1, 7)
+    X, Y = np.meshgrid(xd, yd, indexing="ij")
+    m = GEKKO(remote=False)
+    x = m.Var(0.8, lb=-1, ub=1)
+    y = m.Var(0.8, lb=-1, ub=1)
+    z = m.Var()
+    m.bspline(x, y, z, xd, yd, (X - 0.3) ** 2 + (Y + 0.2) ** 2, data=True, sf=0)
+    m.Minimize(z)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert (x.value[0], y.value[0]) == pytest.approx((0.3, -0.2), abs=1e-6)
+    assert z.value[0] == pytest.approx(0.0, abs=1e-9)
     no_apmonitor.assert_clean(m)

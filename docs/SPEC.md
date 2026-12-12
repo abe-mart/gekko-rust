@@ -1059,10 +1059,9 @@ Unsupported object types must produce errors that identify the object and sugges
 
 Explicitly defer:
 
-- Binary variables.
-- General integer variables.
-- MINLP.
-- Discrete switching logic that requires integer decisions.
+- ~~Binary variables, general integer variables, MINLP, discrete switching logic that requires
+  integer decisions~~ — brought into scope by ADR-0017 (owner, 2026-12-11): integer variables
+  are supported wherever APMonitor accepts them, by nonlinear branch and bound, never relaxed.
 - Mixed-integer complementarity formulations.
 - Specialized flowsheet objects not covered by the continuous-control scope.
 - External APMonitor-specific features that cannot be reproduced without undocumented behavior.

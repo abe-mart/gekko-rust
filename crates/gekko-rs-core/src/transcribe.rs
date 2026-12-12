@@ -29,7 +29,7 @@
 use crate::builder::{origin, ModelBuilder};
 use crate::diag::{Diagnostic, ErrorKind, ModelError};
 use crate::expr::Node;
-use crate::ids::{ExprId, IntermediateId, ParameterId, VariableId};
+use crate::ids::{EquationId, ExprId, IntermediateId, ParameterId, VariableId};
 use crate::model::{
     Control, DecisionKind, EstimateSpec, HorizonPoint, Model, ParameterRole, Pin, PinTarget, Sense,
     Values, VariableKind,
@@ -235,6 +235,24 @@ pub(crate) fn map_nodes(
 
 /// Transcribe `src` on the grid `time` with `nodes` collocation points per interval.
 pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcription, ModelError> {
+    if let Some(r) = src.row_sums.first() {
+        return Err(Diagnostic::new(
+            ErrorKind::UnsupportedFeature,
+            "a sum over data rows (vsum) has no meaning on a time horizon",
+        )
+        .entity(r.origin.label.clone())
+        .feature("obj.vsum")
+        .into());
+    }
+    if let (Some(r), true) = (src.recurrences.first(), nodes != 2) {
+        return Err(Diagnostic::new(
+            ErrorKind::UnsupportedFeature,
+            format!("a discrete-time ARX model (arx) needs NODES=2, got NODES={nodes}"),
+        )
+        .entity(r.origin.label.clone())
+        .feature("obj.arx")
+        .into());
+    }
     let nc = collocation_matrix(nodes).ok_or_else(|| {
         Diagnostic::new(
             ErrorKind::UnsupportedFeature,
@@ -592,6 +610,41 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             &nc,
         )?);
     }
+    // ---- discrete-time recurrences on the grid (arx, A-38) -------------------------------------
+    for r in &src.recurrences {
+        let name = &src.variables[r.output].name;
+        for k in 1..np {
+            let mut rhs = b.num(r.constant);
+            for &(coef, lag, of) in &r.terms {
+                if lag == 0 || lag > k {
+                    if lag == 0 {
+                        return Err(invalid(format!("'{name}': a recurrence lag must be ≥ 1")));
+                    }
+                    continue; // before t_0: zero
+                }
+                let at = k - lag;
+                let leaf = match of {
+                    PinTarget::Variable(v) => b.var(at_grid[v.index()][at]),
+                    PinTarget::Parameter(p) => match &decisions[p.index()] {
+                        Some(ids) => b.var(ids[at]),
+                        None => b.param(params[p.index()][at]),
+                    },
+                };
+                let c = b.num(coef);
+                let t = b.mul(c, leaf);
+                rhs = b.add(rhs, t);
+            }
+            let out = b.var(at_grid[r.output.index()][k]);
+            b.equal(
+                out,
+                rhs,
+                origin(
+                    format!("{} [{k}]", r.origin.label),
+                    Some(&format!("{name} recurrence")),
+                ),
+            );
+        }
+    }
     for (c, o) in &src.objective_constants {
         let e = b.num(*c);
         b.objective(e, Sense::Minimize, o.clone());
@@ -631,7 +684,15 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                     } else {
                         format!("[{k}.{j}]")
                     };
-                    (tag, all_nodes[i][p], e.measurements[p], e.prior[p])
+                    // Interior nodes of step k weigh like grid step k − 1 (A-42).
+                    let step = if j == m { k } else { k - 1 };
+                    (
+                        tag,
+                        all_nodes[i][p],
+                        e.measurements[p],
+                        e.prior[p],
+                        slope_index(step, np),
+                    )
                 })
                 .collect()
         } else {
@@ -642,6 +703,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                         at_grid[i][k],
                         e.measurements[k],
                         e.prior[k],
+                        slope_index(k, np),
                     )
                 })
                 .collect()
@@ -652,6 +714,19 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         .iter()
         .map(|d| d.iter().flatten().flatten().copied().collect())
         .collect();
+    // Integer entities (ADR-0017): every copy after t_0 (the t_0 copy is fixed).
+    for &t in &src.integers {
+        let copies: Vec<VariableId> = match t {
+            PinTarget::Variable(v) => node_var[v.index()].iter().flatten().copied().collect(),
+            PinTarget::Parameter(q) => match &decisions[q.index()] {
+                Some(ids) => ids[1..].to_vec(),
+                None => Vec::new(),
+            },
+        };
+        for v in copies {
+            b.integer(PinTarget::Variable(v));
+        }
+    }
     Ok(Transcription {
         model: b.finish(),
         variables: at_grid,
@@ -665,8 +740,16 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
     })
 }
 
-/// One measurement point: tag, static copy, measurement, prior model value.
-type Point = (String, VariableId, f64, f64);
+/// One measurement point: tag, static copy, measurement, prior model value, and the step index
+/// that EV_WGT_SLOPE weighs it by (0 for data rows).
+type Point = (String, VariableId, f64, f64, f64);
+
+/// Step index of grid step `k` for EV_WGT_SLOPE and CV_WGT_SLOPE on an `np`-point horizon:
+/// `min(k, np − 2)`. APMonitor 1.0.3 weighs the last step like the one before it (probe
+/// 2026-12-11, `tools/reference/probes/weight_slope_probe.py`; contracts A-42).
+fn slope_index(k: usize, np: usize) -> f64 {
+    k.min(np.saturating_sub(2)) as f64
+}
 
 /// `w (e⁺ + e⁻)` with `e⁺ ≥ y − (c + half)`, `e⁻ ≥ (c − half) − y`, `e± ≥ 0`: the ℓ₁ distance of
 /// `y` from the band `[c − half, c + half]`.
@@ -709,7 +792,7 @@ fn estimate_terms(
     spec: EstimateSpec,
     points: &[Point],
 ) -> Result<(), ModelError> {
-    for (tag, v, ym, yp) in points {
+    for (tag, v, ym, yp, step) in points {
         // A point without a measurement (NaN: GEKKO's csv "measurement" placeholder that a
         // first solve drops, A-26) adds no term; its prior came from the same cell.
         if ym.is_nan() {
@@ -717,6 +800,13 @@ fn estimate_terms(
         }
         let label = format!("{name} measurement {tag}");
         let y = b.var(*v);
+        // EV_WGT_SLOPE scales both weights at this point (A-42); APMonitor does not clip.
+        let scale = 1.0 + spec.slope * step;
+        let spec = EstimateSpec {
+            weight: spec.weight * scale,
+            model_weight: spec.model_weight * scale,
+            ..spec
+        };
         let mut terms: Vec<(ExprId, &str)> = Vec::new();
         if spec.norm == 2 {
             let sq = |b: &mut ModelBuilder, c: f64, w: f64| {
@@ -784,6 +874,15 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
             "fixing, freeing or tying values at positions needs a time horizon (a dynamic IMODE)"
                 .into(),
         ));
+    }
+    if let Some(r) = src.recurrences.first() {
+        return Err(Diagnostic::new(
+            ErrorKind::UnsupportedFeature,
+            "a discrete-time ARX model (arx) needs a time horizon (a dynamic IMODE)",
+        )
+        .entity(r.origin.label.clone())
+        .feature("obj.arx")
+        .into());
     }
     let mut b = ModelBuilder::new();
     for t in &src.tables {
@@ -874,6 +973,9 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
     let no_deriv: Vec<Option<VariableId>> = vec![None; nv];
     let mut inter: Vec<Vec<IntermediateId>> =
         vec![Vec::with_capacity(rows); src.intermediates.len()];
+    // Row sums: their one-copy constraints are replaced by the sum over rows (below).
+    let one_copy: Vec<EquationId> = src.row_sums.iter().map(|r| r.equation).collect();
+    let mut row_inputs: Vec<Vec<ExprId>> = vec![Vec::with_capacity(rows); src.row_sums.len()];
     for k in 0..rows {
         let var: Vec<VariableId> = (0..nv).map(|i| vars[i][k]).collect();
         let param: Vec<ParamLeaf> = (0..params.len())
@@ -894,7 +996,13 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
         )?;
         let at = |e: ExprId| mapped[e.index()].expect("reachable");
         let tag = format!("[{k}]");
-        for c in src.constraints.values() {
+        for (q, r) in src.row_sums.iter().enumerate() {
+            row_inputs[q].push(at(r.input));
+        }
+        for (id, c) in src.constraints.iter() {
+            if one_copy.contains(&id) {
+                continue;
+            }
             b.constrain(
                 at(c.expr),
                 c.lower,
@@ -923,6 +1031,35 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
         let e = b.num(*c);
         b.objective(e, Sense::Minimize, o.clone());
     }
+    // output[0] = Σ_k input[k], and every other row holds the same value.
+    for (r, inputs) in src.row_sums.iter().zip(&row_inputs) {
+        let out = &vars[r.output.index()];
+        let total = inputs
+            .iter()
+            .copied()
+            .reduce(|a, e| b.add(a, e))
+            .expect("at least one row");
+        let o0 = b.var(out[0]);
+        b.equal(
+            o0,
+            total,
+            origin(
+                format!("{} [sum over rows]", r.origin.label),
+                r.origin.source.as_deref(),
+            ),
+        );
+        for k in 1..rows {
+            let (a, p) = (b.var(out[k]), b.var(out[k - 1]));
+            b.equal(
+                a,
+                p,
+                origin(
+                    format!("{} [{k}]", r.origin.label),
+                    Some("same sum in every row"),
+                ),
+            );
+        }
+    }
     for c in &src.complementarity {
         for &v in &vars[c.slot.index()] {
             b.complementarity_slot(v, c.origin.clone());
@@ -938,9 +1075,27 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
             )));
         }
         let points: Vec<Point> = (0..rows)
-            .map(|k| (format!("[{k}]"), vars[i][k], e.measurements[k], e.prior[k]))
+            .map(|k| {
+                (
+                    format!("[{k}]"),
+                    vars[i][k],
+                    e.measurements[k],
+                    e.prior[k],
+                    0.0,
+                )
+            })
             .collect();
         estimate_terms(&mut b, &src.variables[e.var].name, e.spec, &points)?;
+    }
+    // Integer entities (ADR-0017): every row's copy.
+    for &t in &src.integers {
+        let copies: Vec<VariableId> = match t {
+            PinTarget::Variable(v) => vars[v.index()].clone(),
+            PinTarget::Parameter(q) => decisions[q.index()].clone().unwrap_or_default(),
+        };
+        for v in copies {
+            b.integer(PinTarget::Variable(v));
+        }
     }
     Ok(Transcription {
         model: b.finish(),
@@ -1275,13 +1430,16 @@ fn control_terms(
             format!("{name} [{k}.{}]", j + 1)
         };
         let y = b.var(id);
+        // CV_WGT_SLOPE adds s · index to the weights; interior nodes of step k use k − 1 (A-42).
+        let add = s.weight_slope * slope_index(if j + 1 == m { k } else { k - 1 }, grid.len());
+        let (wsp, wsphi, wsplo) = (s.wsp + add, s.wsphi + add, s.wsplo + add);
         if s.norm == 2 {
-            if s.wsp != 0.0 {
+            if wsp != 0.0 {
                 let r = b.num(r_sp[k - 1][j]);
                 let e = b.sub(y, r);
                 let two = b.num(2.0);
                 let sq = b.pow(e, two);
-                let w = b.num(s.wsp);
+                let w = b.num(wsp);
                 let term = b.mul(w, sq);
                 b.objective(
                     term,
@@ -1291,8 +1449,8 @@ fn control_terms(
             }
         } else {
             let sides = [
-                (s.sphi, r_hi[k - 1][j], s.wsphi, "+", "SPHI", 1.0),
-                (s.splo, r_lo[k - 1][j], s.wsplo, "-", "SPLO", -1.0),
+                (s.sphi, r_hi[k - 1][j], wsphi, "+", "SPHI", 1.0),
+                (s.splo, r_lo[k - 1][j], wsplo, "-", "SPLO", -1.0),
             ];
             for (target, rk, w, sign, src_opt, dir) in sides {
                 if !target.is_finite() || w == 0.0 {
@@ -1368,6 +1526,40 @@ mod tests {
         }
         // P'_n(x) = n (x P_n − P_{n−1}) / (x² − 1)
         n as f64 * (x * p1 - p0) / (x * x - 1.0)
+    }
+
+    #[test]
+    fn row_sum_is_the_sum_over_rows_and_one_copy_alone() {
+        // y = Σ_rows (2 p): rows p = 1, 2, 3 give y = 12 in every row; the model as it is
+        // (one row, p = 1) gives y = 2.
+        let mut b = ModelBuilder::new();
+        let p = b.parameter("p", 1.0, None, None);
+        b.set_parameter_values(p, Values::Trajectory(vec![1.0, 2.0, 3.0]));
+        let y = b.variable("y", 0.0, None, None);
+        let two = b.num(2.0);
+        let pe = b.param(p);
+        let x = b.mul(two, pe);
+        b.row_sum(y, x, origin("object vsum_1", None));
+        let src = b.finish();
+        let t = replicate(&src, 3).unwrap();
+        let cm = CompiledModel::new(t.model.clone()).unwrap();
+        let pv = cm.model().parameter_point().unwrap();
+        // Constraints are linear in y: residual at y = 12 everywhere must vanish, at 11 not.
+        let n = cm.model().variables.len();
+        let r = cm.evaluate_constraints(&vec![12.0; n], &pv).unwrap();
+        assert_eq!(r.len(), 3, "one sum and two ties: {r:?}");
+        assert!(r.iter().all(|v| v.abs() < 1e-12), "{r:?}");
+        let r = cm.evaluate_constraints(&vec![11.0; n], &pv).unwrap();
+        assert!(r.iter().any(|v| v.abs() > 0.5), "{r:?}");
+        // The one-copy form, solved as it is.
+        let one = CompiledModel::new(src.clone()).unwrap();
+        let r = one
+            .evaluate_constraints(&[2.0], &one.model().parameter_point().unwrap_or(vec![1.0]))
+            .unwrap();
+        assert!(r[0].abs() < 1e-12, "{r:?}");
+        // A time horizon refuses it.
+        let e = transcribe(&src, &[0.0, 1.0], 2).unwrap_err();
+        assert_eq!(e.diagnostics[0].feature.as_deref(), Some("obj.vsum"));
     }
 
     #[test]

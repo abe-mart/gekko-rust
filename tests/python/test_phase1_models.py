@@ -301,18 +301,14 @@ def test_12_raw(no_apmonitor):
     no_apmonitor.assert_clean(m)
 
 
-def test_12_integer_var(no_apmonitor):
+def test_12_integer_var_in_a_sequential_mode(no_apmonitor):
+    # Integer variables are supported in IMODE 1-7 (ADR-0017); IMODE 8/9 are rejected, as GEKKO
+    # itself stops there (tests/python/test_integer.py covers the supported modes).
     m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
     x = m.Var(value=1.0, integer=True)
     m.Equation(x == 1)
-    _expect_reject(m, "entity.integer")
-    no_apmonitor.assert_clean(m)
-
-
-def test_12_abs3(no_apmonitor):
-    m = GEKKO(remote=False)
-    x = m.Var(value=1.0)
-    m.abs3(x)
+    m.options.IMODE = 9
     _expect_reject(m, "entity.integer")
     no_apmonitor.assert_clean(m)
 
@@ -346,12 +342,13 @@ def test_12_imode7(no_apmonitor):
     no_apmonitor.assert_clean(m)
 
 
-def test_12_mv(no_apmonitor):
+def test_12_cv_in_steady_state(no_apmonitor):
+    # An MV in IMODE 1/3 is an FV (A-43); a CV's steady-state objective is not supported yet.
     m = GEKKO(remote=False)
-    u = m.MV(value=1.0)
+    y = m.CV(value=1.0)
     x = m.Var(value=1.0)
-    m.Equation(x == u)
-    _expect_reject(m, "entity.mv")
+    m.Equation(x == y)
+    _expect_reject(m, "entity.cv")
     no_apmonitor.assert_clean(m)
 
 
@@ -379,14 +376,14 @@ def test_check_empty_for_supported(no_apmonitor):
 
 def test_check_reports_all_problems(no_apmonitor):
     m = GEKKO(remote=False)
-    x = m.Var(value=1.0, integer=True)
-    u = m.MV(value=1.0)
+    x = m.Var(value=1.0)
+    y = m.CV(value=1.0)
     m.Raw("x=1")
-    m.Equation(x.dt() == u)
+    m.Equation(x.dt() == y)
     d = check(m)
     feats = {e["feature"] for e in d}
     assert len(d) >= 3
-    assert {"model.raw", "entity.integer", "entity.mv"} <= feats
+    assert {"model.raw", "expr.derivative", "entity.cv"} <= feats
     no_apmonitor.assert_clean(m)
 
 

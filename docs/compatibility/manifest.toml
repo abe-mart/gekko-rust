@@ -79,8 +79,9 @@ target_phase = 6
 tests = [
   "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
   "tests/python/test_dynamic.py::test_imode6_mv_reaches_target",
+  "tests/python/test_option_coverage.py::test_mv_in_steady_state",
 ]
-limitations = "IMODE 4: input trajectory (A-15, A-16); IMODE 6: decision with STATUS=1 (A-18); MEAS rejected"
+limitations = "IMODE 1/3: an FV (STATUS=1 a decision in IMODE 3, DMAX a move limit, DCOST/COST no effect; A-43); IMODE 4: input trajectory (A-15, A-16); IMODE 6: decision with STATUS=1 (A-18); MEAS rejected"
 
 [[feature]]
 id = "entity.sv"
@@ -90,8 +91,9 @@ status = "supported-limited"
 target_phase = 5
 tests = [
   "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
+  "tests/python/test_option_coverage.py::test_sv_in_steady_state_is_a_variable",
 ]
-limitations = "IMODE 4 only: a state variable; FSTATUS has no effect, MEAS rejected (A-16)"
+limitations = "IMODE 1/3: a plain variable; IMODE 2 and 4-6: a state variable; MEAS rejected (A-16)"
 
 [[feature]]
 id = "entity.cv"
@@ -121,10 +123,20 @@ notes = "Lowered to shared sub-expressions (ADR-0003)"
 id = "entity.integer"
 category = "entity"
 gekko_api = "integer=True / int_ prefix"
-status = "unsupported"
-deferred = true
-tests = []
-notes = "Rejected, never relaxed (spec §13.4)"
+status = "supported-limited"
+target_phase = 9
+tests = [
+  "tests/python/test_integer.py::test_imode3_nearest_whole_number",
+  "tests/python/test_integer.py::test_imode2_integer_per_row",
+  "tests/python/test_integer.py::test_integer_mv",
+  "tests/python/test_integer.py::test_integer_mv_tracks_a_setpoint",
+  "tests/python/test_integer.py::test_no_integer_solution_fails",
+  "tests/python/test_integer.py::test_imode7_integer_set_by_the_equations",
+  "tests/python/test_integer.py::test_imode7_fractional_integer_fails",
+  "crates/gekko-rs-solvers/tests/minlp.rs::knapsack_matches_enumeration",
+]
+limitations = "IMODE 1-6 by branch and bound (ADR-0017); IMODE 7 checks that the integrated values are whole numbers, as APOPT does; IMODE 8/9 rejected (GEKKO itself stops there). Branch and bound over the filter IPM: a local MINLP answer for a nonconvex relaxation. Never relaxed, whatever SOLVER says (APMonitor relaxes with SOLVER=3)"
+notes = "ADR-0017, contracts A-39; all 10 corpus integer models agree with the APOPT fixtures"
 
 [[feature]]
 id = "entity.bounds"
@@ -663,17 +675,26 @@ notes = "Linear; no data files"
 id = "obj.vsum"
 category = "object"
 gekko_api = "m.vsum"
-status = "unsupported"
-target_phase = 5
-tests = []
+status = "supported-limited"
+target_phase = 9
+tests = [
+  "tests/python/test_logic_objects.py::test_vsum_steady_state_is_the_value",
+  "tests/python/test_logic_objects.py::test_vsum_imode2_sums_over_rows",
+  "tests/python/test_logic_objects.py::test_vsum_of_a_decision_in_imode2",
+  "tests/python/test_logic_objects.py::test_vsum_on_a_time_horizon_is_rejected",
+]
+limitations = "IMODE 1, 2 and 3 only (A-37): rejected on a time horizon, where APMonitor 1.0.3 itself stops"
+notes = "A-37; ModelBuilder::row_sum, replaced by the sum over rows in replicate"
 
 [[feature]]
 id = "obj.integral"
 category = "object"
 gekko_api = "m.integral"
-status = "unsupported"
+status = "supported"
 target_phase = 5
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_integral",
+]
 notes = "Sugar for y.dt()==x"
 
 [[feature]]
@@ -692,19 +713,34 @@ notes = "A-21; dynamic modes only"
 id = "obj.abs2"
 category = "object"
 gekko_api = "m.abs2"
-status = "unsupported"
-target_phase = 4
-tests = []
-notes = "MPCC"
+status = "supported-limited"
+target_phase = 9
+tests = [
+  "tests/python/test_logic_objects.py::test_switch_objects_simulate",
+  "tests/python/test_logic_objects.py::test_abs2_minimum_on_the_kink",
+  "tests/python/test_logic_objects.py::test_abs2_slope_past_one_leaves_the_kink",
+  "tests/python/test_logic_objects.py::test_abs2_on_a_simulated_horizon",
+  "tests/python/test_logic_objects.py::test_abs2_in_dynamic_optimization",
+]
+limitations = "Exact complementarity, not APMonitor's MPCC penalty (A-37); with a free input at 0 the answer is exact to about the square root of the barrier parameter; not in IMODE 7-9 (shooting.complementarity)"
+notes = "A-37, MPCC"
 
 [[feature]]
 id = "obj.max2_min2"
 category = "object"
 gekko_api = "m.max2 / m.min2"
-status = "unsupported"
-target_phase = 4
-tests = []
-notes = "MPCC"
+status = "supported-limited"
+target_phase = 9
+tests = [
+  "tests/python/test_logic_objects.py::test_switch_objects_simulate",
+  "tests/python/test_logic_objects.py::test_switch_objects_of_expressions",
+  "tests/python/test_logic_objects.py::test_max2_minimum_on_the_kink",
+  "tests/python/test_logic_objects.py::test_min2_maximum_on_the_kink",
+  "tests/python/test_logic_objects.py::test_min2_per_data_row",
+  "tests/python/test_logic_objects.py::test_equal_free_inputs_meet_the_kink_to_solver_accuracy",
+]
+limitations = "Exact complementarity, not APMonitor's MPCC penalty (A-37); with equal free inputs the answer is exact to about the square root of the barrier parameter; not in IMODE 7-9 (shooting.complementarity)"
+notes = "A-37, MPCC"
 
 [[feature]]
 id = "obj.sign2_if2"
@@ -762,28 +798,44 @@ target_phase = 9
 tests = [
   "tests/python/test_splines.py::test_bspline_knots_imode2_matches_apmonitor_and_fitpack",
   "tests/python/test_splines.py::test_bspline_knots_minimum_is_a_corner",
-  "tests/python/test_splines.py::test_bspline_from_raw_data_is_rejected_before_solving",
+  "tests/python/test_splines.py::test_bspline_data_matches_apmonitor",
+  "tests/python/test_splines.py::test_bspline_data_honours_sf_where_apmonitor_does_not",
+  "tests/python/test_splines.py::test_bspline_data_matches_scipy",
+  "tests/python/test_splines.py::test_bspline_data_optimization_finds_the_minimum",
+  "tests/python/test_splines.py::test_bspline_data_too_few_points_is_rejected_before_solving",
 ]
-limitations = "knots and coefficients only (data=False); data=True (smoothing fit) is rejected before solving. Clamped outside the knot span with APMonitor's partials at the clamped point (A-30)"
+limitations = "Clamped outside the knot span with APMonitor's partials at the clamped point (A-30). data=True: Dierckx's smoothing fit with sf (A-40), equal to scipy's RectBivariateSpline on the same knots; APMonitor ignores sf (one polynomial patch) and crashes on many grids, so answers differ from APMonitor when sf asks for interior knots"
 notes = "Data files read per ADR-0009; IR table per ADR-0015; docs/numerical/object-data.md"
 
 [[feature]]
 id = "obj.axb"
 category = "object"
 gekko_api = "m.axb"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 9
-tests = []
+tests = [
+  "tests/python/test_axb_qobj.py::test_qp_with_axb_rows",
+  "tests/python/test_axb_qobj.py::test_qobj_linear_only",
+  "tests/python/test_axb_qobj.py::test_axb_creates_its_variables",
+  "tests/python/test_axb_qobj.py::test_axb_missing_data_is_reported_before_solving",
+]
 notes = "Data in files (ADR-0009)"
+limitations = "A-41; checked in IMODE 3 against APMonitor; in dynamic modes the rows apply at every time point (not checked against a reference)"
 
 [[feature]]
 id = "obj.qobj"
 category = "object"
 gekko_api = "m.qobj"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 9
-tests = []
+tests = [
+  "tests/python/test_axb_qobj.py::test_qp_with_axb_rows",
+  "tests/python/test_axb_qobj.py::test_qobj_maximize",
+  "tests/python/test_axb_qobj.py::test_qobj_linear_only",
+  "tests/python/test_axb_qobj.py::test_qobj_adds_to_other_objectives",
+]
 notes = "Data in files (ADR-0009)"
+limitations = "A-41; checked in IMODE 3 against APMonitor; in dynamic modes the term applies at every time point (not checked against a reference)"
 
 [[feature]]
 id = "obj.state_space"
@@ -802,10 +854,17 @@ notes = "Data files read per ADR-0009"
 id = "obj.arx"
 category = "object"
 gekko_api = "m.arx / m.delay"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 9
-tests = []
-notes = "Data in files (ADR-0009)"
+tests = [
+  "tests/python/test_logic_objects.py::test_arx_simulation_siso",
+  "tests/python/test_logic_objects.py::test_arx_simulation_mimo_and_uneven_grid",
+  "tests/python/test_logic_objects.py::test_arx_mpc_reaches_the_setpoint",
+  "tests/python/test_logic_objects.py::test_arx_rejected_without_a_grid_of_points",
+  "tests/python/test_logic_objects.py::test_delay_shifts_the_input",
+]
+limitations = "IMODE 4-6 with NODES=2 (A-38; APMonitor also needs NODES=2); not in IMODE 7-9 or steady state"
+notes = "Data in files (ADR-0009); core Recurrence on the grid points, zero history before t_0"
 
 [[feature]]
 id = "obj.unknown"
@@ -820,19 +879,26 @@ notes = "Rejected by name; seen in the upstream corpus run (docs/compatibility/c
 id = "obj.abs3_max3_min3_sign3_if3"
 category = "object"
 gekko_api = "m.abs3 / m.max3 / m.min3 / m.sign3 / m.if3"
-status = "unsupported"
-deferred = true
-tests = []
-notes = "Binary variables; out of scope"
+status = "supported-limited"
+target_phase = 9
+tests = [
+  "tests/python/test_integer.py::test_max3_min3_per_data_row",
+  "tests/python/test_integer.py::test_abs3",
+]
+limitations = "Plain GEKKO equations on a binary variable (gekko.py), solved by branch and bound (ADR-0017); same IMODE limits as entity.integer"
+notes = "test_if3.py and test_count_bins.py agree with APOPT"
 
 [[feature]]
 id = "obj.sos1"
 category = "object"
 gekko_api = "m.sos1"
-status = "unsupported"
-deferred = true
-tests = []
-notes = "Discrete; out of scope"
+status = "supported-limited"
+target_phase = 9
+tests = [
+  "tests/python/test_integer.py::test_sos1_picks_one_value",
+]
+limitations = "Binary variables and equations from gekko.py, solved by branch and bound (ADR-0017)"
+notes = "test_sos1.py agrees with APOPT"
 
 [[feature]]
 id = "obj.sysid"
@@ -909,7 +975,7 @@ tests = [
   "tests/python/test_dynamic.py::test_imode4_no_retry_when_first_solve_converges_or_coldstart_2",
   "crates/gekko-rs-solvers/tests/collocation.rs::stiff_cstr_simulation",
 ]
-limitations = "Simultaneous simulation by Gauss–Lobatto collocation (docs/numerical/collocation.md); MEAS and time-dependent objects (arx, delay, ...) rejected; 15/22 upstream IMODE 4 models match local APMonitor references (reference-agreement.md)"
+limitations = "Simultaneous simulation by Gauss–Lobatto collocation (docs/numerical/collocation.md); MEAS rejected; arx/delay supported (A-38); 22/22 upstream IMODE 4 models as good or better than local APMonitor references (reference-agreement.md)"
 
 [[feature]]
 id = "imode.6"
@@ -926,7 +992,7 @@ tests = [
   "crates/gekko-rs-solvers/tests/optimal_control.rs::bang_then_hold_implicit_euler",
   "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
 ]
-limitations = "One solve of the horizon (no cycling, MEAS/FSTATUS, TIME_SHIFT); objective terms per contracts A-18; 20/21 solvable upstream IMODE 6 models agree with local APMonitor references (reference-agreement.md); time-dependent objects rejected"
+limitations = "Objective terms per contracts A-18, A-42; cycling with MEAS/FSTATUS and TIME_SHIFT (A-26 to A-28); 35/37 upstream IMODE 6 models as good or better than local APMonitor references (reference-agreement.md)"
 
 [[feature]]
 id = "imode.5"
@@ -1034,33 +1100,45 @@ limitations = "Dynamic modes after the first solve: values the user did not set 
 id = "opt.ctrl_hor"
 category = "global-option"
 gekko_api = "m.options.CTRL_HOR"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[CTRL_HOR-2]",
+]
+limitations = "No effect: GEKKO always writes m.time, which sets the horizon (APMonitor gives the same answer with or without it)"
 
 [[feature]]
 id = "opt.ctrl_time"
 category = "global-option"
 gekko_api = "m.options.CTRL_TIME"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[CTRL_TIME-0.5]",
+]
+limitations = "No effect: GEKKO always writes m.time, which sets the horizon (APMonitor gives the same answer with or without it)"
 
 [[feature]]
 id = "opt.pred_hor"
 category = "global-option"
 gekko_api = "m.options.PRED_HOR"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[PRED_HOR-2]",
+]
+limitations = "No effect: GEKKO always writes m.time, which sets the horizon (APMonitor gives the same answer with or without it)"
 
 [[feature]]
 id = "opt.pred_time"
 category = "global-option"
 gekko_api = "m.options.PRED_TIME"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[PRED_TIME-0.5]",
+]
+limitations = "No effect: GEKKO always writes m.time, which sets the horizon (APMonitor gives the same answer with or without it)"
 
 [[feature]]
 id = "opt.cv_type"
@@ -1148,9 +1226,12 @@ limitations = "≥1 turns FV/MV/CV STATUS off and drops IMODE 2/5 measurement te
 id = "opt.scaling"
 category = "global-option"
 gekko_api = "m.options.SCALING"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 3
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[SCALING-0]",
+]
+limitations = "Accepted with no effect: the Rust IPM always uses its own objective and constraint scaling"
 
 [[feature]]
 id = "opt.solver"
@@ -1179,9 +1260,12 @@ notes = "'RUST' (case-insensitive) via patches/gekko-1.3.3-rust-extension.patch 
 id = "opt.diaglevel"
 category = "global-option"
 gekko_api = "m.options.DIAGLEVEL"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 3
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[DIAGLEVEL-1]",
+]
+limitations = "Accepted; APMonitor diagnostic files are not written"
 
 [[feature]]
 id = "opt.mv_step_hor"
@@ -1209,12 +1293,13 @@ limitations = "IMODE 6 decisions (A-18; benchmark2 reference, NODES 4)"
 id = "opt.cv_wgt_slope"
 category = "global-option"
 gekko_api = "m.options.CV_WGT_SLOPE"
-status = "unsupported"
+status = "supported"
 target_phase = 6
 tests = [
-  "tests/python/test_dynamic.py::test_imode6_cv_weight_slope_rejected",
+  "tests/python/test_option_coverage.py::test_cv_weight_slope",
+  "tests/python/test_option_coverage.py::test_cv_weight_slope_at_collocation_nodes",
 ]
-limitations = "Rejected before solving (opt.cv_wgt_slope) when a CV objective is present: the formula is undocumented and no reference sets it"
+limitations = "A-42: s·min(k, N−2) added to WSP/WSPHI/WSPLO at grid step k, interior nodes of step k take k−1; measured from APMonitor 1.0.3"
 
 [[feature]]
 id = "opt.cv_wgt_start"
@@ -1231,9 +1316,12 @@ limitations = "IMODE 6 (A-18); no reference model sets it, closed-form test only
 id = "opt.ev_wgt_slope"
 category = "global-option"
 gekko_api = "m.options.EV_WGT_SLOPE"
-status = "unsupported"
+status = "supported"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_ev_weight_slope",
+]
+limitations = "A-42: WMEAS and WMODEL at grid step k scaled by 1 + s·min(k, N−2); IMODE 2 rows unweighted; measured from APMonitor 1.0.3"
 
 [[feature]]
 id = "opt.mv_dcost_slope"
@@ -1250,25 +1338,35 @@ limitations = "A-18, from hw_cruisecontrol reference (objective to 1e-8)"
 id = "opt.sensitivity"
 category = "global-option"
 gekko_api = "m.options.SENSITIVITY"
-status = "unsupported"
-deferred = true
-tests = []
+status = "supported-limited"
+tests = [
+  "tests/python/test_option_coverage.py::test_sensitivity_files_match_apmonitor",
+  "tests/python/test_option_coverage.py::test_sensitivity_holds_a_decision_fv_fixed",
+  "tests/python/test_option_coverage.py::test_sensitivity_without_inputs_writes_nothing",
+  "tests/python/test_dynamic.py::test_sensitivity_rejected_in_dynamic_modes",
+]
+limitations = "A-44: IMODE 1/3 write sensitivity.txt, apm_sens_fv.txt, apm_sens_mv.txt, apm_sens_obj.txt to m.path as APMonitor does; sensitivity.htm and apm_sens_A_matrix.txt are not written; other modes rejected before solving"
 
 [[feature]]
 id = "opt.reduce"
 category = "global-option"
 gekko_api = "m.options.REDUCE"
-status = "unsupported"
-deferred = true
-tests = []
+status = "supported-limited"
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[REDUCE-3]",
+]
+limitations = "Accepted with no effect: no presolve elimination; the optimum is the same"
 
 [[feature]]
 id = "opt.sequential"
 category = "global-option"
 gekko_api = "m.options.SEQUENTIAL"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 8
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_options_without_effect_when_m_time_is_set[SEQUENTIAL-1]",
+]
+limitations = "Accepted with no effect in IMODE 1-6 (simultaneous solve); IMODE 7-9 are the sequential modes"
 
 [[feature]]
 id = "opt.web"
@@ -1470,9 +1568,12 @@ limitations = "IMODE 6 (A-18)"
 id = "mv.fstatus"
 category = "mv-option"
 gekko_api = "MV.FSTATUS"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_cycling.py::test_mv_decision_t0_after_a_cycle",
+]
+limitations = "FSTATUS 0 or 1; a fractional FSTATUS (partial measurement update) is rejected before solving"
 
 [[feature]]
 id = "mv.meas"
@@ -1492,17 +1593,21 @@ limitations = "Applies only when the MV's values were not set since the last sol
 id = "mv.lower"
 category = "mv-option"
 gekko_api = "MV.LOWER"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_upper_lower_set_after_construction[MV-expected0]",
+]
 
 [[feature]]
 id = "mv.upper"
 category = "mv-option"
 gekko_api = "MV.UPPER"
-status = "unsupported"
+status = "supported"
 target_phase = 6
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_upper_lower_set_after_construction[MV-expected0]",
+]
 
 [[feature]]
 id = "mv.dmax"
@@ -1513,8 +1618,9 @@ target_phase = 6
 tests = [
   "crates/gekko-rs-solvers/tests/optimal_control.rs::move_limit_and_absolute_move_cost",
   "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+  "tests/python/test_option_coverage.py::test_mv_in_steady_state",
 ]
-limitations = "IMODE 6 (A-18)"
+limitations = "IMODE 6 (A-18); IMODE 3 move limit from the MV value (A-43)"
 
 [[feature]]
 id = "mv.dmaxhi"
@@ -1774,17 +1880,22 @@ limitations = "Weight of the measurement terms, default 20 (A-24)"
 id = "cv.wmodel"
 category = "cv-option"
 gekko_api = "CV.WMODEL"
-status = "unsupported"
+status = "supported"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_estimation_cv_options[WMODEL-5.0-0.2804]",
+]
 
 [[feature]]
 id = "cv.fdelay"
 category = "cv-option"
 gekko_api = "CV.FDELAY"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_estimation_cv_options[FDELAY-1-0.24676]",
+]
+limitations = "Checked on a single solve; the cycling semantics (measurement at t_{N-FDELAY}) are A-27"
 
 [[feature]]
 id = "cv.bias"
@@ -1832,9 +1943,12 @@ limitations = "IMODE 3: one decision value (A-11); IMODE 6: one value over the h
 id = "fv.fstatus"
 category = "fv-option"
 gekko_api = "FV.FSTATUS"
-status = "unsupported"
+status = "supported-limited"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_cycling.py::test_mv_decision_t0_after_a_cycle",
+]
+limitations = "FSTATUS 0 or 1; a fractional FSTATUS is rejected before solving"
 
 [[feature]]
 id = "fv.meas"
@@ -1851,25 +1965,31 @@ limitations = "Applies only when the FV's values were not set since the last sol
 id = "fv.dmax"
 category = "fv-option"
 gekko_api = "FV.DMAX"
-status = "unsupported"
+status = "supported"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_dmax[FV-expected1]",
+]
 
 [[feature]]
 id = "fv.lower"
 category = "fv-option"
 gekko_api = "FV.LOWER"
-status = "unsupported"
+status = "supported"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_upper_lower_set_after_construction[FV-expected1]",
+]
 
 [[feature]]
 id = "fv.upper"
 category = "fv-option"
 gekko_api = "FV.UPPER"
-status = "unsupported"
+status = "supported"
 target_phase = 7
-tests = []
+tests = [
+  "tests/python/test_option_coverage.py::test_upper_lower_set_after_construction[FV-expected1]",
+]
 
 [[feature]]
 id = "fv.newval"
@@ -1895,9 +2015,13 @@ notes = "Rejected: the constructor already contacts the APMonitor server (ADR-00
 id = "model.solver_options"
 category = "integration"
 gekko_api = "m.solver_options"
-status = "unsupported"
-tests = []
-notes = "APOPT/IPOPT option strings are not forwarded. Rejected if set, until a mapping exists"
+status = "supported-limited"
+tests = [
+  "tests/python/test_integer.py::test_minlp_options_from_the_corpus_are_read",
+  "tests/python/test_integer.py::test_unknown_solver_option_is_rejected",
+]
+limitations = "Only APOPT's minlp_* keys and nlp_maximum_iterations (A-39), and the shooting keys in IMODE 7-9 (A-35); any other string is rejected by name"
+notes = "IPOPT options (linear_solver, hessian_approximation, ...) are not forwarded"
 
 
 # ======================================================================

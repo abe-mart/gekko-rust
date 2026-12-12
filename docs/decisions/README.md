@@ -21,5 +21,6 @@ never renumbered. Superseded ADRs stay and link to their replacement.
 | [0014](0014-standalone-rust-api-milestone.md) | Pure-Rust standalone modeling milestone | Accepted |
 | [0015](0015-data-defined-functions.md) | Data-defined functions (spline tables) in the expression IR | Accepted |
 | [0016](0016-sparse-threshold-pivoting.md) | Threshold-pivoting fallback for the sparse `LDLᵀ` | Accepted (default since 2026-12-08) |
+| [0017](0017-integer-variables-by-branch-and-bound.md) | Integer variables by nonlinear branch and bound | Accepted (2026-12-11) |
 
 Template: copy `0000-template.md`.

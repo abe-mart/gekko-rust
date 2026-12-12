@@ -10,6 +10,9 @@ Problem form: minimize f(x) subject to lo_r <= c_r(x) <= hi_r and xl <= x <= xu.
 Stationarity: grad f + sum_r lambda_r grad c_r + sum_i mu_i e_i = 0 with
 lambda_r >= 0 for an active upper side, <= 0 for an active lower side, free for equalities,
 0 for inactive rows (same signs for the bound multipliers mu_i).
+
+Integer variables (ADR-0017) must be whole numbers and are then held fixed: the point is checked
+as a KKT point of the continuous problem with the integers at their values.
 """
 
 from __future__ import annotations
@@ -40,6 +43,11 @@ def check(compiled, x, p=None) -> dict:
     x = np.asarray(x, float)
     n = len(x)
     xb = np.array(compiled.variable_bounds, float).reshape(n, 2)
+    ints = list(getattr(compiled, "integer_variables", []) or [])
+    integral = all(abs(x[i] - round(x[i])) <= 1e-9 for i in ints)
+    for i in ints:
+        if xb[i, 0] <= x[i] <= xb[i, 1]:
+            xb[i] = (x[i], x[i])
     cb = np.array(compiled.constraint_bounds, float).reshape(-1, 2)
     m = len(cb)
     c = np.asarray(compiled.evaluate_constraints(list(x), p), float)
@@ -103,7 +111,7 @@ def check(compiled, x, p=None) -> dict:
     scale = 1.0 + np.abs(g).max(initial=0.0) + row_scale
     stationarity = float(np.abs(res).max(initial=0.0) / scale)
     return {
-        "feasible": bool(primal <= FEAS_TOL),
+        "feasible": bool(primal <= FEAS_TOL and integral),
         "stationary": bool(stationarity <= STAT_TOL),
         "primal": float(primal),
         "stationarity": stationarity,

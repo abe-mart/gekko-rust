@@ -98,6 +98,9 @@ class RustSolveResult:
         # IMODE 7 (shooting.md): method, integrator steps, rejected steps and Newton iterations
         # on the continuity conditions (multiple shooting); None for the other modes.
         self.integrator: dict | None = report.get("integrator")
+        # Integer variables (ADR-0017): nodes, NLP solves, incumbent, best bound and why the
+        # branch-and-bound search stopped; None for a model without integer variables.
+        self.minlp: dict | None = report.get("minlp")
         # IMODE 4 retry from the sequential start (A-31): the first attempt's status and
         # iterations, or None when there was no retry.
         self.retry: dict | None = None
@@ -178,6 +181,16 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
                 f" IMODE 7: integrated by {it['method']} ({it['steps']} steps, {it['rejected']}"
                 f" rejected, {it['newton_iterations']} Newton iterations on continuity)"
             )
+    if res.minlp is not None:
+        b = res.minlp
+        inc = "none" if b["incumbent"] is None else f"{b['incumbent']:.10g}"
+        print(
+            f" Integer variables: {b['integers']}, branch and bound {b['stop']} after"
+            f" {b['nodes']} node(s), {b['nlp_solves']} NLP solve(s); incumbent {inc},"
+            f" best bound {b['best_bound']:.10g}"
+        )
+        if b["unresolved"]:
+            print(f" {b['unresolved']} node(s) unresolved: the search is not exhaustive")
     if res.retry is not None:
         rt = res.retry
         start = "solved" if rt["sequential_status"] == "converged" else rt["sequential_status"]
@@ -298,7 +311,8 @@ def solve(
 
     Equivalent in effect to ``m.solve(disp, debug)`` with ``m.options.SOLVER_EXTENSION =
     "RUST"`` once :func:`install_extension` (or the GEKKO patch) is in place. Never runs
-    APMonitor, never writes files and never contacts a server.
+    APMonitor and never contacts a server; the only files it writes are the sensitivity files
+    that ``SENSITIVITY=1`` asks for (IMODE 1 and 3, A-44), in ``m.path``.
 
     Raises :class:`ModelError` (or a subclass) before solving when the model uses anything
     unsupported, and :class:`SolveError` when the solver does not converge and ``debug >= 1``.
@@ -351,6 +365,14 @@ def solve(
     if res.success:
         _write_back(m, res)
         _write_cycle_state(m, compiled, res)
+        if _global(raw, "SENSITIVITY", 0) != 0 and res.time is None:
+            # APMonitor's sensitivity files in m.path (A-44); IMODE 1 and 3 only (the lowering
+            # rejects the other modes before solving).
+            from . import sensitivity
+
+            values = dict(zip(res.variable_names, res.x))
+            values.update(zip(res.parameter_names, res.parameters))
+            sensitivity.write(m, raw, values)
         _set_output(m, "OBJFCNVAL", res.objective)
         _set_output(m, "APPSTATUS", 1)
         _set_output(m, "SOLVESTATUS", 1)

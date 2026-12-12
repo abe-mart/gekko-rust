@@ -71,10 +71,56 @@ def load(backend, sub=""):
     return out, header
 
 
+CORPUS = ROOT / "tests" / "corpus" / "gekko-upstream.json"
+_OBJECT_FILES: dict | None = None
+
+
+def _object_key(raw):
+    return json.dumps(
+        [
+            raw.get(k)
+            for k in (
+                "equations",
+                "intermediates",
+                "objectives",
+                "objects",
+                "variables",
+                "parameters",
+                "constants",
+                "connections",
+            )
+        ],
+        sort_keys=True,
+    )
+
+
+def object_files(raw):
+    """Data files of the model's objects (pwl, cspline, bspline, arx, ...).
+
+    The frozen fixtures were captured before the adapter stored them (``object_files``,
+    ADR-0009), so they come from the same model in the sandboxed corpus run, which never runs
+    APMonitor: matched on the whole model (equations, objects, every entity with its values),
+    so a script that draws random data matches only when the data are the same.
+    """
+    global _OBJECT_FILES
+    if _OBJECT_FILES is None:
+        _OBJECT_FILES = {}
+        if CORPUS.exists():
+            for mdl in json.loads(CORPUS.read_text(encoding="utf-8"))["models"]:
+                files = mdl["raw"].get("object_files")
+                if files:
+                    _OBJECT_FILES.setdefault(_object_key(mdl["raw"]), files)
+    return _OBJECT_FILES.get(_object_key(raw))
+
+
 def rust_solve(raw):
     import gekko_rust
 
     raw = dict(raw, remote=False, solver_options=[])
+    if raw.get("objects") and not raw.get("object_files"):
+        files = object_files(raw)
+        if files:
+            raw["object_files"] = files
     try:
         compiled = gekko_rust._native.compile_raw(raw, "solve")
     except gekko_rust.ModelError as e:

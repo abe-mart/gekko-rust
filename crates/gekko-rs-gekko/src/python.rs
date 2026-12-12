@@ -7,7 +7,7 @@
 
 use crate::lower::{
     check, cold_start, connection_aliases, data_rows, imode, lower, lower_dynamic_parts,
-    next_reference_start, shooting_settings, LowerPurpose,
+    minlp_settings, next_reference_start, shooting_settings, LowerPurpose,
 };
 use crate::parser::parse_expression;
 use crate::raw::*;
@@ -15,6 +15,7 @@ use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
 use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method};
+use gekko_rs_solvers::minlp::{solve_minlp, MinlpOptions, MinlpStats};
 use gekko_rs_solvers::sequential::sequential_start;
 use gekko_rs_solvers::shooting::{simulate_shooting, Shooting};
 use gekko_rs_solvers::shooting_ocp::{solve_shooting, HessianMode, OcpLayout};
@@ -326,6 +327,8 @@ pub struct PyCompiledModel {
     shooting: Option<ShootPlan>,
     /// IMODE 8 and 9: the IMODE 5/6 problem solved by shooting (shooting.md §5).
     ocp: Option<OcpPlan>,
+    /// Branch-and-bound settings for a model with integer variables (ADR-0017, A-39).
+    minlp: MinlpOptions,
 }
 
 /// How an IMODE 8 or 9 model is solved by shooting.
@@ -508,7 +511,34 @@ impl PyCompiledModel {
                         }
                     }
                 }
+                // Integer variables (A-39): the equations must make them whole numbers, as with
+                // APOPT, which fails the solve otherwise; they are reported exactly rounded.
+                if violation.is_none() {
+                    let model = self.diff.compiled().model();
+                    for t in &model.integers {
+                        let gekko_rs_core::model::PinTarget::Variable(v) = t else {
+                            continue;
+                        };
+                        let j = v.index();
+                        let val = xo[j];
+                        if (val - val.round()).abs() > self.minlp.integer_tol {
+                            violation = Some(format!(
+                                "integer variable {} = {val} is not a whole number",
+                                model.variables[*v].name
+                            ));
+                            break;
+                        }
+                        xo[j] = val.round();
+                    }
+                }
                 match violation {
+                    Some(v) if v.starts_with("integer variable") => (
+                        "locally_infeasible",
+                        format!("IMODE 7 ({}): {v}", plan.label()),
+                        r.newton_iterations,
+                        sim.steps,
+                        sim.rejected,
+                    ),
                     Some(v) => (
                         "bound_violated",
                         format!("IMODE 7 ({}): {v}", plan.label()),
@@ -756,6 +786,20 @@ impl PyCompiledModel {
             .variables
             .values()
             .map(|v| (v.lower, v.upper))
+            .collect()
+    }
+    /// Indices of the variables restricted to whole numbers (ADR-0017).
+    #[getter]
+    fn integer_variables(&self) -> Vec<usize> {
+        self.diff
+            .compiled()
+            .model()
+            .integers
+            .iter()
+            .filter_map(|t| match t {
+                gekko_rs_core::model::PinTarget::Variable(v) => Some(v.index()),
+                gekko_rs_core::model::PinTarget::Parameter(_) => None,
+            })
             .collect()
     }
     /// Variable values the model was compiled with.
@@ -1034,7 +1078,15 @@ impl PyCompiledModel {
                 linear_solver,
             };
             let mut stats = None;
+            let mut minlp: Option<MinlpStats> = None;
             let r = match &self.ocp {
+                None if !self.diff.compiled().model().integers.is_empty() => {
+                    let (r, st) = py
+                        .allow_threads(|| solve_minlp(&self.diff, &x, &p, &opts, &self.minlp))
+                        .map_err(|e| model_error_to_py(py, &e))?;
+                    minlp = Some(st);
+                    r
+                }
                 None => py
                     .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
                     .map_err(|e| model_error_to_py(py, &e))?,
@@ -1111,6 +1163,17 @@ impl PyCompiledModel {
                 ))?;
             }
             d.set_item("log", rows)?;
+            if let Some(st) = minlp {
+                let info = PyDict::new(py);
+                info.set_item("nodes", st.nodes)?;
+                info.set_item("nlp_solves", st.nlp_solves)?;
+                info.set_item("unresolved", st.unresolved)?;
+                info.set_item("incumbent", st.incumbent)?;
+                info.set_item("best_bound", st.best_bound)?;
+                info.set_item("stop", st.stop.name())?;
+                info.set_item("integers", st.integers.len())?;
+                d.set_item("minlp", info)?;
+            }
             if let (Some(plan), Some(st)) = (&self.ocp, stats) {
                 let info = PyDict::new(py);
                 info.set_item("imode", plan.imode)?;
@@ -1147,6 +1210,8 @@ fn compile_raw(
 ) -> PyResult<PyCompiledModel> {
     guarded(|| {
         let raw = raw_from_py(raw)?;
+        // Errors in the options are reported by lowering (LowerPurpose::Solve).
+        let minlp = minlp_settings(&raw, &mut Vec::new());
         let purpose = self::purpose(purpose)?;
         // IMODE 8 and 9 build the IMODE 5 and 6 problems on the grid points (NODES = 2) and
         // solve them by shooting (shooting.md §5, A-36).
@@ -1155,6 +1220,7 @@ fn compile_raw(
         let raw = if shoot_imode == 8 || shoot_imode == 9 {
             let mut diags = Vec::new();
             let set = shooting_settings(&raw, &mut diags);
+            crate::lower::shooting_integer_check(&raw, shoot_imode, &mut diags);
             if !diags.is_empty() {
                 return Err(model_error_to_py(py, &CoreError { diagnostics: diags }));
             }
@@ -1381,6 +1447,7 @@ fn compile_raw(
             cold,
             shooting,
             ocp,
+            minlp,
         })
     })
 }

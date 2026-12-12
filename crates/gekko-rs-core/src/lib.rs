@@ -18,6 +18,7 @@ pub mod compile;
 pub mod dae;
 pub mod diag;
 pub mod expr;
+pub mod grid_fit;
 pub mod ids;
 pub mod model;
 pub mod table;

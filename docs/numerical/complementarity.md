@@ -34,6 +34,24 @@ Without the conditions the form is the convex relaxation of L; it is exact by it
 the optimization pushes y along a convex L (minimized) or a concave L (maximized), which the
 lowering cannot know in general, so the conditions are always added.
 
+## max2, min2 and abs2
+
+GEKKO's `max`, `min` and `abs` objects (contracts A-37) use the same conditions on two slacks
+s1, s2 ≥ 0 with s1 · s2 = 0:
+
+```text
+max:  y − x1 = s1,  y − x2 = s2          min:  x1 − y = s1,  x2 − y = s2
+abs:  x = s1 − s2,  y = s1 + s2
+```
+
+One slack is zero, so y is the larger input, the smaller one or |x|, and the kink is a bound of
+a slack. Where both slacks vanish (equal inputs, abs of 0) the point is biactive: the barrier
+keeps s1 · s2 near μ / ρ, so each slack, and the error in y, is of order √(μ / ρ) (measured
+6e-4 and 8e-5 before the closed form below). When every input is a constant or a fixed
+parameter there is nothing to optimize and the lowering writes the closed form instead,
+max = (a + b + |a − b|) / 2, min = (a + b − |a − b|) / 2, |a|, exact at every point. Code:
+`expand_ported` in gekko-rs-gekko's `lower.rs`.
+
 ## Exact penalty
 
 Each condition a · b = 0 (a, b ≥ 0 by bounds) gets a slot variable w and the constraint
@@ -85,4 +103,7 @@ constraints", SIAM J. Optim. 17 (2006) (the penalty form and its update).
 | IMODE 6, MV through pwl, min y | u = 2 on every interval | `test_pwl_decision_in_imode6` |
 | min −x − 2y, x ⊥ y on [0, 1]², weights 1 and 1e4 | (0, 1), objective −2 | `disjunction_reaches_the_better_edge` |
 | x = y = 1 forced | `complementarity_failed` | `a_condition_that_cannot_hold_is_reported` |
+| min max(x − 1, 3 − x), starts 0.5 / 2 / 4.5 | x = 2, y = 1 | `test_max2_minimum_on_the_kink` |
+| min \|x − 1.5\| + 0.1 x and + 2 x on [−5, 5] | x = 1.5 (kink), x = −5 (bound) | `test_abs2_minimum_on_the_kink`, `test_abs2_slope_past_one_leaves_the_kink` |
+| IMODE 6, min Σ \|u − 0.3\|, no move cost | u = 0.3 on every interval | `test_abs2_in_dynamic_optimization` |
 | paths that cross several kinks (review R-22) | closed-form optima inside a segment, ≤ 20 iterations | `test_pwl_path_across_break_points_converges` |

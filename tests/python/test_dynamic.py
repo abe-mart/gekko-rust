@@ -219,23 +219,6 @@ def test_imode6_cv_reference_trajectory(no_apmonitor, ext):
     no_apmonitor.assert_clean(m)
 
 
-def test_imode6_cv_weight_slope_rejected(no_apmonitor, ext):
-    # CV_WGT_SLOPE has no documented formula and no reference sets it: rejected, not guessed.
-    m = GEKKO(remote=False)
-    m.time = [0, 1, 2]
-    u = m.MV(value=0)
-    u.STATUS = 1
-    y = m.CV(value=0)
-    y.STATUS = 1
-    m.Equation(y.dt() == u)
-    m.options.IMODE = 6
-    m.options.CV_WGT_SLOPE = 0.5
-    with pytest.raises(gekko_rust.ModelError) as ei:
-        gekko_rust.solve(m, disp=False)
-    assert "opt.cv_wgt_slope" in [d["feature"] for d in ei.value.diagnostics]
-    no_apmonitor.assert_clean(m)
-
-
 def test_imode6_cv_weight_start(no_apmonitor, ext):
     # CV_WGT_START = 4: errors before step 4 are free. x' = u, |u| <= 1, h = 0.25 reaches x = 1 at
     # t_4, so every penalized point can sit on SP = 1 and the objective is 0 (it is 0.875 * 4 = 3.5
@@ -650,4 +633,19 @@ def test_imode4_no_retry_when_first_solve_converges_or_coldstart_2(no_apmonitor,
     m.options.SOLVER_EXTENSION = "RUST"
     m.solve(disp=False)
     assert m._rust_result.retry is None and m._rust_result.cold_start == (200, None)
+    no_apmonitor.assert_clean(m)
+
+
+def test_sensitivity_rejected_in_dynamic_modes(no_apmonitor, ext):
+    # APMonitor numbers the rows of a dynamic mode by its own discretization (A-44).
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    k = m.FV(0.5)
+    x = m.Var(1)
+    m.Equation(x.dt() == -k * x)
+    m.options.IMODE = 4
+    m.options.SENSITIVITY = 1
+    with pytest.raises(gekko_rust.ModelError) as ei:
+        gekko_rust.solve(m, disp=False)
+    assert "opt.sensitivity" in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)

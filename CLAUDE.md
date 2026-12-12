@@ -20,14 +20,17 @@ collocation steps; A-35, A-36, [shooting.md](docs/numerical/shooting.md)) throug
 `SOLVER_EXTENSION="RUST"`, using the filter line-search IPM with feasibility restoration, soft
 restoration and objective scaling ([filter-line-search.md](docs/numerical/filter-line-search.md))
 and a dense or in-house sparse LDLᵀ (ADR-0007); the Phase 3 interim IPM is an oracle only
-(`algorithm="interim"`). Drop-in rate 181/210 KKT-verified
+(`algorithm="interim"`). Drop-in rate 197/210 KKT-verified, 270/291 over every IMODE
 ([drop-in.md](docs/compatibility/drop-in.md)). Against frozen APMonitor references
-([reference-agreement.md](docs/compatibility/reference-agreement.md)): 182/212 steady-state,
-21/22 IMODE 4 and 33/37 IMODE 6 models are as good or better (owner's rule: a better answer than
+([reference-agreement.md](docs/compatibility/reference-agreement.md)): 197/212 steady-state,
+22/22 IMODE 4 and 35/37 IMODE 6 models are as good or better (owner's rule: a better answer than
 APMonitor's is fine, only a worse one is a failure); recorded cycles agree call by call on most
 calls ([phase-7 report](docs/development/reports/phase-7.md)).
-Open: Phase 9 objects (vsum, min2/max2, integer variables, bspline data=True, arx; P0-15),
-hw_HIV call 2 (solver scaling), P4-C, P5-M, CV_WGT_SLOPE. See roadmap §0.
+Phase 9 under way: vsum, max2/min2/abs2 (A-37), arx/delay (A-38), integer variables by branch
+and bound in IMODE 1–7 (ADR-0017, A-39), bspline data=True (A-40), axb/qobj (A-41),
+EV_WGT_SLOPE/CV_WGT_SLOPE (A-42), MV and SV in IMODE 1/3 (A-43) and SENSITIVITY in IMODE 1/3
+(A-44) done; open: CV in IMODE 1/3, CV_TYPE=1 band defaults, chemical library, hw_HIV call 2
+(solver scaling), P4-C, P5-M. See roadmap §0.
 Keep build output small (CONTRIBUTING.md "Keeping the project folder small").
 
 ## Read before working

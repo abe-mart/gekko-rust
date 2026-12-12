@@ -23,6 +23,7 @@ pub mod filter;
 pub mod integrate;
 pub mod ipm;
 mod kkt;
+pub mod minlp;
 pub mod nlp;
 pub mod sequential;
 pub mod shooting;

@@ -8,7 +8,8 @@ Usage (development only)::
 Each file runs in its own throw-away directory through ``harness.py`` with a CPU limit, a
 memory limit, a wall-clock timeout and, where ``unshare`` is available (Linux), inside a new
 network namespace with no interfaces (so even an unpatched socket cannot reach anything).
-APMonitor is never run: ``GEKKO.solve`` is replaced inside the harness.
+On Windows (no ``resource``/``unshare``) only the timeout and the harness's in-process blocks
+apply. APMonitor is never run: ``GEKKO.solve`` is replaced inside the harness.
 
 Writes ``tests/corpus/gekko-upstream.json`` (expression strings and evaluation-ready raw models),
 ``docs/compatibility/corpus-execution.md`` and, from Phase 3 on, the drop-in measurement
@@ -20,7 +21,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-import resource
+import os
 import shutil
 import subprocess
 import sys
@@ -41,8 +42,24 @@ EVAL_OK = {"model.remote_true", "model.solver_options"}
 
 
 def _limits():
+    import resource
+
     resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT_S, TIMEOUT_S))
     resource.setrlimit(resource.RLIMIT_AS, (4 << 30, 4 << 30))
+
+
+def _sandbox_env(tmp):
+    env = {"PATH": "/usr/bin:/bin", "MPLBACKEND": "Agg", "HOME": tmp}
+    if os.name == "nt":
+        env = {
+            "PATH": os.path.dirname(sys.executable),
+            "SYSTEMROOT": os.environ.get("SYSTEMROOT", r"C:\Windows"),
+            "MPLBACKEND": "Agg",
+            "USERPROFILE": tmp,
+            "TEMP": tmp,
+            "TMP": tmp,
+        }
+    return env
 
 
 def files(repo):
@@ -66,13 +83,13 @@ def run_one(path, repo):
                 cwd=work,
                 timeout=TIMEOUT_S + 30,
                 capture_output=True,
-                preexec_fn=_limits,
+                preexec_fn=_limits if os.name == "posix" else None,
                 check=False,
-                env={"PATH": "/usr/bin:/bin", "MPLBACKEND": "Agg", "HOME": tmp},
+                env=_sandbox_env(tmp),
             )
         except subprocess.TimeoutExpired:
             return {
-                "file": str(path.relative_to(repo)),
+                "file": path.relative_to(repo).as_posix(),
                 "timeout": True,
                 "solves": [],
                 "blocked": [],
@@ -80,14 +97,14 @@ def run_one(path, repo):
             }
         if not out.exists():
             return {
-                "file": str(path.relative_to(repo)),
+                "file": path.relative_to(repo).as_posix(),
                 "crashed": True,
                 "solves": [],
                 "blocked": [],
                 "errors": [],
             }
         res = json.loads(out.read_text(encoding="utf-8"))
-        res["file"] = str(path.relative_to(repo))
+        res["file"] = path.relative_to(repo).as_posix()
         return res
 
 
@@ -271,6 +288,59 @@ def drop_in(solve_rows, commit):
     def pct(a):
         return f"{100 * a / n:.0f}%" if n else "n/a"
 
+    # Every mode: the same outcomes for the first solve of each model, KKT-checked where the
+    # Rust model is the whole-horizon NLP (IMODE 1-6; IMODE 7-9 integrate or shoot).
+    by_mode: dict[int, Counter] = {}
+    other_rows: list[str] = []
+    blockers_all = Counter()
+    for f, imode, s in sorted(solve_rows, key=lambda t: (t[0], str(t[1]))):
+        im = int(imode)
+        rs = s.get("rust_solve") or {"compiled": False, "error": s.get("harness_error")}
+        detail = ""
+        if not rs.get("compiled"):
+            key = "blocked"
+            for b in rs.get("blockers") or [rs.get("error") or "unknown"]:
+                blockers_all[(b, im)] += 1
+            detail = ", ".join(rs.get("blockers") or [rs.get("error") or "unknown"])
+        elif rs.get("error"):
+            key, detail = "error", rs["error"]
+        elif not rs["success"]:
+            key, detail = "not converged", f"{rs['status']}: {rs['message']}"
+        elif im >= 7:
+            key = "converged (not KKT-checked)"
+        else:
+            raw = dict(s["raw"], remote=False, solver_options=[])
+            compiled = gekko_rust._native.compile_raw(raw, "solve")
+            k = kkt_check.check(compiled, rs["x"])
+            key = "verified" if k["feasible"] and k["stationary"] else "converged, KKT check failed"
+            detail = f"primal {k['primal']:.1e}, stationarity {k['stationarity']:.1e}"
+        by_mode.setdefault(im, Counter())[key] += 1
+        if im not in SUPPORTED_IMODES and key != "verified":
+            other_rows.append(f"| {f} | {im} | {key} | {detail[:200]} |")
+    cols = [
+        "verified",
+        "converged (not KKT-checked)",
+        "converged, KKT check failed",
+        "not converged",
+        "error",
+        "blocked",
+    ]
+    mode_rows = [
+        f"| {im} | {sum(c.values())} | " + " | ".join(str(c.get(k, 0)) for k in cols) + " |"
+        for im, c in sorted(by_mode.items())
+    ]
+    tot = Counter()
+    for c in by_mode.values():
+        tot.update(c)
+    mode_rows.append(
+        f"| **all** | **{sum(tot.values())}** | "
+        + " | ".join(f"**{tot.get(k, 0)}**" for k in cols)
+        + " |"
+    )
+    blocker_rows = {}
+    for (b, im), v in blockers_all.items():
+        blocker_rows.setdefault(b, Counter())[im] += v
+
     md = [
         "# Drop-in rate, IMODE 1 and 3 (roadmap §6)\n",
         "Generated by `python -I tools/corpus/run_examples.py <clone>`. Do not edit by hand.\n",
@@ -303,6 +373,28 @@ def drop_in(solve_rows, commit):
             ]
             or ["| (none) | 0 |"]
         ),
+        "\n## All modes (first solve of each model)\n",
+        "Same rules; IMODE 2 and 4-6 are checked on the whole-horizon NLP the Rust path solves, "
+        "IMODE 7-9 (integration and shooting) only report convergence.\n",
+        "| IMODE | Models | " + " | ".join(cols) + " |",
+        "|---|---|" + "---|" * len(cols),
+        *mode_rows,
+        "\n### Blocked, all modes\n",
+        "| Feature | Models | IMODEs |\n|---|---|---|",
+        *(
+            [
+                f"| `{b}` | {sum(c.values())} | "
+                + ", ".join(f"{im} ({v})" for im, v in sorted(c.items()))
+                + " |"
+                for b, c in sorted(
+                    blocker_rows.items(), key=lambda kv: (-sum(kv[1].values()), kv[0])
+                )
+            ]
+            or ["| (none) | 0 | |"]
+        ),
+        "\n### Not verified, other modes\n",
+        "| File | IMODE | Outcome | Detail |\n|---|---|---|---|",
+        *(other_rows or ["| (none) | | | |"]),
         "\n## Per model\n",
         "| File | IMODE | Outcome | Detail |\n|---|---|---|---|",
         *table,

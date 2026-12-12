@@ -339,8 +339,7 @@ def test_max_iter_is_a_failure(no_apmonitor):
     "build, feature",
     [
         (lambda m: setattr(m.options, "IMODE", 10), "imode.10"),
-        (lambda m: m.Var(1, integer=True), "entity.integer"),
-        (lambda m: m.MV(1), "entity.mv"),
+        (lambda m: m.CV(1), "entity.cv"),
         (lambda m: setattr(m, "solver_options", ["max_iter 10"]), "model.solver_options"),
         (lambda m: setattr(m, "_remote", True), "model.remote_true"),
     ],

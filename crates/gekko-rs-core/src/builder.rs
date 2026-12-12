@@ -19,8 +19,8 @@ use crate::ids::{
 };
 use crate::model::{
     Complementarity, Constant, Constraint, Control, ControlSpec, Estimate, EstimateSpec,
-    Intermediate, Model, Objective, Origin, Parameter, ParameterRole, Pin, Sense, Values, Variable,
-    VariableKind,
+    Intermediate, Model, Objective, Origin, Parameter, ParameterRole, Pin, PinTarget, Recurrence,
+    RowSum, Sense, Values, Variable, VariableKind,
 };
 use crate::table::{Table, TableId};
 
@@ -389,6 +389,32 @@ impl ModelBuilder {
         self.m
             .complementarity
             .push(Complementarity { slot, origin });
+    }
+
+    /// `output = Σ input` over the copies of the model that [`crate::transcribe::replicate`] makes; in the
+    /// model itself, the one-copy form `output = input` (see [`RowSum`]).
+    pub fn row_sum(&mut self, output: VariableId, input: ExprId, origin: Origin) -> EquationId {
+        let o = self.var(output);
+        let equation = self.equal(o, input, origin.clone());
+        self.m.row_sums.push(RowSum {
+            output,
+            input,
+            equation,
+            origin,
+        });
+        equation
+    }
+
+    /// Restrict an entity to whole numbers (see [`Model::integers`]).
+    pub fn integer(&mut self, t: PinTarget) {
+        if !self.m.integers.contains(&t) {
+            self.m.integers.push(t);
+        }
+    }
+
+    /// Record a discrete-time recurrence (see [`Recurrence`]).
+    pub fn recurrence(&mut self, r: Recurrence) {
+        self.m.recurrences.push(r);
     }
 
     /// Read access to the model under construction.

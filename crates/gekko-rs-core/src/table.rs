@@ -277,6 +277,13 @@ fn check_points(x: &[f64], y: &[f64], what: &str) -> Result<(), ModelError> {
     Ok(())
 }
 
+/// Knot span `l` and the values of the `k + 1` non-zero basis functions `B_{l-k..=l}` at `u`
+/// (see [`basis`]).
+pub(crate) fn basis_values(t: &[f64], k: usize, u: f64) -> (usize, Vec<f64>) {
+    let (l, d) = basis(t, k, u);
+    (l, d.into_iter().map(|v| v[0]).collect())
+}
+
 /// Knot span `l` (`t[l] <= u < t[l+1]`, `k <= l <= n-k-2`) of the clamped argument and the
 /// `k + 1` non-zero basis functions `B_{l-k..=l}` with their first and second derivatives.
 fn basis(t: &[f64], k: usize, u: f64) -> (usize, Vec<[f64; 3]>) {

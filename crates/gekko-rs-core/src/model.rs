@@ -135,6 +135,10 @@ pub struct ControlSpec {
     pub cost: f64,
     /// First grid step `k` whose error is penalized (CV_WGT_START; steps before it are free).
     pub weight_start: usize,
+    /// CV_WGT_SLOPE `s`: `s · min(k, N − 2)` is added to `wsp`, `wsphi` and `wsplo` at grid
+    /// step `k` of an `N`-point horizon; the interior nodes of step `k` use `k − 1`
+    /// (APMonitor probe; contracts A-42).
+    pub weight_slope: f64,
     /// Measurement bias added to the model value in the objective, `y + bias` (BIAS; cycling,
     /// docs/numerical/estimation.md). 0 without measurement feedback.
     pub bias: f64,
@@ -171,6 +175,10 @@ pub struct EstimateSpec {
     pub gap: f64,
     /// Weight of the deviation from the prior model values, with no dead band (WMODEL).
     pub model_weight: f64,
+    /// EV_WGT_SLOPE `s`: both weights at grid step `k` of an `N`-point horizon are multiplied by
+    /// `1 + s · min(k, N − 2)`; interior nodes of step `k` use `k − 1`. Data rows (IMODE 2) are
+    /// not weighted (APMonitor probe; contracts A-42).
+    pub slope: f64,
 }
 
 /// A complementarity condition `a · b = 0` between two nonnegative quantities, held as a slot
@@ -183,6 +191,48 @@ pub struct EstimateSpec {
 pub struct Complementarity {
     /// The slot variable `w`.
     pub slot: VariableId,
+    /// Provenance (the object that asked for it).
+    pub origin: Origin,
+}
+
+/// `output = Σ input` over every copy of the model that [`crate::transcribe::replicate`] makes (the data
+/// rows of an estimation problem, GEKKO `vsum` in IMODE 2). The model itself holds the
+/// one-copy form `output = input` as the ordinary constraint `equation`, so a model solved as it
+/// is (one row) needs nothing else; `replicate` replaces that constraint by the sum over rows and
+/// [`crate::transcribe::transcribe`] refuses it (a sum over a time horizon is not defined).
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct RowSum {
+    /// The variable that holds the sum.
+    pub output: VariableId,
+    /// The summed expression.
+    pub input: ExprId,
+    /// The constraint `output = input` of the one-copy form.
+    pub equation: EquationId,
+    /// Provenance (the object that asked for it).
+    pub origin: Origin,
+}
+
+/// A discrete-time recurrence on the grid points `t_0 … t_N` of a time horizon (GEKKO `arx`,
+/// contracts A-38):
+///
+/// ```text
+/// output[k] = Σ coef · of[k − lag] + constant      (k = 1 … N; of[k − lag] = 0 for k < lag)
+/// ```
+///
+/// `output[0]` keeps its initial value like every variable at `t_0`. The grid index counts
+/// points, not time, so the spacing of the grid does not enter. Only
+/// [`crate::transcribe::transcribe`] gives it meaning, and only with NODES = 2; a model solved
+/// as it is, [`crate::transcribe::replicate`] and the shooting residual refuse it.
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct Recurrence {
+    /// The variable the recurrence defines.
+    pub output: VariableId,
+    /// `(coefficient, lag ≥ 1, entity)` terms.
+    pub terms: Vec<(f64, usize, PinTarget)>,
+    /// Constant term.
+    pub constant: f64,
     /// Provenance (the object that asked for it).
     pub origin: Origin,
 }
@@ -385,6 +435,14 @@ pub struct Model {
     pub tables: Vec<crate::table::Table>,
     /// Complementarity conditions the solver must satisfy exactly (see [`Complementarity`]).
     pub complementarity: Vec<Complementarity>,
+    /// Sums over the copies of a replicated model (see [`RowSum`]).
+    pub row_sums: Vec<RowSum>,
+    /// Discrete-time recurrences on the grid of a time horizon (see [`Recurrence`]).
+    pub recurrences: Vec<Recurrence>,
+    /// Entities restricted to whole numbers (ADR-0017). A variable here is integer as it is; a
+    /// decision parameter's copies become integer variables in [`crate::transcribe`]. The
+    /// solver never relaxes them (gekko-rs-solvers `minlp`).
+    pub integers: Vec<PinTarget>,
 }
 
 impl Model {

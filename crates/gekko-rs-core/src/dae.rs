@@ -82,6 +82,18 @@ pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
             "shooting.complementarity",
         ));
     }
+    if !src.recurrences.is_empty() {
+        return Err(unsupported(
+            "discrete-time ARX models (arx) are defined on the grid points, not integrated",
+            "obj.arx",
+        ));
+    }
+    if !src.row_sums.is_empty() {
+        return Err(unsupported(
+            "a sum over data rows (vsum) has no meaning on a time horizon",
+            "obj.vsum",
+        ));
+    }
     let nv = src.variables.len();
     // A variable is differential if its derivative appears anywhere (also through an
     // intermediate), as the transcription decides.
