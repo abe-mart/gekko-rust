@@ -2846,19 +2846,22 @@ pub struct ShootingSettings {
     pub rtol: f64,
     /// Absolute tolerance of the adaptive integrators.
     pub atol: f64,
-    /// IMODE 8/9: the Lagrangian Hessian (`hessian bfgs|bfgs-dense|fd`).
+    /// IMODE 8/9: the Lagrangian Hessian (`hessian bfgs|bfgs-dense|fd`, or the default).
     pub hessian: ShootingHessian,
 }
 
 /// Lagrangian Hessian of the shooting NLP (shooting.md §5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShootingHessian {
-    /// `hessian bfgs` (default): the structured Hessian in multiple shooting (exact model
-    /// curvature, partitioned BFGS per interval), the dense BFGS in single shooting.
+    /// No `hessian` option: as `hessian bfgs`.
+    Default,
+    /// `hessian bfgs` (the default): the structured Hessian with partitioned BFGS integration
+    /// curvature in multiple shooting (shooting.md §5.3), the dense BFGS in single shooting.
     Bfgs,
     /// `hessian bfgs-dense`: damped BFGS dense on the nonlinear columns, in both methods.
     DenseBfgs,
-    /// `hessian fd`: finite differences of the exact Lagrangian gradient.
+    /// `hessian fd`: finite differences of the exact Lagrangian gradient (in multiple shooting,
+    /// the structured form of §5.4: the remedy for singular arcs).
     FiniteDifference,
 }
 
@@ -2871,7 +2874,7 @@ pub fn shooting_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Shootin
         integrator: "radau".into(),
         rtol: 1e-8,
         atol: 1e-10,
-        hessian: ShootingHessian::Bfgs,
+        hessian: ShootingHessian::Default,
     };
     for opt in &raw.solver_options {
         let words: Vec<&str> = opt.split_whitespace().collect();
