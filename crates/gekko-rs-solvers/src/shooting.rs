@@ -413,8 +413,8 @@ mod tests {
         shooting: Shooting,
     ) -> Result<Vec<f64>, IntegrationError> {
         let t = transcribe(src, time, 2).unwrap();
-        let lay = OcpLayout::new(src, &t, time);
         let dae = Dae::new(src).unwrap();
+        let lay = OcpLayout::new(src, &t, time, &dae.residual);
         let x0 = t.model.initial_point().unwrap();
         let p = t.model.parameter_point().unwrap();
         let d = DiffModel::new(CompiledModel::new(t.model).unwrap());
@@ -509,8 +509,8 @@ mod tests {
         });
         let src = b.finish();
         let t = transcribe(&src, &time, 2).unwrap();
-        let lay = OcpLayout::new(&src, &t, &time);
         let dae = Dae::new(&src).unwrap();
+        let lay = OcpLayout::new(&src, &t, &time, &dae.residual);
         let x0 = t.model.initial_point().unwrap();
         let p = t.model.parameter_point().unwrap();
         let d = DiffModel::new(CompiledModel::new(t.model).unwrap());

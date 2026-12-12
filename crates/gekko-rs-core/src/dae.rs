@@ -4,12 +4,15 @@
 //! A dynamic [`Model`] is the DAE `F(ẋ, x, z, p) = 0`. [`dae_residual`] turns it into a static
 //! model whose variables are, in order,
 //!
-//! - `S`: every original variable (differential states x and algebraic variables z, in the
-//!   original order),
+//! - `S`: every original variable that the equations determine (differential states x and
+//!   algebraic variables z, in the original order; [`DaeResidual::var_of`] maps back),
 //! - `D`: the time derivative of every differential variable, in the order of
 //!   [`DaeResidual::differential`],
 //! - `P`: every original parameter (fixed or decision), as a variable so that the Jacobian also
-//!   gives `∂F/∂p` for sensitivities,
+//!   gives `∂F/∂p` for sensitivities, followed by the *free variables*
+//!   ([`DaeResidual::free`]): algebraic variables that no equality determines (a parameter freed
+//!   with `m.free(p)`, a variable that only inequalities bound). They are inputs of the
+//!   integration, chosen by the optimizer in IMODE 8/9 (shooting.md §7, A-47).
 //!
 //! and whose constraints are the original equalities (the DAE, in declaration order) followed by
 //! the original inequalities (checked, not integrated). Objectives are left out; intermediates are
@@ -27,14 +30,19 @@ use crate::transcribe::{map_nodes, Leaves, ParamLeaf};
 pub struct DaeResidual {
     /// The static residual model (layout in the module docs).
     pub model: Model,
-    /// Number of original variables (block `S`).
+    /// Number of determined variables (block `S`).
     pub n_vars: usize,
-    /// Original indices of the differential variables (block `D` follows this order).
+    /// Original variable index of every `S` column (the identity when [`Self::free`] is empty).
+    pub var_of: Vec<usize>,
+    /// `S` indices of the differential variables (block `D` follows this order).
     pub differential: Vec<usize>,
-    /// Original indices of the algebraic variables.
+    /// `S` indices of the algebraic variables the equations determine.
     pub algebraic: Vec<usize>,
-    /// Number of original parameters (block `P`).
+    /// Number of inputs (block `P`): the original parameters, then the free variables.
     pub n_params: usize,
+    /// Original indices of the free variables, in the order of their `P` columns after the
+    /// original parameters.
+    pub free: Vec<usize>,
     /// Number of equality rows (the DAE); the inequality rows follow them.
     pub n_equations: usize,
     /// The original constraint of every residual row.
@@ -42,7 +50,7 @@ pub struct DaeResidual {
 }
 
 impl DaeResidual {
-    /// Column of original variable `i` (block `S`).
+    /// Column of `S` variable `i`.
     pub fn var_col(&self, i: usize) -> usize {
         i
     }
@@ -67,8 +75,10 @@ fn unsupported(msg: impl Into<String>, feature: &str) -> ModelError {
 }
 
 /// Build the point residual of `src`. Fails when the model holds something a time-stepping
-/// method cannot integrate: complementarity conditions, or a DAE that is not square (as many
-/// equalities as variables). Pins (`Model::pins`) never enter the point residual: they act on
+/// method cannot integrate: complementarity conditions, more equalities than variables, or
+/// equalities that do not determine every derivative and leave an equation unmatched. With
+/// fewer equalities than variables, a maximum matching of equalities to derivatives and
+/// algebraic variables decides which algebraic variables are free ([`free_variables`]). Pins (`Model::pins`) never enter the point residual: they act on
 /// the copies of the transcription, which the shooting methods handle
 /// (docs/numerical/shooting-pins.md); lowering rejects the ones they cannot (interior nodes).
 pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
@@ -104,10 +114,8 @@ pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
             is_diff[v.index()] = true;
         }
     }
-    let differential: Vec<usize> = (0..nv).filter(|&i| is_diff[i]).collect();
-    let algebraic: Vec<usize> = (0..nv).filter(|&i| !is_diff[i]).collect();
     let n_eq = src.constraints.values().filter(|c| c.is_equality()).count();
-    if n_eq != nv {
+    if n_eq > nv {
         return Err(Diagnostic::new(
             ErrorKind::InvalidModel,
             format!(
@@ -116,30 +124,36 @@ pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
         )
         .into());
     }
+    let free = if n_eq < nv {
+        free_variables(src, &is_diff)?
+    } else {
+        Vec::new()
+    };
+    let mut is_free = vec![false; nv];
+    for &i in &free {
+        is_free[i] = true;
+    }
+    let var_of: Vec<usize> = (0..nv).filter(|&i| !is_free[i]).collect();
+    let differential: Vec<usize> = (0..var_of.len()).filter(|&s| is_diff[var_of[s]]).collect();
+    let algebraic: Vec<usize> = (0..var_of.len()).filter(|&s| !is_diff[var_of[s]]).collect();
 
     let mut b = ModelBuilder::new();
     for t in &src.tables {
         b.add_table(t.clone());
     }
-    let var: Vec<VariableId> = src
-        .variables
-        .values()
-        .map(|v| {
-            let x0 = match &v.initial {
-                crate::model::Values::Scalar(x) => *x,
-                crate::model::Values::Trajectory(xs) => xs.first().copied().unwrap_or(0.0),
-            };
-            b.variable(v.name.clone(), x0, None, None)
-        })
-        .collect();
+    let first = |v: &crate::model::Values| match v {
+        crate::model::Values::Scalar(x) => *x,
+        crate::model::Values::Trajectory(xs) => xs.first().copied().unwrap_or(0.0),
+    };
+    let vars = src.variables.as_slice();
+    let mut var: Vec<VariableId> = vec![VariableId(0); nv];
+    for &i in &var_of {
+        var[i] = b.variable(vars[i].name.clone(), first(&vars[i].initial), None, None);
+    }
     let mut deriv: Vec<Option<VariableId>> = vec![None; nv];
-    for &i in &differential {
-        deriv[i] = Some(b.variable(
-            format!("$d({})", src.variables.as_slice()[i].name),
-            0.0,
-            None,
-            None,
-        ));
+    for &s in &differential {
+        let i = var_of[s];
+        deriv[i] = Some(b.variable(format!("$d({})", vars[i].name), 0.0, None, None));
     }
     let param: Vec<ParamLeaf> = src
         .parameters
@@ -152,6 +166,9 @@ pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
             ParamLeaf::Decision(b.variable(p.name.clone(), v0, None, None))
         })
         .collect();
+    for &i in &free {
+        var[i] = b.variable(vars[i].name.clone(), first(&vars[i].initial), None, None);
+    }
     let roots: Vec<ExprId> = src
         .constraints
         .values()
@@ -184,13 +201,132 @@ pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
     }
     Ok(DaeResidual {
         model: b.finish(),
-        n_vars: nv,
+        n_vars: var_of.len(),
+        var_of,
         differential,
         algebraic,
-        n_params: src.parameters.len(),
+        n_params: src.parameters.len() + free.len(),
+        free,
         n_equations: n_eq,
         rows,
     })
+}
+
+/// The algebraic variables of `src` that its equalities leave free, in original order.
+///
+/// Unknowns of a point of the DAE are the derivatives of the differential variables and the
+/// algebraic variables; an equality depends on those whose leaves it reaches (through
+/// intermediates too). A maximum bipartite matching of equalities to unknowns by augmenting
+/// paths (Duff 1981; Pantelides 1988 uses the same assignment for DAE structure), trying
+/// derivatives first and then algebraic variables in declaration order, assigns each equality
+/// the unknown it determines. Every equality and every derivative must be matched (otherwise
+/// the system is structurally singular: a higher-index DAE or redundant equations); the
+/// algebraic variables left unmatched are free.
+pub fn free_variables(src: &Model, is_diff: &[bool]) -> Result<Vec<usize>, ModelError> {
+    let nv = src.variables.len();
+    let nodes = src.exprs.nodes();
+    // Unknown u: derivative of v is u = v, algebraic v is u = v as well (a variable is one or
+    // the other), so unknowns are indexed by variable.
+    let eqs: Vec<ExprId> = src
+        .constraints
+        .values()
+        .filter(|c| c.is_equality())
+        .map(|c| c.expr)
+        .collect();
+    let mut adj: Vec<Vec<usize>> = Vec::with_capacity(eqs.len());
+    let mut stamp = vec![usize::MAX; nodes.len()];
+    for (e, &root) in eqs.iter().enumerate() {
+        let mut seen = vec![false; nv];
+        let mut stack = vec![root];
+        stamp[root.index()] = e;
+        let mut cols = Vec::new();
+        while let Some(x) = stack.pop() {
+            let node = nodes[x.index()];
+            let hit = match node {
+                Node::Deriv(v) if is_diff[v.index()] => Some(v.index()),
+                Node::Var(v) if !is_diff[v.index()] => Some(v.index()),
+                _ => None,
+            };
+            if let Some(v) = hit {
+                if !seen[v] {
+                    seen[v] = true;
+                    cols.push(v);
+                }
+            }
+            for c in node.children().into_iter().flatten() {
+                if stamp[c.index()] != e {
+                    stamp[c.index()] = e;
+                    stack.push(c);
+                }
+            }
+        }
+        cols.sort_unstable();
+        adj.push(cols);
+    }
+    let mut col_adj: Vec<Vec<usize>> = vec![Vec::new(); nv];
+    for (e, cols) in adj.iter().enumerate() {
+        for &v in cols {
+            col_adj[v].push(e);
+        }
+    }
+    let mut eq_of: Vec<Option<usize>> = vec![None; nv];
+    let mut col_of_eq: Vec<Option<usize>> = vec![None; eqs.len()];
+    fn augment(
+        v: usize,
+        col_adj: &[Vec<usize>],
+        eq_of: &mut [Option<usize>],
+        col_of_eq: &mut [Option<usize>],
+        visited: &mut [bool],
+    ) -> bool {
+        for &e in &col_adj[v] {
+            if visited[e] {
+                continue;
+            }
+            visited[e] = true;
+            let free_eq = match col_of_eq[e] {
+                None => true,
+                Some(u) => augment(u, col_adj, eq_of, col_of_eq, visited),
+            };
+            if free_eq {
+                col_of_eq[e] = Some(v);
+                eq_of[v] = Some(e);
+                return true;
+            }
+        }
+        false
+    }
+    let order = (0..nv)
+        .filter(|&v| is_diff[v])
+        .chain((0..nv).filter(|&v| !is_diff[v]));
+    for v in order {
+        let mut visited = vec![false; eqs.len()];
+        augment(v, &col_adj, &mut eq_of, &mut col_of_eq, &mut visited);
+    }
+    let name = |v: usize| src.variables.as_slice()[v].name.clone();
+    if let Some(v) = (0..nv).find(|&v| is_diff[v] && eq_of[v].is_none()) {
+        return Err(Diagnostic::new(
+            ErrorKind::InvalidModel,
+            format!(
+                "no equation determines the derivative of '{}' once the others are assigned: the model is not an index-1 DAE and cannot be integrated",
+                name(v)
+            ),
+        )
+        .entity(name(v))
+        .into());
+    }
+    if let Some(e) = col_of_eq.iter().position(|c| c.is_none()) {
+        return Err(Diagnostic::new(
+            ErrorKind::InvalidModel,
+            format!(
+                "equation {} determines no variable that the others leave open: the equations are structurally singular and cannot be integrated",
+                e + 1
+            ),
+        )
+        .into());
+    }
+    Ok((0..nv)
+        .filter(|&v| !is_diff[v] && eq_of[v].is_none())
+        .collect())
 }
 
 #[cfg(test)]
@@ -237,13 +373,86 @@ mod tests {
     }
 
     #[test]
-    fn a_non_square_model_is_rejected() {
+    fn a_variable_no_equation_determines_is_a_free_input() {
+        // x' = x + y with y in no equation: y is free, an input after the parameters.
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let y = b.variable("y", 0.5, None, None);
+        let k = b.parameter("k", 2.0, None, None);
+        let dx = b.deriv(x);
+        let (xe, ye, ke) = (b.var(x), b.var(y), b.param(k));
+        let xy = b.add(xe, ye);
+        let rhs = b.mul(ke, xy);
+        b.equal(dx, rhs, origin("ode", None));
+        let r = dae_residual(&b.finish()).unwrap();
+        assert_eq!(r.free, vec![1]);
+        assert_eq!(r.var_of, vec![0]);
+        assert_eq!((r.n_vars, r.n_params), (1, 2));
+        assert_eq!(r.differential, vec![0]);
+        assert!(r.algebraic.is_empty());
+        // columns: x, x', k, y
+        let c = CompiledModel::new(r.model.clone()).unwrap();
+        let f = c.evaluate_constraints(&[1.0, 4.0, 2.0, 0.5], &[]).unwrap();
+        assert!((f[0] - 1.0).abs() < 1e-14);
+    }
+
+    #[test]
+    fn the_matching_frees_what_the_equations_leave_open() {
+        // Energy_Dispatch storage model: s' = store - recover/0.7, a = s_out - s_in,
+        // store = a + s_in, recover = s_out - a. Five unknowns (s', store, s_in, recover,
+        // s_out) and four equations: the matching in declaration order leaves s_out free.
+        let mut b = ModelBuilder::new();
+        let s = b.variable("s", 0.0, None, None);
+        let store = b.variable("store", 0.0, None, None);
+        let s_in = b.variable("s_in", 0.0, Some(0.0), None);
+        let recover = b.variable("recover", 0.0, None, None);
+        let s_out = b.variable("s_out", 0.0, Some(0.0), None);
+        let a = b.parameter("a", 1.0, None, None);
+        let ds = b.deriv(s);
+        let (st, si, re, so, ae) = (
+            b.var(store),
+            b.var(s_in),
+            b.var(recover),
+            b.var(s_out),
+            b.param(a),
+        );
+        let eta = b.num(0.7);
+        let rq = b.div(re, eta);
+        let rhs = b.sub(st, rq);
+        b.equal(ds, rhs, origin("s", None));
+        let d = b.sub(so, si);
+        b.equal(ae, d, origin("balance", None));
+        let st_rhs = b.add(ae, si);
+        b.equal(st, st_rhs, origin("store", None));
+        let re_rhs = b.sub(so, ae);
+        b.equal(re, re_rhs, origin("recover", None));
+        let src = b.finish();
+        let r = dae_residual(&src).unwrap();
+        assert_eq!(r.free, vec![4]);
+        assert_eq!(r.var_of, vec![0, 1, 2, 3]);
+        assert_eq!(r.n_params, 2);
+    }
+
+    #[test]
+    fn a_structurally_singular_model_is_rejected() {
+        // x' = 1 and x' = 2 with y free: two equations for one derivative.
         let mut b = ModelBuilder::new();
         let x = b.variable("x", 1.0, None, None);
         let _y = b.variable("y", 1.0, None, None);
+        let _z = b.variable("z", 1.0, None, None);
         let dx = b.deriv(x);
-        let xe = b.var(x);
-        b.equal(dx, xe, origin("ode", None));
+        let (one, two) = (b.num(1.0), b.num(2.0));
+        b.equal(dx, one, origin("a", None));
+        b.equal(dx, two, origin("b", None));
+        let e = dae_residual(&b.finish()).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        // More equalities than variables stays an error.
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let dx = b.deriv(x);
+        let (one, two) = (b.num(1.0), b.num(2.0));
+        b.equal(dx, one, origin("a", None));
+        b.equal(dx, two, origin("b", None));
         let e = dae_residual(&b.finish()).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);
     }

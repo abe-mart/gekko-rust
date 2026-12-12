@@ -77,12 +77,20 @@ pub struct OcpLayout {
 }
 
 impl OcpLayout {
-    /// The layout of `t`, the transcription of `src` on `time` with NODES = 2.
-    pub fn new(src: &gekko_rs_core::Model, t: &Transcription, time: &[f64]) -> Self {
+    /// The layout of `t`, the transcription of `src` on `time` with NODES = 2, for the point
+    /// residual `r` of `src`. Grid rows follow `r`'s `S` columns; the inputs are `src`'s
+    /// parameters followed by `r.free`, the free variables, whose grid copies are decisions held
+    /// over the interval they end, as an MV (shooting.md §7, A-47).
+    pub fn new(
+        src: &gekko_rs_core::Model,
+        t: &Transcription,
+        time: &[f64],
+        r: &gekko_rs_core::dae::DaeResidual,
+    ) -> Self {
         let idx = |v: &[gekko_rs_core::ids::VariableId]| -> Vec<usize> {
             v.iter().map(|i| i.index()).collect()
         };
-        let inputs = (0..src.parameters.len())
+        let mut inputs: Vec<Vec<InputSource>> = (0..src.parameters.len())
             .map(|q| {
                 (0..time.len())
                     .map(|k| match &t.decisions[q] {
@@ -92,19 +100,28 @@ impl OcpLayout {
                     .collect()
             })
             .collect();
-        let decision = |f: fn(&DecisionSpec) -> bool| -> Vec<bool> {
+        for &i in &r.free {
+            inputs.push(
+                t.variables[i]
+                    .iter()
+                    .map(|v| InputSource::Variable(v.index()))
+                    .collect(),
+            );
+        }
+        let decision = |f: fn(&DecisionSpec) -> bool, free: bool| -> Vec<bool> {
             src.parameters
                 .values()
                 .map(|q| matches!(&q.role, ParameterRole::Decision(d) if f(d)))
+                .chain(r.free.iter().map(|_| free))
                 .collect()
         };
         Self {
             time: time.to_vec(),
-            var_grid: t.variables.iter().map(|v| idx(v)).collect(),
-            deriv_grid: t.derivatives.iter().map(|v| idx(v)).collect(),
+            var_grid: r.var_of.iter().map(|&i| idx(&t.variables[i])).collect(),
+            deriv_grid: r.var_of.iter().map(|&i| idx(&t.derivatives[i])).collect(),
             inputs,
-            linear: decision(|d| d.linear),
-            hold_end: decision(|d| !d.linear && d.kind == DecisionKind::Piecewise),
+            linear: decision(|d| d.linear, false),
+            hold_end: decision(|d| !d.linear && d.kind == DecisionKind::Piecewise, true),
             dae_rows: t.dae_rows.iter().map(|r| r.index()).collect(),
         }
     }
@@ -1643,8 +1660,8 @@ mod tests {
         hess: HessianMode,
     ) -> Vec<f64> {
         let t = transcribe(src, time, 2).unwrap();
-        let lay = OcpLayout::new(src, &t, time);
         let dae = Dae::new(src).unwrap();
+        let lay = OcpLayout::new(src, &t, time, &dae.residual);
         let x0 = t.model.initial_point().unwrap();
         let p = t.model.parameter_point().unwrap();
         let d = DiffModel::new(CompiledModel::new(t.model).unwrap());
@@ -1775,8 +1792,8 @@ mod tests {
 
     fn fixture(src: &Model, time: &[f64]) -> Fx {
         let t = transcribe(src, time, 2).unwrap();
-        let lay = OcpLayout::new(src, &t, time);
         let dae = Dae::new(src).unwrap();
+        let lay = OcpLayout::new(src, &t, time, &dae.residual);
         let x0 = t.model.initial_point().unwrap();
         let p = t.model.parameter_point().unwrap();
         let d = DiffModel::new(CompiledModel::new(t.model.clone()).unwrap());
@@ -2164,6 +2181,68 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// `x' = −x + v`, `y = x²`, with `v` a variable that no equation determines (bounded by
+    /// `v ≤ 1.5` as an inequality and `v ≥ −2` as a bound), objective
+    /// `Σ_k 0.01 v_k² + (x_k − 1)²`.
+    fn free_input() -> Model {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let v = b.variable("v", 0.0, Some(-2.0), None);
+        let (dx, ex, ey, ev) = (b.deriv(x), b.var(x), b.var(y), b.var(v));
+        let nx = b.neg(ex);
+        let rhs = b.add(nx, ev);
+        b.equal(dx, rhs, origin("x", None));
+        let x2 = b.mul(ex, ex);
+        b.equal(ey, x2, origin("y", None));
+        let cap = b.num(1.5);
+        b.less_equal(ev, cap, origin("cap", None));
+        let w = b.num(0.01);
+        let v2 = b.mul(ev, ev);
+        let a = b.mul(w, v2);
+        let one = b.num(1.0);
+        let e = b.sub(ex, one);
+        let e2 = b.mul(e, e);
+        let o = b.add(a, e2);
+        b.objective(o, Sense::Minimize, origin("cost", None));
+        b.finish()
+    }
+
+    #[test]
+    fn free_variables_are_held_decisions() {
+        let time = grid(5, 0.2);
+        let src = free_input();
+        let fx = fixture(&src, &time);
+        assert_eq!(fx.dae.residual.free, vec![2]);
+        assert!(fx.lay.hold_end[0]);
+        // Lobatto: T solved with the DAE eliminated, so the simultaneous solution and its
+        // multipliers.
+        let reference = simultaneous(&fx);
+        let close = |a: f64, b: f64| (a - b).abs() <= 1e-5 * (1.0 + b.abs());
+        for shooting in [Shooting::Single, Shooting::Multiple] {
+            let r = shoot(&fx, Method::Collocation(2), shooting);
+            let rep = &r.report;
+            assert!(close(rep.objective, reference.objective), "{shooting:?}");
+            for (q, (a, b)) in rep.lambda.iter().zip(&reference.lambda).enumerate() {
+                let label = &fx.t.model.constraints.as_slice()[q].origin.label;
+                assert!(close(*a, *b), "{shooting:?} λ[{label}] {a} vs {b}");
+            }
+            assert!(rep.dual_infeasibility < 1e-6, "{shooting:?}");
+        }
+        // Radau: v_k acts over (t_{k−1}, t_k], so x_k = v_k + (x_{k−1} − v_k) e^{−h}.
+        let xs: Vec<usize> = fx.t.variables[0].iter().map(|v| v.index()).collect();
+        let vs: Vec<usize> = fx.t.variables[2].iter().map(|v| v.index()).collect();
+        for shooting in [Shooting::Single, Shooting::Multiple] {
+            let r = shoot(&fx, Method::Radau, shooting);
+            let x = &r.report.x;
+            assert!(x[vs[1]] > 1.5 - 1e-6, "the cap is active first");
+            for k in 1..time.len() {
+                let e = x[vs[k]] + (x[xs[k - 1]] - x[vs[k]]) * (-0.2f64).exp();
+                assert!((x[xs[k]] - e).abs() < 1e-8, "{shooting:?} k={k}");
             }
         }
     }

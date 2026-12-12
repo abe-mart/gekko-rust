@@ -418,7 +418,7 @@ fn bvp_plan(
     opts: IntegratorOptions,
 ) -> Result<Option<BvpPlan>, CoreError> {
     let t2 = gekko_rs_core::transcribe::transcribe(lowered, time, 2)?;
-    let layout = OcpLayout::new(lowered, &t2, time);
+    let layout = OcpLayout::new(lowered, &t2, time, &dae.residual);
     let x0 = t2.model.initial_point().unwrap_or_default();
     let p0 = t2.model.parameter_point().unwrap_or_default();
     let grid = |a: &[Vec<gekko_rs_core::ids::VariableId>],
@@ -1356,7 +1356,7 @@ impl PyCompiledModel {
                         let cs = PyDict::new(py);
                         for (a, &i) in plan.dae.residual.differential.iter().enumerate() {
                             let row: Vec<f64> = costates.iter().map(|c| c[a]).collect();
-                            cs.set_item(&dy.variables[i].0, row)?;
+                            cs.set_item(&dy.variables[plan.dae.residual.var_of[i]].0, row)?;
                         }
                         d.set_item("costates", cs)?;
                     }
@@ -1546,9 +1546,15 @@ fn compile_raw(
                     "lobatto" => Method::Collocation(*nodes),
                     _ => Method::Radau,
                 };
+                let layout = OcpLayout::new(
+                    &lowered,
+                    &t,
+                    raw.time.as_deref().unwrap_or_default(),
+                    &dae.residual,
+                );
                 ocp = Some(OcpPlan {
                     dae,
-                    layout: OcpLayout::new(&lowered, &t, raw.time.as_deref().unwrap_or_default()),
+                    layout,
                     opts: IntegratorOptions {
                         method,
                         rtol: set.rtol,
@@ -1571,6 +1577,27 @@ fn compile_raw(
             if imode(&raw) == 7 {
                 let set = shooting_settings(&raw, &mut Vec::new());
                 let dae = Dae::new(&lowered).map_err(|e| model_error_to_py(py, &e))?;
+                if let Some(&i) = dae.residual.free.first() {
+                    // IMODE 7 has no degrees of freedom (A-47): a free variable has no value.
+                    let names: Vec<String> = dae
+                        .residual
+                        .free
+                        .iter()
+                        .map(|&v| format!("'{}'", lowered.variables.as_slice()[v].name))
+                        .collect();
+                    let e: CoreError = Diagnostic::new(
+                        ErrorKind::UnsupportedFeature,
+                        format!(
+                            "IMODE 7 has no degrees of freedom, but no equation determines {} (a parameter freed with m.free, or a variable only inequalities bound)",
+                            names.join(", ")
+                        ),
+                    )
+                    .feature("shooting.free_variable")
+                    .entity(lowered.variables.as_slice()[i].name.clone())
+                    .remedy("add the equation that determines it, fix it, or solve with IMODE 9 to choose it")
+                    .into();
+                    return Err(model_error_to_py(py, &e));
+                }
                 let nodes = raw
                     .global_options
                     .get("NODES")
