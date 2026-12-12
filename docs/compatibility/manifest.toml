@@ -1027,6 +1027,7 @@ tests = [
   "tests/python/test_sequential.py::test_imode7_boundary_value_problem",
   "tests/python/test_sequential.py::test_imode7_boundary_value_lobatto_is_imode4",
   "tests/python/test_sequential.py::test_imode7_pins_must_match_freed_values",
+  "tests/python/test_sequential.py::test_imode7_free_variable_is_rejected",
   "crates/gekko-rs-solvers/src/shooting.rs::bvp_free_initial_fix_algebraic",
   "crates/gekko-rs-solvers/src/shooting.rs::bvp_dof_mismatch_is_not_square",
   "crates/gekko-rs-solvers/src/shooting.rs::bvp_singular_is_reported",
@@ -1036,7 +1037,7 @@ tests = [
   "crates/gekko-rs-solvers/src/integrate.rs::index1_dae_has_its_closed_form",
   "crates/gekko-rs-solvers/src/shooting.rs::single_and_multiple_shooting_agree_with_the_closed_form",
 ]
-limitations = "Integrated by single (default) or multiple shooting with adaptive Radau IIA (default), RK45, or GEKKO's collocation stepped per interval ('integrator lobatto', APMonitor's IMODE 7 values) via m.solver_options (A-35, shooting.md). Adaptive results are the ODE solution, so they differ from APMonitor's by its collocation error; algebraic values at t_0 are made consistent. Bounds and inequalities are checked, not imposed. Freed values (free_initial) with as many values fixed after t_0, ties and periodic rows are a boundary-value problem solved by Newton on the shooting unknowns (A-46, shooting-pins.md §4); unequal counts are rejected (shooting.pins_dof), as are pins at interior collocation nodes (shooting.interior_pin) and pwl of a free input"
+limitations = "Integrated by single (default) or multiple shooting with adaptive Radau IIA (default), RK45, or GEKKO's collocation stepped per interval ('integrator lobatto', APMonitor's IMODE 7 values) via m.solver_options (A-35, shooting.md). Adaptive results are the ODE solution, so they differ from APMonitor's by its collocation error; algebraic values at t_0 are made consistent. Bounds and inequalities are checked, not imposed. Freed values (free_initial) with as many values fixed after t_0, ties and periodic rows are a boundary-value problem solved by Newton on the shooting unknowns (A-46, shooting-pins.md §4); unequal counts are rejected (shooting.pins_dof), as are pins at interior collocation nodes (shooting.interior_pin), variables that no equation determines (shooting.free_variable, A-47) and pwl of a free input"
 
 [[feature]]
 id = "imode.8"
@@ -1049,9 +1050,11 @@ tests = [
   "tests/python/test_sequential.py::test_imode8_lobatto_is_the_imode5_estimate",
   "tests/python/test_sequential.py::test_imode8_free_initial_state",
   "tests/python/test_sequential.py::test_imode8_free_initial_lobatto_is_imode5",
+  "tests/python/test_sequential.py::test_imode8_freed_parameter_recovers_the_rate",
+  "tests/python/test_sequential.py::test_imode8_freed_parameter_lobatto_is_imode5",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::estimation_recovers_the_rate_of_exact_data",
 ]
-limitations = "The IMODE 5 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting with Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 5's estimate) via m.solver_options (A-36, shooting.md §5). BFGS Hessian, dense on the nonlinear columns ('hessian fd' for finite differences). Values fixed at grid points, connections, periodic objects and free_initial are kept as rows or fixed columns (A-46, shooting-pins.md); pins at interior collocation nodes are rejected (shooting.interior_pin). Constraint and bound multipliers of the IMODE 5/6 problem and costates (m._rust_result.costates) are recovered after the solve (shooting-pins.md §5). Complementarity rejected"
+limitations = "The IMODE 5 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting with Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 5's estimate) via m.solver_options (A-36, shooting.md §5). BFGS Hessian, dense on the nonlinear columns ('hessian fd' for finite differences). Values fixed at grid points, connections, periodic objects and free_initial are kept as rows or fixed columns (A-46, shooting-pins.md); pins at interior collocation nodes are rejected (shooting.interior_pin). Constraint and bound multipliers of the IMODE 5/6 problem and costates (m._rust_result.costates) are recovered after the solve (shooting-pins.md §5). Variables that no equation determines (m.free on a Param, Vars only inequalities bound) are decisions held over the step they end (A-47, shooting.md §8). Complementarity rejected"
 
 [[feature]]
 id = "imode.9"
@@ -1069,6 +1072,10 @@ tests = [
   "tests/python/test_sequential.py::test_imode9_multipliers_equal_imode6_and_apmonitor",
   "tests/python/test_sequential.py::test_interior_pin_is_rejected",
   "tests/python/test_sequential.py::test_a_tie_of_an_fv_to_itself_is_dropped",
+  "tests/python/test_sequential.py::test_imode9_free_variable_lobatto_equals_imode6",
+  "tests/python/test_sequential.py::test_imode9_free_variable_is_held_like_an_mv",
+  "crates/gekko-rs-solvers/src/shooting_ocp.rs::free_variables_are_held_decisions",
+  "crates/gekko-rs-core/src/dae.rs::the_matching_frees_what_the_equations_leave_open",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::collocation_steps_give_the_simultaneous_solution",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::pinned_terminal_state_lq",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::pinned_rows_and_columns",
@@ -1078,7 +1085,7 @@ tests = [
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::periodic_lq_closed_form",
   "crates/gekko-rs-solvers/src/shooting_ocp.rs::costates_consistent_with_mu_radau",
 ]
-limitations = "The IMODE 6 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting; an MV move u_k acts over (t_{k-1}, t_k] (A-36). Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 6's solution) via m.solver_options. BFGS Hessian, dense on the nonlinear columns ('hessian fd' for finite differences). Values fixed at grid points, connections, periodic objects and free_initial are kept as rows or fixed columns (A-46, shooting-pins.md); pins at interior collocation nodes are rejected (shooting.interior_pin). Constraint and bound multipliers of the IMODE 5/6 problem and costates (m._rust_result.costates) are recovered after the solve (shooting-pins.md §5). Complementarity rejected"
+limitations = "The IMODE 6 problem on the grid points (NODES = 2 for the objective), solved by multiple (default) or single shooting; an MV move u_k acts over (t_{k-1}, t_k] (A-36). Radau IIA, RK45 or GEKKO's collocation steps ('integrator lobatto' = IMODE 6's solution) via m.solver_options. BFGS Hessian, dense on the nonlinear columns ('hessian fd' for finite differences). Values fixed at grid points, connections, periodic objects and free_initial are kept as rows or fixed columns (A-46, shooting-pins.md); pins at interior collocation nodes are rejected (shooting.interior_pin). Constraint and bound multipliers of the IMODE 5/6 problem and costates (m._rust_result.costates) are recovered after the solve (shooting-pins.md §5). Variables that no equation determines (m.free on a Param, Vars only inequalities bound) are decisions held over the step they end (A-47, shooting.md §8). Complementarity rejected"
 
 # ======================================================================
 # Global options (contracts §9, spec §11.2). Defaults when None live in APMonitor: record default_source per option.

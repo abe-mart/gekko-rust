@@ -695,6 +695,9 @@ def _solve_free(kind, imode, options=()):
 def test_imode9_free_variable_lobatto_equals_imode6(no_apmonitor, ext, kind, shooting):
     m9, v9, x9 = _solve_free(kind, 9, ["integrator lobatto", f"shooting {shooting}"])
     m6, v6, x6 = _solve_free(kind, 6)
+    name = "p1" if kind == "param" else "v2"
+    notes = m9._rust_result.notes
+    assert any(f"no equation determines '{name}'" in n for n in notes), notes
     assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-7
     assert np.allclose(v9[1:], v6[1:], atol=1e-5) and np.allclose(x9, x6, atol=1e-6)
     no_apmonitor.assert_clean(m9)

@@ -12,7 +12,7 @@
 //!   gives `∂F/∂p` for sensitivities, followed by the *free variables*
 //!   ([`DaeResidual::free`]): algebraic variables that no equality determines (a parameter freed
 //!   with `m.free(p)`, a variable that only inequalities bound). They are inputs of the
-//!   integration, chosen by the optimizer in IMODE 8/9 (shooting.md §7, A-47).
+//!   integration, chosen by the optimizer in IMODE 8/9 (shooting.md §8, A-47).
 //!
 //! and whose constraints are the original equalities (the DAE, in declaration order) followed by
 //! the original inequalities (checked, not integrated). Objectives are left out; intermediates are

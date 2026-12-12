@@ -1552,6 +1552,18 @@ fn compile_raw(
                     raw.time.as_deref().unwrap_or_default(),
                     &dae.residual,
                 );
+                if !dae.residual.free.is_empty() {
+                    let names: Vec<String> = dae
+                        .residual
+                        .free
+                        .iter()
+                        .map(|&v| format!("'{}'", lowered.variables.as_slice()[v].name))
+                        .collect();
+                    notes.push(format!(
+                        "no equation determines {}: chosen at each grid point and held over the step it ends (A-47)",
+                        names.join(", ")
+                    ));
+                }
                 ocp = Some(OcpPlan {
                     dae,
                     layout,

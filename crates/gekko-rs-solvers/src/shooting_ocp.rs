@@ -80,7 +80,7 @@ impl OcpLayout {
     /// The layout of `t`, the transcription of `src` on `time` with NODES = 2, for the point
     /// residual `r` of `src`. Grid rows follow `r`'s `S` columns; the inputs are `src`'s
     /// parameters followed by `r.free`, the free variables, whose grid copies are decisions held
-    /// over the interval they end, as an MV (shooting.md §7, A-47).
+    /// over the interval they end, as an MV (shooting.md §8, A-47).
     pub fn new(
         src: &gekko_rs_core::Model,
         t: &Transcription,
