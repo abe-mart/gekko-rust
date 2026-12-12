@@ -585,11 +585,68 @@ pub fn integrate_interval(
     opts: &IntegratorOptions,
     sens: bool,
 ) -> Result<Interval, IntegrationError> {
+    let all: Vec<usize> = (0..dae.nd() + 2 * dae.residual.n_params).collect();
     let mut st = Stepper {
         dae,
         ws: dae.workspace(),
     };
-    st.interval(t0, t1, x, w, h, p0, p1, linear, opts, sens)
+    st.interval(
+        t0,
+        t1,
+        x,
+        w,
+        h,
+        p0,
+        p1,
+        linear,
+        opts,
+        sens.then_some(&all[..]),
+    )
+}
+
+/// [`integrate_interval`] with sensitivities (when `active` is given) only along the directions
+/// `active` of `θ` (indices into `[x(t_{k−1}), inputs at t_{k−1}, inputs at t_k]`). The result has all
+/// `nd + 2 np` columns, zero outside `active`: a direction the caller does not need (a fixed
+/// start state, a fixed input) costs nothing (shooting-pins.md §3.5).
+#[allow(clippy::too_many_arguments)]
+pub fn integrate_interval_along(
+    dae: &Dae,
+    t0: f64,
+    t1: f64,
+    x: &[f64],
+    w: &[f64],
+    h: f64,
+    p0: &[f64],
+    p1: &[f64],
+    linear: &[bool],
+    opts: &IntegratorOptions,
+    active: Option<&[usize]>,
+) -> Result<Interval, IntegrationError> {
+    let mut st = Stepper {
+        dae,
+        ws: dae.workspace(),
+    };
+    st.interval(t0, t1, x, w, h, p0, p1, linear, opts, active)
+}
+
+/// Columns `sel` of the row-major `rows × full` matrix `m`.
+fn pick(m: &[f64], rows: usize, full: usize, sel: &[usize]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(rows * sel.len());
+    for r in 0..rows {
+        out.extend(sel.iter().map(|&c| m[r * full + c]));
+    }
+    out
+}
+
+/// The row-major `rows × sel.len()` matrix `m` spread to `full` columns, zero elsewhere.
+fn spread(m: &[f64], rows: usize, full: usize, sel: &[usize]) -> Vec<f64> {
+    let mut out = vec![0.0; rows * full];
+    for r in 0..rows {
+        for (a, &c) in sel.iter().enumerate() {
+            out[r * full + c] = m[r * sel.len() + a];
+        }
+    }
+    out
 }
 
 impl Stepper<'_> {
@@ -605,19 +662,26 @@ impl Stepper<'_> {
         p1: &[f64],
         linear: &[bool],
         opts: &IntegratorOptions,
-        sens: bool,
+        active: Option<&[usize]>,
     ) -> Result<Interval, IntegrationError> {
         let dae = self.dae;
         let (nd, na, np) = (dae.nd(), dae.na(), dae.residual.n_params);
         let m = nd + na;
-        let nt = nd + 2 * np;
+        let sens = active.is_some();
+        // Tangents carry only the active directions of θ (all of them without a selection).
+        let full = nd + 2 * np;
+        let sel: &[usize] = active.unwrap_or(&[]);
+        let nt = sel.len();
+        let input_tangent = |np: usize, nd: usize, linear: &[bool], f: f64, end: bool| {
+            pick(&input_tangent(np, nd, linear, f, end), np, full, sel)
+        };
         let fail = |t: f64, message: String| IntegrationError { t, message };
         let len = t1 - t0;
         // Tangent of x with respect to θ, starting at [I 0 0].
         let mut tan = vec![0.0; if sens { nd * nt } else { 0 }];
-        if sens {
-            for l in 0..nd {
-                tan[l * nt + l] = 1.0;
+        for (c, &t) in sel.iter().enumerate() {
+            if t < nd {
+                tan[t * nt + c] = 1.0;
             }
         }
         let tight = Newton {
@@ -665,7 +729,10 @@ impl Stepper<'_> {
                     .irk_sens(&nc, x_start, len, &params, &step.w, &tan, &dp, nt)
                     .map_err(|e| fail(t0, e))?;
                 advance_tangent(&mut tan, &dw, &nc[s - 1], len, nd, m, nt);
-                Some((tan, dw[(s - 1) * m * nt..s * m * nt].to_vec()))
+                Some((
+                    spread(&tan, nd, full, sel),
+                    spread(&dw[(s - 1) * m * nt..s * m * nt], m, full, sel),
+                ))
             } else {
                 None
             };
@@ -851,7 +918,7 @@ impl Stepper<'_> {
                     nt,
                 )
                 .map_err(|e| fail(t1, e))?;
-            Some((tan, dw))
+            Some((spread(&tan, nd, full, sel), spread(&dw, m, full, sel)))
         } else {
             None
         };
@@ -971,7 +1038,7 @@ pub fn simulate(
             &p_at(k),
             linear,
             opts,
-            false,
+            None,
         )?;
         steps += iv.steps;
         rejected += iv.rejected;

@@ -1091,6 +1091,7 @@ impl PyCompiledModel {
                 linear_solver,
             };
             let mut stats = None;
+            let mut costates: Vec<Vec<f64>> = Vec::new();
             let mut minlp: Option<MinlpStats> = None;
             let r = match &self.ocp {
                 None if !self.diff.compiled().model().integers.is_empty() => {
@@ -1104,7 +1105,7 @@ impl PyCompiledModel {
                     .allow_threads(|| gekko_rs_solvers::solve_from(&self.diff, &x, &p, &opts))
                     .map_err(|e| model_error_to_py(py, &e))?,
                 Some(plan) => {
-                    let (r, st) = py
+                    let out = py
                         .allow_threads(|| {
                             solve_shooting(
                                 &self.diff,
@@ -1119,8 +1120,9 @@ impl PyCompiledModel {
                             )
                         })
                         .map_err(|e| model_error_to_py(py, &e))?;
-                    stats = Some(st);
-                    r
+                    stats = Some(out.stats);
+                    costates = out.costates;
+                    out.report
                 }
             };
             let (status, detail) = match &r.status {
@@ -1195,6 +1197,18 @@ impl PyCompiledModel {
                 info.set_item("rejected", st.rejected)?;
                 info.set_item("integrations", st.integrations)?;
                 d.set_item("integrator", info)?;
+                // Costates of the problem solved (shooting-pins.md §5), per differential
+                // variable on t_0 … t_N.
+                if let Some(dy) = &self.dynamic {
+                    if !costates.is_empty() {
+                        let cs = PyDict::new(py);
+                        for (a, &i) in plan.dae.residual.differential.iter().enumerate() {
+                            let row: Vec<f64> = costates.iter().map(|c| c[a]).collect();
+                            cs.set_item(&dy.variables[i].0, row)?;
+                        }
+                        d.set_item("costates", cs)?;
+                    }
+                }
             }
             Ok(d)
         })

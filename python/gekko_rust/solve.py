@@ -101,6 +101,9 @@ class RustSolveResult:
         # IMODE 7 (shooting.md): method, integrator steps, rejected steps and Newton iterations
         # on the continuity conditions (multiple shooting); None for the other modes.
         self.integrator: dict | None = report.get("integrator")
+        # IMODE 8/9 (shooting-pins.md §5): costates of the problem solved by shooting, GEKKO
+        # name of each differential variable → values on t_0 … t_N; None for the other modes.
+        self.costates: dict | None = report.get("costates")
         # Integer variables (ADR-0017): nodes, NLP solves, incumbent, best bound and why the
         # branch-and-bound search stopped; None for a model without integer variables.
         self.minlp: dict | None = report.get("minlp")

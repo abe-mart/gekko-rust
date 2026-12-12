@@ -39,7 +39,7 @@ use gekko_rs_core::transcribe::Transcription;
 use std::time::Instant;
 
 use crate::filter::{solve_nlp, NlpReport};
-use crate::integrate::{integrate_interval, start_rates, Dae, IntegratorOptions};
+use crate::integrate::{integrate_interval_along, start_rates, Dae, IntegratorOptions};
 use crate::ipm::{SolveOptions, SolveReport, SolveStatus};
 use crate::nlp::Nlp;
 use crate::shooting::Shooting;
@@ -110,6 +110,15 @@ impl OcpLayout {
     }
 }
 
+/// Multipliers of `T` recovered from a shooting solve ([`ShootingOcp::recover`]).
+struct Multipliers {
+    lambda: Vec<f64>,
+    z_lower: Vec<f64>,
+    z_upper: Vec<f64>,
+    dual_infeasibility: f64,
+    costates: Vec<Vec<f64>>,
+}
+
 /// Integrator work of a shooting solve.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ShootingStats {
@@ -133,6 +142,9 @@ struct Eval {
     cont: Vec<f64>,
     /// `∂(eliminated)/∂w` (`n_elim × nw`) and `∂Φ_k/∂w` (`nd N × nw`), when computed.
     sens: Option<(Vec<f64>, Vec<f64>)>,
+    /// Interval sensitivities `(∂x_k/∂θ_k, ∂w_k/∂θ_k)` along every direction of `θ_k`, when
+    /// asked for (multiplier recovery).
+    blocks: Vec<(Vec<f64>, Vec<f64>)>,
 }
 
 /// Approximation of the Lagrangian Hessian of the shooting NLP.
@@ -172,8 +184,12 @@ pub struct ShootingOcp<'a> {
     x_template: Vec<f64>,
     /// Rows of `T` kept, with their slack column.
     kept: Vec<(usize, Option<usize>)>,
-    /// Bound rows of eliminated variables: (elim index, slack column).
-    brows: Vec<(usize, usize)>,
+    /// Bound rows of eliminated variables: (elim index, slack column), `x_e − s = 0`; or, for a
+    /// pinned copy (equal bounds), (elim index, `None`) and the row `x_e − v = 0` with `v` in
+    /// `pin_value` (shooting-pins.md §3.4).
+    brows: Vec<(usize, Option<usize>)>,
+    /// Value of each bound row's pin (`NaN` for a slack row).
+    pin_value: Vec<f64>,
     c_lo: Vec<f64>,
     c_hi: Vec<f64>,
     lo: Vec<f64>,
@@ -382,10 +398,17 @@ impl<'a> ShootingOcp<'a> {
             }
         }
         let mut brows = Vec::new();
+        let mut pin_value = Vec::new();
         for (e, &v) in elim_vars.iter().enumerate() {
             let (l, h) = (vars[v].lower, vars[v].upper);
-            if l.is_finite() || h.is_finite() {
-                brows.push((e, nw + slack_lo.len()));
+            if l == h {
+                // A pinned copy: an equality row, not a fixed slack column.
+                brows.push((e, None));
+                pin_value.push(l);
+                row_cols.push(elim_dep[e].clone());
+            } else if l.is_finite() || h.is_finite() {
+                brows.push((e, Some(nw + slack_lo.len())));
+                pin_value.push(f64::NAN);
                 slack_lo.push(l);
                 slack_hi.push(h);
                 row_cols.push(elim_dep[e].clone());
@@ -401,7 +424,7 @@ impl<'a> ShootingOcp<'a> {
             let slack = if i < kept.len() {
                 kept[i].1
             } else {
-                Some(brows[i - kept.len()].1)
+                brows[i - kept.len()].1
             };
             if let Some(s) = slack {
                 jac_struct.push((i, s));
@@ -501,6 +524,7 @@ impl<'a> ShootingOcp<'a> {
             x_template,
             kept,
             brows,
+            pin_value,
             c_lo,
             c_hi,
             lo,
@@ -567,7 +591,9 @@ impl<'a> ShootingOcp<'a> {
             }
         }
         for &(e, s) in &self.brows {
-            z[s] = xt[self.elim_vars[e]].clamp(self.lo[s], self.hi[s]);
+            if let Some(s) = s {
+                z[s] = xt[self.elim_vars[e]].clamp(self.lo[s], self.hi[s]);
+            }
         }
         debug_assert!(z.len() == nw + (self.n() - nw));
         Ok(z)
@@ -612,6 +638,17 @@ impl<'a> ShootingOcp<'a> {
     /// Integrate the horizon at `w`; with `sens`, also the derivatives of every eliminated
     /// variable and continuity defect with respect to `w`.
     fn integrate(&mut self, w: &[f64], sens: bool) -> Result<Eval, ModelError> {
+        self.integrate_with(w, sens, false)
+    }
+
+    /// [`Self::integrate`]; with `all_directions` (and `sens`), the sensitivities of every
+    /// interval along every direction of `θ_k` are kept in [`Eval::blocks`].
+    fn integrate_with(
+        &mut self,
+        w: &[f64],
+        sens: bool,
+        all_directions: bool,
+    ) -> Result<Eval, ModelError> {
         let lay = self.lay;
         let r = &self.dae.residual;
         let (nd, na) = (self.nd, self.na);
@@ -684,10 +721,26 @@ impl<'a> ShootingOcp<'a> {
         let mut dtheta = vec![0.0; nt * nw];
         let mut urow = vec![0.0; np * nw];
         let mut h = lay.time[1] - lay.time[0];
+        let mut blocks = Vec::new();
         for k in 1..n_grid {
             let pk0 = input(&xt, &self.p, k - 1, true);
             let pk1 = input(&xt, &self.p, k, false);
-            let iv = integrate_interval(
+            // Only the directions of θ_k that w moves need sensitivities: a fixed start state
+            // (x_0, a pinned s_k) or a fixed input has a zero row of dθ (shooting-pins.md §3.5).
+            // `all_directions` keeps every one (the multiplier recovery needs ∂Φ/∂x_{k−1}).
+            let mut active = Vec::new();
+            if sens {
+                dtheta[..nd * nw].copy_from_slice(&dxprev);
+                input_rows(k - 1, true, &mut urow, &self.col_of);
+                dtheta[nd * nw..(nd + np) * nw].copy_from_slice(&urow);
+                input_rows(k, false, &mut urow, &self.col_of);
+                dtheta[(nd + np) * nw..].copy_from_slice(&urow);
+                let cols = &self.theta_cols[k - 1];
+                active = (0..nt)
+                    .filter(|&t| all_directions || cols.iter().any(|&c| dtheta[t * nw + c] != 0.0))
+                    .collect();
+            }
+            let iv = integrate_interval_along(
                 self.dae,
                 lay.time[k - 1],
                 lay.time[k],
@@ -698,7 +751,7 @@ impl<'a> ShootingOcp<'a> {
                 &pk1,
                 &lay.linear,
                 &self.iopts,
-                sens,
+                if sens { Some(&active[..]) } else { None },
             )
             .map_err(fail)?;
             self.stats.steps += iv.steps;
@@ -718,13 +771,11 @@ impl<'a> ShootingOcp<'a> {
                 xt[lay.var_grid[i][k]] = iv.w[nd + b];
             }
             if let Some((dx, dw)) = &iv.sens {
-                // dθ = [dx_{k−1}; du_{k−1}; du_k].
-                dtheta[..nd * nw].copy_from_slice(&dxprev);
-                input_rows(k - 1, true, &mut urow, &self.col_of);
-                dtheta[nd * nw..(nd + np) * nw].copy_from_slice(&urow);
-                input_rows(k, false, &mut urow, &self.col_of);
-                dtheta[(nd + np) * nw..].copy_from_slice(&urow);
-                // Only the columns θ_k depends on are nonzero.
+                if all_directions {
+                    blocks.push((dx.clone(), dw.clone()));
+                }
+                // dθ = [dx_{k−1}; du_{k−1}; du_k] (set above). Only the columns θ_k depends on
+                // are nonzero.
                 let cols = &self.theta_cols[k - 1];
                 let mul = |m: &[f64], rows: usize, out: &mut [f64]| {
                     for a in 0..rows {
@@ -793,6 +844,7 @@ impl<'a> ShootingOcp<'a> {
             xt,
             cont,
             sens: sens.then_some((jd, cj)),
+            blocks,
         })
     }
 
@@ -815,8 +867,8 @@ impl<'a> ShootingOcp<'a> {
             };
             i += 1;
         }
-        for &(e, s) in &self.brows {
-            g[i] = xt[self.elim_vars[e]] - z[s];
+        for (j, &(e, s)) in self.brows.iter().enumerate() {
+            g[i] = xt[self.elim_vars[e]] - s.map_or(self.pin_value[j], |s| z[s]);
             i += 1;
         }
         g[i..].copy_from_slice(&cont);
@@ -909,9 +961,15 @@ impl<'a> ShootingOcp<'a> {
                     vals[pos] = jd[ei * nw + c];
                     pos += 1;
                 }
-                vals[pos] = -1.0;
-                pos += 1;
-                g[nk + j] = e.xt[self.elim_vars[ei]] - z[s];
+                let rhs = match s {
+                    Some(s) => {
+                        vals[pos] = -1.0;
+                        pos += 1;
+                        z[s]
+                    }
+                    None => self.pin_value[j],
+                };
+                g[nk + j] = e.xt[self.elim_vars[ei]] - rhs;
             }
             let m0 = nk + self.brows.len();
             for (j, cols) in self.cont_dep.iter().enumerate() {
@@ -1089,6 +1147,224 @@ impl<'a> ShootingOcp<'a> {
         Ok(())
     }
 
+    /// The multipliers of `T` at the solution `z` of the shooting NLP with multipliers `lam`
+    /// (rows of the NLP) and bound multipliers `zl`, `zu` (columns), all unscaled
+    /// (shooting-pins.md §5):
+    ///
+    /// 1. kept rows take the NLP's multiplier;
+    /// 2. `w` columns take its bound multipliers, an eliminated variable with a bound row those
+    ///    of the slack;
+    /// 3. the rows replaced by integration (`dae_rows`) get `μ` from `T`'s stationarity on the
+    ///    columns the integration determines, by backward block substitution (the discrete
+    ///    adjoint sweep): interval `k` solves `J_{D_k,V_k}ᵀ μ_k = −(G_{V_k} + J_{D_{k+1},V_k}ᵀ
+    ///    μ_{k+1})`, `G` the gradient of the objective, the kept rows and the bound and pin rows.
+    ///    In multiple shooting the end state of interval `k` is the integrated value `ξ_k`,
+    ///    joined to the column `s_k` by the continuity row, so its equation reads
+    ///    `(J_{D_k,x_k}ᵀ μ_k) = λ^c_k` and the intervals decouple;
+    /// 4. a fixed variable of `T` (a pinned copy, a fixed decision, `x_0`) reports
+    ///    `ζ = ∂L_T/∂x`, split by sign into `z_lower`/`z_upper`;
+    /// 5. what is left of `T`'s stationarity on its free variables is the dual infeasibility:
+    ///    zero (to the NLP's tolerance) when the integrator is GEKKO's collocation step, so that
+    ///    the NLP is `T` with the DAE solved, O(h) for Radau and RK45.
+    ///
+    /// Also returns the costates of the problem actually solved: `λ^c_k` of the continuity rows
+    /// `s_k − Φ_k = 0` (multiple shooting) or the same quantity from the discrete adjoint
+    /// `λ^c_k = −a_k`, `a_k = G_{x_k} + Φ'_{k+1}ᵀ a_{k+1} + W'_{k+1}ᵀ G_{W_{k+1}}` (single
+    /// shooting), at `t_0 … t_N` (`t_0` by the adjoint in both).
+    fn recover(
+        &mut self,
+        z: &[f64],
+        lam: &[f64],
+        zl: &[f64],
+        zu: &[f64],
+    ) -> Result<Multipliers, String> {
+        let lay = self.lay;
+        let r = &self.dae.residual;
+        let (nd, na) = (self.nd, self.na);
+        let nw = self.nw();
+        let n_grid = lay.time.len();
+        let nint = n_grid - 1;
+        let err = |e: ModelError| e.to_string();
+        let e = self.integrate_with(&z[..nw], true, true).map_err(err)?;
+        let xt = e.xt;
+        let model = self.d.compiled().model();
+        let (nt, ncon) = (model.variables.len(), model.constraints.len());
+        let mut gt = vec![0.0; nt];
+        self.d
+            .objective_gradient(&xt, &self.p, &mut self.ws, &mut gt)
+            .map_err(err)?;
+        let mut cbuf = vec![0.0; ncon];
+        let mut jv = vec![0.0; self.buf_jac.len()];
+        self.d
+            .jacobian_values(&xt, &self.p, &mut self.ws, &mut cbuf, &mut jv)
+            .map_err(err)?;
+        let jrow = &self.t_jac_rows;
+        // 1. Kept rows; S = ∇f + Σ_T λ J (T's stationarity) and G = S without the D rows but with
+        //    the bound and pin rows.
+        let mut lambda_t = vec![0.0; ncon];
+        let mut s_t = gt.clone();
+        for (i, &(q, _)) in self.kept.iter().enumerate() {
+            lambda_t[q] = lam[i];
+            for &(v, idx) in &jrow[q] {
+                s_t[v] += lam[i] * jv[idx];
+            }
+        }
+        let mut g = s_t.clone();
+        let nk = self.kept.len();
+        for (j, &(ei, _)) in self.brows.iter().enumerate() {
+            g[self.elim_vars[ei]] += lam[nk + j];
+        }
+        let m0 = nk + self.brows.len();
+        // 3. Blocks: V_k (copies and derivatives at t_k) and the D rows of interval k.
+        let mut interval_of = vec![0usize; nt];
+        let mut v_cols: Vec<Vec<usize>> = vec![Vec::new(); nint];
+        for k in 1..n_grid {
+            for i in 0..r.n_vars {
+                interval_of[lay.var_grid[i][k]] = k;
+                v_cols[k - 1].push(lay.var_grid[i][k]);
+            }
+            for &i in &r.differential {
+                interval_of[lay.deriv_grid[i][k - 1]] = k;
+                v_cols[k - 1].push(lay.deriv_grid[i][k - 1]);
+            }
+        }
+        let mut d_rows: Vec<Vec<usize>> = vec![Vec::new(); nint];
+        for &q in &lay.dae_rows {
+            let k = jrow[q]
+                .iter()
+                .map(|&(v, _)| interval_of[v])
+                .max()
+                .unwrap_or(0);
+            if k == 0 {
+                return Err(format!(
+                    "row {} replaced by integration touches no value after t_0",
+                    model.constraints.as_slice()[q].origin.label
+                ));
+            }
+            d_rows[k - 1].push(q);
+        }
+        let diff_slot: Vec<Option<usize>> = {
+            let mut f = vec![None; nt];
+            for k in 1..n_grid {
+                for (a, &i) in r.differential.iter().enumerate() {
+                    f[lay.var_grid[i][k]] = Some(a);
+                }
+            }
+            f
+        };
+        let mut jdmu = vec![0.0; nt];
+        for k in (1..n_grid).rev() {
+            let (cols, rows) = (&v_cols[k - 1], &d_rows[k - 1]);
+            if cols.len() != rows.len() {
+                return Err(format!(
+                    "interval {k}: {} rows replaced by integration for {} values",
+                    rows.len(),
+                    cols.len()
+                ));
+            }
+            let nb = cols.len();
+            let mut pos = vec![usize::MAX; nt];
+            for (a, &c) in cols.iter().enumerate() {
+                pos[c] = a;
+            }
+            // M = J_{D_k,V_k}ᵀ: M[a][b] = ∂(row b)/∂(column a).
+            let mut mat = gekko_rs_linalg::DenseMatrix::zeros(nb);
+            for (b, &q) in rows.iter().enumerate() {
+                for &(v, idx) in &jrow[q] {
+                    if pos[v] != usize::MAX {
+                        mat.add(pos[v], b, jv[idx]);
+                    }
+                }
+            }
+            let mut rhs: Vec<f64> = cols
+                .iter()
+                .map(|&c| match diff_slot[c] {
+                    Some(a) if self.multiple => lam[m0 + (k - 1) * nd + a],
+                    _ => -(g[c] + jdmu[c]),
+                })
+                .collect();
+            let lu = gekko_rs_linalg::DenseLu::factor(&mat).map_err(|e| {
+                format!("interval {k}: the Jacobian of the rows replaced by integration is singular ({e:?})")
+            })?;
+            lu.solve(&mut rhs).map_err(|e| format!("{e:?}"))?;
+            for (b, &q) in rows.iter().enumerate() {
+                lambda_t[q] = rhs[b];
+                for &(v, idx) in &jrow[q] {
+                    jdmu[v] += rhs[b] * jv[idx];
+                    s_t[v] += rhs[b] * jv[idx];
+                }
+            }
+        }
+        // 2., 4., 5. Bound multipliers, ζ of fixed variables and the dual residual.
+        let vars = model.variables.as_slice();
+        let mut z_lower = vec![0.0; nt];
+        let mut z_upper = vec![0.0; nt];
+        let mut slack_of = vec![None; nt];
+        for &(ei, s) in &self.brows {
+            if let Some(s) = s {
+                slack_of[self.elim_vars[ei]] = Some(s);
+            }
+        }
+        let mut dual = 0.0f64;
+        for v in 0..nt {
+            let src = self.col_of[v].or(slack_of[v]);
+            if let Some(c) = src {
+                z_lower[v] = zl[c];
+                z_upper[v] = zu[c];
+            } else if vars[v].lower == vars[v].upper {
+                z_lower[v] = s_t[v].max(0.0);
+                z_upper[v] = (-s_t[v]).max(0.0);
+                continue;
+            }
+            dual = dual.max((s_t[v] - z_lower[v] + z_upper[v]).abs());
+        }
+        // Costates: a_k = G_{x_k} + Φ'_{k+1}ᵀ a_{k+1} + W'_{k+1}ᵀ G_{W_{k+1}}, λ^c_k = −a_k.
+        let ntheta = nd + 2 * r.n_params;
+        let mut costates = vec![vec![0.0; nd]; n_grid];
+        let mut a_next = vec![0.0; nd];
+        for k in (0..n_grid).rev() {
+            let mut a: Vec<f64> = r
+                .differential
+                .iter()
+                .map(|&i| g[lay.var_grid[i][k]])
+                .collect();
+            if k + 1 < n_grid {
+                let (dx, dw) = &e.blocks[k];
+                // G at W_{k+1} = [ẋ_{k+1}, z_{k+1}].
+                let gw: Vec<f64> = r
+                    .differential
+                    .iter()
+                    .map(|&i| g[lay.deriv_grid[i][k]])
+                    .chain(r.algebraic.iter().map(|&i| g[lay.var_grid[i][k + 1]]))
+                    .collect();
+                for b in 0..nd {
+                    for l in 0..nd {
+                        a[b] += dx[l * ntheta + b] * a_next[l];
+                    }
+                    for l in 0..nd + na {
+                        a[b] += dw[l * ntheta + b] * gw[l];
+                    }
+                }
+            }
+            if self.multiple && k >= 1 {
+                // The continuity multipliers are the costates of the problem solved; the
+                // recursion continues from them.
+                for b in 0..nd {
+                    a[b] = -lam[m0 + (k - 1) * nd + b];
+                }
+            }
+            costates[k] = a.iter().map(|v| -v).collect();
+            a_next = a;
+        }
+        Ok(Multipliers {
+            lambda: lambda_t,
+            z_lower,
+            z_upper,
+            dual_infeasibility: dual,
+            costates,
+        })
+    }
+
     /// Gradient-based objective scaling at `z` (W&B §3.8, as the model solves).
     pub fn scale_objective(&mut self, z: &[f64]) {
         let mut grad = vec![0.0; self.n()];
@@ -1169,9 +1445,22 @@ impl Nlp for ShootingOcp<'_> {
     }
 }
 
+/// Outcome of [`solve_shooting`].
+#[derive(Clone, Debug)]
+pub struct ShootingSolve {
+    /// The report in terms of `T` (variables, objective, rows and their multipliers).
+    pub report: SolveReport,
+    /// Integrator work.
+    pub stats: ShootingStats,
+    /// Costates of the problem solved, `costates[k][a]` for the `a`-th differential variable
+    /// at `t_k` ([`ShootingOcp::recover`]); empty when the multipliers could not be recovered.
+    pub costates: Vec<Vec<f64>>,
+}
+
 /// Solve `T = d` (parameters `p`, start `x0`) by shooting. The report is in terms of `T`: its
-/// variables at the solution (integrated values for the eliminated ones), objective and rows.
-/// Multipliers are not reported (zeros): the NLP's own refer to the reduced problem.
+/// variables at the solution (integrated values for the eliminated ones), objective, rows and
+/// multipliers (recovered per row of `T`, shooting-pins.md §5; NaN with a note in the message
+/// when that fails).
 #[allow(clippy::too_many_arguments)]
 pub fn solve_shooting(
     d: &DiffModel,
@@ -1183,7 +1472,7 @@ pub fn solve_shooting(
     shooting: Shooting,
     hess_mode: HessianMode,
     opts: &SolveOptions,
-) -> Result<(SolveReport, ShootingStats), ModelError> {
+) -> Result<ShootingSolve, ModelError> {
     let started = Instant::now();
     let mut nlp = ShootingOcp::new(d, p, x0, dae, lay, iopts, shooting, hess_mode)?;
     let z0 = nlp.initial()?;
@@ -1196,7 +1485,8 @@ pub fn solve_shooting(
     let objective = comp.evaluate_objective(&x, p)?;
     let constraints = comp.evaluate_constraints(&x, p)?;
     let iter = rep.iterations;
-    let message = match &rep.status {
+    let rec = nlp.recover(&rep.z, &rep.lambda, &rep.z_lower, &rep.z_upper);
+    let mut message = match &rep.status {
         SolveStatus::Converged => format!(
             "converged in {iter} iterations ({} restoration phases)",
             rep.restorations
@@ -1207,17 +1497,30 @@ pub fn solve_shooting(
             rep.primal_infeasibility
         ),
     };
+    let mult = match rec {
+        Ok(m) => m,
+        Err(e) => {
+            message.push_str(&format!("; multipliers not recovered: {e}"));
+            Multipliers {
+                lambda: vec![f64::NAN; ncon],
+                z_lower: vec![f64::NAN; nvar],
+                z_upper: vec![f64::NAN; nvar],
+                dual_infeasibility: f64::NAN,
+                costates: Vec::new(),
+            }
+        }
+    };
     let report = SolveReport {
         status: rep.status,
         x,
         objective,
         constraints,
-        lambda: vec![0.0; ncon],
-        z_lower: vec![0.0; nvar],
-        z_upper: vec![0.0; nvar],
+        lambda: mult.lambda,
+        z_lower: mult.z_lower,
+        z_upper: mult.z_upper,
         iterations: iter,
         primal_infeasibility: rep.primal_infeasibility,
-        dual_infeasibility: f64::NAN,
+        dual_infeasibility: mult.dual_infeasibility,
         complementarity: f64::NAN,
         scaled_error: rep.primal_infeasibility,
         mu: f64::NAN,
@@ -1225,7 +1528,11 @@ pub fn solve_shooting(
         log: rep.log,
         message,
     };
-    Ok((report, nlp.stats))
+    Ok(ShootingSolve {
+        report,
+        stats: nlp.stats,
+        costates: mult.costates,
+    })
 }
 
 #[cfg(test)]
@@ -1274,7 +1581,7 @@ mod tests {
             method,
             ..IntegratorOptions::default()
         };
-        let (r, _) = solve_shooting(
+        let r = solve_shooting(
             &d,
             &p,
             &x0,
@@ -1285,7 +1592,8 @@ mod tests {
             hess,
             &SolveOptions::default(),
         )
-        .unwrap();
+        .unwrap()
+        .report;
         assert!(r.status.is_success(), "{:?}", r.status);
         r.x
     }
@@ -1376,5 +1684,609 @@ mod tests {
             xe = uk + (xe - uk) * (-(time[k] - time[k - 1])).exp();
             assert!((s[xs[k]] - xe).abs() < 1e-7, "x at {k}");
         }
+    }
+
+    // ---- pins and multipliers (docs/numerical/shooting-pins.md §9.1) ---------------------------
+
+    use gekko_rs_core::ids::{ParameterId, VariableId};
+    use gekko_rs_core::model::{HorizonPoint, Pin, PinTarget};
+    use gekko_rs_core::transcribe::Transcription;
+
+    /// Everything a shooting NLP borrows.
+    struct Fx {
+        t: Transcription,
+        lay: OcpLayout,
+        dae: Dae,
+        d: DiffModel,
+        p: Vec<f64>,
+        x0: Vec<f64>,
+    }
+
+    fn fixture(src: &Model, time: &[f64]) -> Fx {
+        let t = transcribe(src, time, 2).unwrap();
+        let lay = OcpLayout::new(src, &t, time);
+        let dae = Dae::new(src).unwrap();
+        let x0 = t.model.initial_point().unwrap();
+        let p = t.model.parameter_point().unwrap();
+        let d = DiffModel::new(CompiledModel::new(t.model.clone()).unwrap());
+        Fx {
+            t,
+            lay,
+            dae,
+            d,
+            p,
+            x0,
+        }
+    }
+
+    fn ocp_of(fx: &Fx, method: Method, shooting: Shooting) -> ShootingOcp<'_> {
+        ShootingOcp::new(
+            &fx.d,
+            &fx.p,
+            &fx.x0,
+            &fx.dae,
+            &fx.lay,
+            iopts(method),
+            shooting,
+            HessianMode::Bfgs,
+        )
+        .unwrap()
+    }
+
+    fn iopts(method: Method) -> IntegratorOptions {
+        IntegratorOptions {
+            method,
+            rtol: 1e-11,
+            atol: 1e-13,
+            ..IntegratorOptions::default()
+        }
+    }
+
+    fn shoot(fx: &Fx, method: Method, shooting: Shooting) -> ShootingSolve {
+        let opts = SolveOptions {
+            tol: 1e-10,
+            ..SolveOptions::default()
+        };
+        let r = solve_shooting(
+            &fx.d,
+            &fx.p,
+            &fx.x0,
+            &fx.dae,
+            &fx.lay,
+            iopts(method),
+            shooting,
+            HessianMode::Bfgs,
+            &opts,
+        )
+        .unwrap();
+        assert!(
+            r.report.status.is_success(),
+            "{method:?} {shooting:?}: {}",
+            r.report.message
+        );
+        r
+    }
+
+    fn simultaneous(fx: &Fx) -> SolveReport {
+        let opts = SolveOptions {
+            tol: 1e-10,
+            ..SolveOptions::default()
+        };
+        let r = crate::filter::solve(&fx.d, Some(&fx.x0), &fx.p, &opts).unwrap();
+        assert!(r.status.is_success(), "{}", r.message);
+        r
+    }
+
+    /// `x' = −x + u + d`, `y = x²` (algebraic), `d` a fixed input trajectory, `u` an MV (one
+    /// value per step, unbounded), objective `Σ_k w_u u_k² + w_x (x_k − 0.5)²` (nodes after `t_0`).
+    struct Lq {
+        src: Model,
+        x: VariableId,
+        y: VariableId,
+        u: ParameterId,
+        f: Option<ParameterId>,
+    }
+
+    fn lq(time: &[f64], x0: f64, d: &[f64], w_u: f64, w_x: f64, fv: bool) -> Lq {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", x0, None, None);
+        let y = b.variable("y", x0 * x0, None, None);
+        let u = b.parameter("u", 0.0, None, None);
+        b.set_parameter_role(u, ParameterRole::Decision(spec(DecisionKind::Piecewise)));
+        let dd = b.parameter("d", 0.0, None, None);
+        b.set_parameter_values(dd, Values::Trajectory(d.to_vec()));
+        let f = fv.then(|| {
+            let f = b.parameter("f", 0.0, Some(-10.0), Some(10.0));
+            b.set_parameter_role(f, ParameterRole::Decision(spec(DecisionKind::Constant)));
+            f
+        });
+        let (dx, ex, ey, eu, ed) = (b.deriv(x), b.var(x), b.var(y), b.param(u), b.param(dd));
+        let nx = b.neg(ex);
+        let r0 = b.add(nx, eu);
+        let rhs = b.add(r0, ed);
+        b.equal(dx, rhs, origin("x", None));
+        let x2 = b.mul(ex, ex);
+        b.equal(ey, x2, origin("y", None));
+        let wu = b.num(w_u);
+        let u2 = b.mul(eu, eu);
+        let mut o = b.mul(wu, u2);
+        if w_x != 0.0 {
+            let half = b.num(0.5);
+            let e = b.sub(ex, half);
+            let e2 = b.mul(e, e);
+            let wx = b.num(w_x);
+            let t = b.mul(wx, e2);
+            o = b.add(o, t);
+        }
+        if let Some(f) = f {
+            // A small pull on the FV so that it is determined: 0.1 (f − 0.3)².
+            let ef = b.param(f);
+            let c = b.num(0.3);
+            let e = b.sub(ef, c);
+            let e2 = b.mul(e, e);
+            let w = b.num(0.1);
+            let t = b.mul(w, e2);
+            o = b.add(o, t);
+        }
+        b.objective(o, Sense::Minimize, origin("cost", None));
+        let _ = time;
+        Lq {
+            src: b.finish(),
+            x,
+            y,
+            u,
+            f,
+        }
+    }
+
+    fn grid(n: usize, h: f64) -> Vec<f64> {
+        (0..=n).map(|k| h * k as f64).collect()
+    }
+
+    fn fix(t: PinTarget, k: usize, v: f64) -> Pin {
+        Pin::Fix {
+            target: t,
+            at: HorizonPoint::Grid(k),
+            value: Some(v),
+        }
+    }
+
+    fn tie(a: PinTarget, i: HorizonPoint, b: PinTarget, j: HorizonPoint) -> Pin {
+        Pin::Equal {
+            a: (a, i),
+            b: (b, j),
+            origin: origin("tie", None),
+        }
+    }
+
+    /// The probe's model cases (shooting-pins.md §2) on `x' = −x + u + sin(πt)`.
+    fn cases(time: &[f64]) -> Vec<(&'static str, Lq)> {
+        let n = time.len() - 1;
+        let d: Vec<f64> = time
+            .iter()
+            .map(|t| (std::f64::consts::PI * t).sin())
+            .collect();
+        let mut out = Vec::new();
+        let base = |fv: bool| lq(time, 0.2, &d, 1.0, 1.0, fv);
+        out.push(("plain", base(false)));
+        let mut m = base(false);
+        m.src.pins = vec![fix(PinTarget::Variable(m.x), n, 1.0)];
+        out.push(("term_ctl", m));
+        let mut m = base(false);
+        m.src.pins = vec![tie(
+            PinTarget::Variable(m.x),
+            HorizonPoint::Grid(n),
+            PinTarget::Variable(m.x),
+            HorizonPoint::Grid(2),
+        )];
+        out.push(("state_tie", m));
+        let mut m = base(false);
+        m.src.pins = vec![tie(
+            PinTarget::Variable(m.x),
+            HorizonPoint::Grid(n),
+            PinTarget::Variable(m.x),
+            HorizonPoint::Grid(0),
+        )];
+        out.push(("periodic_ctl", m));
+        let mut m = base(false);
+        m.src.pins = vec![
+            Pin::Free {
+                target: PinTarget::Variable(m.x),
+                at: HorizonPoint::Grid(0),
+            },
+            tie(
+                PinTarget::Variable(m.x),
+                HorizonPoint::Grid(n),
+                PinTarget::Variable(m.x),
+                HorizonPoint::Grid(0),
+            ),
+        ];
+        out.push(("periodic_free0", m));
+        let mut m = base(true);
+        let f = m.f.unwrap();
+        m.src.pins = vec![tie(
+            PinTarget::Parameter(f),
+            HorizonPoint::All,
+            PinTarget::Variable(m.x),
+            HorizonPoint::Grid(n),
+        )];
+        out.push(("fv_tie", m));
+        let mut m = base(false);
+        m.src.pins = vec![fix(PinTarget::Parameter(m.u), 3, 0.0)];
+        out.push(("mv_fix", m));
+        let mut m = base(false);
+        m.src.pins = vec![fix(PinTarget::Variable(m.y), 2, 0.25)];
+        out.push(("alg_pin", m));
+        out
+    }
+
+    #[test]
+    fn pinned_terminal_state_lq() {
+        // x' = −x + u, x_0 = 0, x(1) = 1, min Σ u_k², h = 0.2, u_k on (t_{k−1}, t_k]:
+        // x_N = Σ g_k u_k with g_k = e^{−(1−t_k)}(1 − e^{−h}), so u* = g/‖g‖², J* = 1/‖g‖² and
+        // ∂J*/∂v = 2v/‖g‖² for x(1) = v (the pin's multiplier, shooting-pins.md §5 step 4).
+        let time = grid(5, 0.2);
+        let mut m = lq(&time, 0.0, &[0.0; 6], 1.0, 0.0, false);
+        m.src.pins = vec![fix(PinTarget::Variable(m.x), 5, 1.0)];
+        let fx = fixture(&m.src, &time);
+        let g: Vec<f64> = time[1..]
+            .iter()
+            .map(|t| (-(1.0 - t)).exp() * (1.0 - (-0.2f64).exp()))
+            .collect();
+        let g2: f64 = g.iter().map(|v| v * v).sum();
+        assert!((1.0 / g2 - 11.603701).abs() < 1e-6 && (2.0 / g2 - 23.207403).abs() < 1e-6);
+        let us: Vec<usize> = fx.t.decisions[0]
+            .as_ref()
+            .unwrap()
+            .iter()
+            .map(|v| v.index())
+            .collect();
+        let xn = fx.t.variables[0][5].index();
+        for shooting in [Shooting::Single, Shooting::Multiple] {
+            let r = shoot(&fx, Method::Radau, shooting).report;
+            for k in 1..=5 {
+                assert!(
+                    (r.x[us[k]] - g[k - 1] / g2).abs() < 1e-6,
+                    "{shooting:?} u_{k}"
+                );
+            }
+            assert!(r.x[us[0]].abs() < 1e-8);
+            assert!((r.objective - 1.0 / g2).abs() < 1e-6, "{shooting:?} J");
+            assert!((r.x[xn] - 1.0).abs() < 1e-9);
+            let zeta = r.z_lower[xn] - r.z_upper[xn];
+            assert!((zeta - 2.0 / g2).abs() < 1e-5, "{shooting:?} ζ = {zeta}");
+            assert!(r.dual_infeasibility.is_finite());
+        }
+    }
+
+    #[test]
+    fn pinned_rows_and_columns() {
+        // Single shooting: a pinned eliminated copy is an equality row with no slack.
+        // Multiple shooting: a pinned state node is not a column (w shrinks by nd) and the two
+        // agree.
+        let time = grid(5, 0.2);
+        let plain = lq(&time, 0.0, &[0.0; 6], 1.0, 0.0, false);
+        let mut m = lq(&time, 0.0, &[0.0; 6], 1.0, 0.0, false);
+        m.src.pins = vec![fix(PinTarget::Variable(m.x), 3, 0.7)];
+        let (fp, fm) = (fixture(&plain.src, &time), fixture(&m.src, &time));
+        let (a, b) = (
+            ocp_of(&fp, Method::Radau, Shooting::Single),
+            ocp_of(&fm, Method::Radau, Shooting::Single),
+        );
+        assert_eq!(b.n(), a.n(), "no slack column for the pin");
+        assert_eq!(b.m(), a.m() + 1, "one pin row");
+        assert!(
+            b.lo.iter().zip(&b.hi).all(|(l, h)| l < h),
+            "no fixed column"
+        );
+        let (a, b) = (
+            ocp_of(&fp, Method::Radau, Shooting::Multiple),
+            ocp_of(&fm, Method::Radau, Shooting::Multiple),
+        );
+        assert_eq!(b.nw(), a.nw() - 1, "the pinned node s_3 is not a column");
+        assert_eq!(b.m(), a.m());
+        let s = shoot(&fm, Method::Radau, Shooting::Single).report;
+        let mu = shoot(&fm, Method::Radau, Shooting::Multiple).report;
+        for (a, b) in s.x.iter().zip(&mu.x) {
+            assert!((a - b).abs() < 1e-6);
+        }
+        let x3 = fm.t.variables[0][3].index();
+        assert!((s.x[x3] - 0.7).abs() < 1e-9 && (mu.x[x3] - 0.7).abs() < 1e-12);
+        let (zs, zm) = (
+            s.z_lower[x3] - s.z_upper[x3],
+            mu.z_lower[x3] - mu.z_upper[x3],
+        );
+        assert!((zs - zm).abs() < 1e-5 * (1.0 + zs.abs()), "ζ {zs} vs {zm}");
+    }
+
+    #[test]
+    fn tie_rows_are_linear_in_multiple_shooting() {
+        // Connection(x, x, pos1=5, pos2=2) and periodic in multiple shooting: rows in the node
+        // columns only, entries exactly ±1, and no new BFGS columns.
+        let time = grid(5, 0.2);
+        for case in ["state_tie", "periodic_free0"] {
+            let (_, m) = cases(&time).into_iter().find(|c| c.0 == case).unwrap();
+            let base = lq(&time, 0.2, &[0.0; 6], 1.0, 1.0, false);
+            let (fx, fb) = (fixture(&m.src, &time), fixture(&base.src, &time));
+            let (mut a, b) = (
+                ocp_of(&fx, Method::Radau, Shooting::Multiple),
+                ocp_of(&fb, Method::Radau, Shooting::Multiple),
+            );
+            if case == "state_tie" {
+                assert_eq!(a.nl_cols, b.nl_cols);
+            }
+            let z = a.initial().unwrap();
+            let mut grad = vec![0.0; a.n()];
+            let mut g = vec![0.0; a.m()];
+            let mut vals = vec![0.0; a.jac_struct.len()];
+            a.derivatives(&z, &mut grad, &mut g, &mut vals).unwrap();
+            // The tie row is the kept row that is not in the base model: the last kept one.
+            let row = a.kept.len() - 1;
+            let entries: Vec<f64> = a
+                .jac_struct
+                .iter()
+                .zip(&vals)
+                .filter(|((r, _), _)| *r == row)
+                .map(|(_, v)| *v)
+                .collect();
+            assert_eq!(entries.len(), 2, "{case}");
+            assert!(
+                entries.contains(&1.0) && entries.contains(&-1.0),
+                "{case}: {entries:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nlp_derivatives_match_central_differences() {
+        // Gradient and Jacobian of the shooting NLP against central differences, with pins of
+        // every kind; GEKKO's collocation step (a fixed step sequence) makes the map smooth.
+        let time = grid(4, 0.25);
+        for (name, m) in cases(&time) {
+            let fx = fixture(&m.src, &time);
+            for shooting in [Shooting::Single, Shooting::Multiple] {
+                let mut nlp = ShootingOcp::new(
+                    &fx.d,
+                    &fx.p,
+                    &fx.x0,
+                    &fx.dae,
+                    &fx.lay,
+                    iopts(Method::Collocation(3)),
+                    shooting,
+                    HessianMode::Bfgs,
+                )
+                .unwrap();
+                let (n, mm) = (nlp.n(), nlp.m());
+                let mut z = nlp.initial().unwrap();
+                for (i, v) in z.iter_mut().enumerate() {
+                    *v += 0.05 * ((i as f64 * 1.7).sin());
+                }
+                let mut grad = vec![0.0; n];
+                let mut g = vec![0.0; mm];
+                let mut vals = vec![0.0; nlp.jac_struct.len()];
+                nlp.derivatives(&z, &mut grad, &mut g, &mut vals).unwrap();
+                let mut jac = vec![0.0; mm * n];
+                for (&(r, c), v) in nlp.jac_struct.iter().zip(&vals) {
+                    jac[r * n + c] += v;
+                }
+                let h = 1e-6;
+                for c in 0..n {
+                    let (mut zp, mut zm) = (z.clone(), z.clone());
+                    zp[c] += h;
+                    zm[c] -= h;
+                    let fd =
+                        (nlp.objective(&zp).unwrap() - nlp.objective(&zm).unwrap()) / (2.0 * h);
+                    assert!(
+                        (fd - grad[c]).abs() < 1e-6 * (1.0 + fd.abs()),
+                        "{name} {shooting:?} grad {c}: {fd} vs {}",
+                        grad[c]
+                    );
+                    let (mut gp, mut gm) = (vec![0.0; mm], vec![0.0; mm]);
+                    nlp.constraints(&zp, &mut gp).unwrap();
+                    nlp.constraints(&zm, &mut gm).unwrap();
+                    for r in 0..mm {
+                        let fd = (gp[r] - gm[r]) / (2.0 * h);
+                        assert!(
+                            (fd - jac[r * n + c]).abs() < 1e-6 * (1.0 + fd.abs()),
+                            "{name} {shooting:?} J[{r},{c}]: {fd} vs {}",
+                            jac[r * n + c]
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn multipliers_equal_simultaneous_with_lobatto() {
+        // With GEKKO's own collocation step (NODES = 2) the shooting NLP is T with the DAE
+        // solved, so the recovered multipliers are T's: equal to the simultaneous solve's.
+        let time = grid(5, 0.2);
+        for (name, m) in cases(&time) {
+            let fx = fixture(&m.src, &time);
+            let reference = simultaneous(&fx);
+            for shooting in [Shooting::Single, Shooting::Multiple] {
+                let r = shoot(&fx, Method::Collocation(2), shooting);
+                let rep = &r.report;
+                let close = |a: f64, b: f64| (a - b).abs() <= 1e-5 * (1.0 + b.abs());
+                assert!(
+                    close(rep.objective, reference.objective),
+                    "{name} {shooting:?}"
+                );
+                for (i, (a, b)) in rep.x.iter().zip(&reference.x).enumerate() {
+                    assert!(close(*a, *b), "{name} {shooting:?} x[{i}] {a} vs {b}");
+                }
+                for (q, (a, b)) in rep.lambda.iter().zip(&reference.lambda).enumerate() {
+                    let label = &fx.t.model.constraints.as_slice()[q].origin.label;
+                    assert!(close(*a, *b), "{name} {shooting:?} λ[{label}] {a} vs {b}");
+                }
+                for v in 0..rep.x.len() {
+                    let (za, zb) = (
+                        rep.z_lower[v] - rep.z_upper[v],
+                        reference.z_lower[v] - reference.z_upper[v],
+                    );
+                    let label = &fx.t.model.variables.as_slice()[v].name;
+                    assert!(close(za, zb), "{name} {shooting:?} z[{label}] {za} vs {zb}");
+                }
+                assert!(
+                    rep.dual_infeasibility < 1e-6,
+                    "{name} {shooting:?} {}",
+                    rep.dual_infeasibility
+                );
+                // Single and multiple shooting give the same costates.
+                assert_eq!(r.costates.len(), time.len());
+            }
+            let cs = shoot(&fx, Method::Collocation(2), Shooting::Single).costates;
+            let cm = shoot(&fx, Method::Collocation(2), Shooting::Multiple).costates;
+            for (a, b) in cs.iter().flatten().zip(cm.iter().flatten()) {
+                assert!(
+                    (a - b).abs() < 1e-5 * (1.0 + b.abs()),
+                    "{name} costates {a} vs {b}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn periodic_lq_closed_form() {
+        // x' = −x + u + d, d = sin(πt) held from the interval start (A-35), u_k on
+        // (t_{k−1}, t_k] (A-36): x_k = a x_{k−1} + b (u_k + d_{k−1}), a = e^{−h}, b = 1 − a.
+        // min Σ_k u_k² + (x_k − 0.5)², periodic x_N = x_0 with x_0 = 0.2 fixed or free: an
+        // equality-constrained QP, solved here through its KKT system.
+        let n = 5;
+        let h = 0.2;
+        let time = grid(n, h);
+        let d: Vec<f64> = time
+            .iter()
+            .map(|t| (std::f64::consts::PI * t).sin())
+            .collect();
+        let (a, b) = ((-h).exp(), 1.0 - (-h).exp());
+        for free0 in [false, true] {
+            // Unknowns: u_1..u_n, x_1..x_n, [x_0]; rows: n dynamics, periodic.
+            let nv = 2 * n + usize::from(free0);
+            let nr = n + 1;
+            let dim = nv + nr;
+            let mut k = gekko_rs_linalg::DenseMatrix::zeros(dim);
+            let mut rhs = vec![0.0; dim];
+            let (u, x) = (|k: usize| k - 1, |k: usize| n + k - 1);
+            for i in 0..2 * n {
+                k.set(i, i, 2.0);
+            }
+            for kk in 1..=n {
+                rhs[x(kk)] = 1.0; // ∂/∂x_k (x_k − 0.5)² = 2 x_k − 1
+            }
+            let x0col = 2 * n;
+            let put = |r: usize, c: usize, v: f64, k: &mut gekko_rs_linalg::DenseMatrix| {
+                k.set(nv + r, c, v);
+                k.set(c, nv + r, v);
+            };
+            for kk in 1..=n {
+                let r = kk - 1;
+                put(r, x(kk), 1.0, &mut k);
+                put(r, u(kk), -b, &mut k);
+                rhs[nv + r] = b * d[kk - 1];
+                if kk > 1 {
+                    put(r, x(kk - 1), -a, &mut k);
+                } else if free0 {
+                    put(r, x0col, -a, &mut k);
+                } else {
+                    rhs[nv + r] += a * 0.2;
+                }
+            }
+            put(n, x(n), 1.0, &mut k);
+            if free0 {
+                put(n, x0col, -1.0, &mut k);
+            } else {
+                rhs[nv + n] = 0.2;
+            }
+            let lu = gekko_rs_linalg::DenseLu::factor(&k).unwrap();
+            lu.solve(&mut rhs).unwrap();
+            let jstar: f64 = (1..=n)
+                .map(|kk| rhs[u(kk)].powi(2) + (rhs[x(kk)] - 0.5).powi(2))
+                .sum();
+            // [H Aᵀ; A 0][z; ν] = [c; r] with H = 2I, c = ∇f(0) negated: ∇f + Aᵀν = 0, so ν is
+            // the multiplier of L = f + νᵀ(Az − r), T's convention; the periodic row is the last.
+            let lam_periodic = rhs[nv + n];
+            let (_, m) = cases(&time)
+                .into_iter()
+                .find(|c| {
+                    c.0 == if free0 {
+                        "periodic_free0"
+                    } else {
+                        "periodic_ctl"
+                    }
+                })
+                .unwrap();
+            let fx = fixture(&m.src, &time);
+            let row = fx
+                .t
+                .model
+                .constraints
+                .values()
+                .position(|c| c.origin.label == "tie")
+                .unwrap();
+            for shooting in [Shooting::Single, Shooting::Multiple] {
+                let r = shoot(&fx, Method::Radau, shooting).report;
+                assert!(
+                    (r.objective - jstar).abs() < 1e-7,
+                    "{free0} {shooting:?} J {} vs {jstar}",
+                    r.objective
+                );
+                let us = fx.t.decisions[0].as_ref().unwrap();
+                for kk in 1..=n {
+                    assert!((r.x[us[kk].index()] - rhs[u(kk)]).abs() < 1e-7);
+                }
+                let xs = &fx.t.variables[0];
+                assert!((r.x[xs[n].index()] - r.x[xs[0].index()]).abs() < 1e-9);
+                if free0 {
+                    assert!((r.x[xs[0].index()] - rhs[x0col]).abs() < 1e-7);
+                }
+                assert!(
+                    (r.lambda[row] - lam_periodic).abs() < 1e-6 * (1.0 + lam_periodic.abs()),
+                    "{free0} {shooting:?} λ {} vs {lam_periodic}",
+                    r.lambda[row]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn costates_consistent_with_mu_radau() {
+        // The costates of the problem solved (continuity multipliers) and the multipliers μ of
+        // T's collocation rows differ by O(h) relative to their size (the objective is a sum over
+        // the grid points, so both grow like 1/h): halving h halves the relative difference.
+        let diff = |n: usize| -> f64 {
+            let h = 1.0 / n as f64;
+            let time = grid(n, h);
+            let d: Vec<f64> = time
+                .iter()
+                .map(|t| (std::f64::consts::PI * t).sin())
+                .collect();
+            let m = lq(&time, 0.2, &d, 1.0, 1.0, false);
+            let fx = fixture(&m.src, &time);
+            let r = shoot(&fx, Method::Radau, Shooting::Multiple);
+            let single = shoot(&fx, Method::Radau, Shooting::Single);
+            let mut worst = 0.0f64;
+            let mut size = 0.0f64;
+            for k in 1..=n {
+                let label = format!("collocation x[{k}.1]");
+                let q =
+                    fx.t.model
+                        .constraints
+                        .values()
+                        .position(|c| c.origin.label == label)
+                        .unwrap();
+                worst = worst.max((r.costates[k][0] - r.report.lambda[q]).abs());
+                size = size.max(r.report.lambda[q].abs());
+                assert!(
+                    (r.costates[k][0] - single.costates[k][0]).abs() < 1e-6,
+                    "single vs multiple costate at {k}"
+                );
+            }
+            worst / size
+        };
+        let (d1, d2) = (diff(10), diff(20));
+        let ratio = d1 / d2;
+        assert!((1.6..2.5).contains(&ratio), "{d1} {d2} ratio {ratio}");
     }
 }

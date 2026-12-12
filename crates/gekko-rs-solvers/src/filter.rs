@@ -1130,6 +1130,10 @@ pub struct NlpReport {
     pub objective: f64,
     /// Equality-constraint multipliers of the unscaled problem.
     pub lambda: Vec<f64>,
+    /// Lower- and upper-bound multipliers of the unscaled problem (zero for an infinite bound).
+    pub z_lower: Vec<f64>,
+    /// See `z_lower`.
+    pub z_upper: Vec<f64>,
     /// Iterations, including those of restoration phases.
     pub iterations: usize,
     /// Number of restoration phases.
@@ -1189,12 +1193,49 @@ pub fn solve_nlp(
         status,
         objective,
         lambda: o.lambda.iter().map(|v| v / scale).collect(),
+        z_lower: o.vl.iter().map(|v| v / scale).collect(),
+        z_upper: o.vu.iter().map(|v| v / scale).collect(),
         z: o.z,
         iterations: ctx.iter,
         restorations: ctx.restorations,
         primal_infeasibility: inf_norm(&g),
         log: ctx.log,
     })
+}
+
+/// `(i, ∇f + Jᵀλ at x_i)` for every fixed variable `i` of `d` (`lower == upper`), with `λ` the
+/// multipliers of the NLP rows in model order (equal to the model rows: slacks enter no model
+/// row). `None` when the derivatives cannot be evaluated at `x`.
+pub(crate) fn fixed_variable_multipliers(
+    d: &DiffModel,
+    x: &[f64],
+    p: &[f64],
+    lambda: &[f64],
+) -> Option<Vec<(usize, f64)>> {
+    let model = d.compiled().model();
+    let fixed: Vec<usize> = model
+        .variables
+        .values()
+        .enumerate()
+        .filter(|(_, v)| v.lower == v.upper)
+        .map(|(i, _)| i)
+        .collect();
+    if fixed.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut ws = d.workspace();
+    let mut g = vec![0.0; x.len()];
+    d.objective_gradient(x, p, &mut ws, &mut g).ok()?;
+    let pat = d.jacobian_pattern();
+    let mut c = vec![0.0; model.constraints.len()];
+    let mut jv = vec![0.0; pat.col_idx.len()];
+    d.jacobian_values(x, p, &mut ws, &mut c, &mut jv).ok()?;
+    for r in 0..pat.nrows {
+        for q in pat.row_ptr[r]..pat.row_ptr[r + 1] {
+            g[pat.col_idx[q] as usize] += lambda[r] * jv[q];
+        }
+    }
+    Some(fixed.into_iter().map(|i| (i, g[i])).collect())
 }
 
 fn solve_once(
@@ -1262,6 +1303,18 @@ fn solve_once(
     for (k, &i) in nlp.free.iter().enumerate() {
         z_lower[i] = o.vl[k];
         z_upper[i] = o.vu[k];
+    }
+    // A fixed variable (lower == upper, removed from the NLP) reports ζ = ∂L/∂x = ∇f + Jᵀλ, the
+    // sensitivity ∂f*/∂v of the optimum to its value, split by sign so that the model's
+    // stationarity ∇f + Jᵀλ − z_L + z_U = 0 also holds there (shooting-pins.md §5 step 4).
+    // Reported multipliers are those of the unscaled problem (divided by the objective scale
+    // below), so ζ is computed unscaled and scaled here to match.
+    let lam_unscaled: Vec<f64> = o.lambda.iter().map(|v| v / nlp.obj_scale).collect();
+    if let Some(zeta) = fixed_variable_multipliers(d, &x, p, &lam_unscaled) {
+        for (i, v) in zeta {
+            z_lower[i] = v.max(0.0) * nlp.obj_scale;
+            z_upper[i] = (-v).max(0.0) * nlp.obj_scale;
+        }
     }
     let mut inf_pr = 0.0f64;
     for r in 0..c.len() {
