@@ -413,6 +413,58 @@ def test_cv_in_steady_state(no_apmonitor, ext, kwargs, expected):
     assert got == pytest.approx(expected, abs=1e-6)
 
 
+@pytest.mark.parametrize("imode", [1, 2, 3])
+def test_steady_state_derivative_is_zero(no_apmonitor, ext, imode):
+    # A-48 (tools/reference/probes/steady_state_derivative_probe.py): APMonitor sets x.dt() to
+    # zero in IMODE 1-3, giving x = p and y = x/2 (IMODE 2 row by row).
+    m = GEKKO(remote=False)
+    p = m.Param(2.0)
+    x = m.Var(0.3)
+    y = m.Var(0.0)
+    m.Equation(0.5 * x.dt() == -x + p)
+    m.Equation(y.dt() == x - 2 * y)
+    rows = [2.0]
+    if imode == 2:
+        rows = [1.0, 2.0, 3.0]
+        p.value = np.array(rows)
+        x.value = np.ones(3) * 0.3
+        y.value = np.zeros(3)
+    m.options.IMODE = imode
+    _solve(m, no_apmonitor)
+    assert list(x.value) == pytest.approx(rows, abs=1e-8)
+    assert list(y.value) == pytest.approx([r / 2 for r in rows], abs=1e-8)
+
+
+def test_steady_state_derivative_alone_is_infeasible(no_apmonitor, ext):
+    # x.dt() == 1 is 0 = 1 in IMODE 3; APMonitor fails, so must we.
+    m = GEKKO(remote=False)
+    x = m.Var(1.0)
+    m.Equation(x.dt() == 1)
+    m.options.IMODE = 3
+    m.options.SOLVER_EXTENSION = "RUST"
+    with pytest.raises(Exception):
+        m.solve(disp=False)
+    no_apmonitor.assert_clean(m)
+
+
+def test_steady_state_then_dynamic(no_apmonitor, ext):
+    # distillation.py: solve the steady state of an ODE model, then simulate from it.
+    m = GEKKO(remote=False)
+    p = m.Param(2.0)
+    x = m.Var(0.3)
+    m.Equation(0.5 * x.dt() == -x + p)
+    _solve(m, no_apmonitor)
+    assert x.value[0] == pytest.approx(2.0, abs=1e-8)
+    m.options.IMODE = 4
+    m.time = np.linspace(0, 2, 21)
+    p.value = np.where(m.time < 0.5, 2.0, 3.0)
+    _solve(m, no_apmonitor)
+    # Starts at the steady state and moves toward 3 after the step.
+    assert x.value[0] == pytest.approx(2.0, abs=1e-8)
+    assert x.value[4] == pytest.approx(2.0, abs=1e-6)
+    assert 2.9 < x.value[-1] < 3.0
+
+
 def test_cv_drives_an_mv_in_imode_3(no_apmonitor, ext):
     m = GEKKO(remote=False)
     m.options.IMODE = 3

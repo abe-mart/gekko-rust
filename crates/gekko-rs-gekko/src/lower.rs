@@ -3794,19 +3794,23 @@ fn resolve(
                 }
             },
             AstKind::Deriv(name) => {
-                if let (true, Some(Sym::Var(v))) = (dynamic, syms.get(name)) {
-                    ids[i] = Some(b.deriv(*v));
-                    continue;
+                match syms.get(name) {
+                    Some(Sym::Var(v)) if dynamic => {
+                        ids[i] = Some(b.deriv(*v));
+                        continue;
+                    }
+                    // Steady state (IMODE 1-3): APMonitor sets every time derivative to zero
+                    // (A-48), so a differential equation becomes its steady-state balance.
+                    Some(Sym::Var(_)) => b.num(0.0),
+                    _ => {
+                        return Err(Diagnostic::new(
+                            ErrorKind::UnknownName,
+                            format!("'${name}' does not refer to a variable"),
+                        )
+                        .entity(label)
+                        .at(src, Some(n.span)))
+                    }
                 }
-                return Err(match syms.get(name) {
-                    Some(Sym::Var(_)) => unsupported(
-                        format!("time derivative ${name} requires a dynamic IMODE (4-9), supported from Phase 5"),
-                        "expr.derivative",
-                    ),
-                    _ => Diagnostic::new(ErrorKind::UnknownName, format!("'${name}' does not refer to a variable")),
-                }
-                .entity(label)
-                .at(src, Some(n.span)));
             }
             AstKind::Neg(a) => {
                 let x = get(&ids, *a);
@@ -3929,6 +3933,31 @@ mod tests {
     }
 
     #[test]
+    fn steady_state_derivative_is_zero() {
+        // A-48: in IMODE 1-3 APMonitor sets every time derivative to zero.
+        let mut r = base();
+        r.variables = vec![var("x", 0.3), var("y", 0.0)];
+        r.equations = vec!["((0.5)*($x))=((-x)+2)".into(), "$y=x-((2)*(y))".into()];
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Evaluate).unwrap()).unwrap();
+        // Residuals are lhs - rhs with $x = $y = 0.
+        assert_eq!(
+            c.evaluate_constraints(&[2.0, 1.0], &[]).unwrap(),
+            vec![0.0, 0.0]
+        );
+        assert_eq!(
+            c.evaluate_constraints(&[1.0, 0.0], &[]).unwrap(),
+            vec![-1.0, -1.0]
+        );
+        // A derivative of something that is not a variable is still an error.
+        r.equations = vec!["$q=1".into()];
+        let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
+        assert!(e
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == ErrorKind::UnknownName));
+    }
+
+    #[test]
     fn collects_all_problems() {
         let mut r = base();
         r.remote = true;
@@ -3960,7 +3989,6 @@ mod tests {
         assert!(has(ErrorKind::UnsupportedFeature, Some("obj.unknown")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("conn.position")));
         assert!(has(ErrorKind::UnsupportedFeature, Some("model.raw")));
-        assert!(has(ErrorKind::UnsupportedFeature, Some("expr.derivative")));
         assert!(has(ErrorKind::DuplicateName, None));
         assert!(has(ErrorKind::UnknownName, None));
         assert!(has(ErrorKind::ParseError, None));
