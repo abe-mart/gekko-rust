@@ -1,6 +1,7 @@
 # Pins, connections between time points and periodic objects under shooting (IMODE 7–9)
 
-Design note, 2026-12-12. Status: design accepted (decisions in §10), nothing implemented. Base: the PC repository at
+Design note, 2026-12-12. Status: implemented on branch `shooting-pins` (contract A-46; what differs from this design is in §11, the
+report in [docs/development/reports/shooting-pins.md](../development/reports/shooting-pins.md)). Base: the PC repository at
 `8deb07b` ("Shooting: BFGS only on the columns where the Lagrangian is nonlinear"), read
 read-only, plus `docs/numerical/shooting.md`, contracts A-20, A-21, A-35, A-36 and
 `shooting_ocp.rs` from that commit. The cloud prototype
@@ -384,3 +385,43 @@ Reference values from the probe (NODES = 2, APMonitor IMODE 4–6) are in
    simultaneous IMODE 4–6 path gets the same post-hoc gradient so the two paths agree.
 3. Interior-node pins: **reject for now** (`shooting.interior_pin`, §7). Support with
    `integrator lobatto` can come later.
+
+## 11. Implementation notes (2026-12-12)
+
+Where the implementation differs from the text above, this section wins.
+
+1. **Contract id.** §8 step 5 names A-37, which Phase 9 already uses (vsum, max2/min2/abs2). Pins
+   under shooting are **A-46**; A-36 gained a sentence on multipliers.
+2. **Sign of ζ** (§5 step 4). The code reports `ζ = ∇f + Jᵀλ = ∂L_T/∂x` at a fixed copy, split
+   as `z_lower = max(ζ, 0)`, `z_upper = max(−ζ, 0)`. That is the sign that makes
+   `∇f + Jᵀλ − z_L + z_U = 0` hold, the convention of every other bound multiplier, and it equals
+   `∂J*/∂v` (positive 23.207403 for `term_ctl`). The text's `−∂L_T/∂x` was a sign slip. The
+   simultaneous IMODE 4–6 path reports the same quantity (`filter.rs`
+   `fixed_variable_multipliers`).
+3. **Seed skipping** (§3.5) is general: an interval sensitivity direction `θ_k` whose column of
+   `dθ/dw` is zero (a pinned `s_k`, a fixed decision, a held input) is not integrated, and its
+   sensitivity columns are zero (`integrate_interval_along`).
+4. **IMODE 7 BVP** (§4). Instead of extending the multiple-shooting continuity Newton of
+   `simulate_shooting`, IMODE 7 with pins builds the NODES = 2 transcription and a *square*
+   `ShootingOcp` (`ShootingOcp::new_square`): unknowns are the freed values (and the node states
+   in multiple shooting), rows are pin, tie/periodic and other equality rows plus continuity.
+   Algebraic values at t_0 are held at their template values during the Newton iteration and made
+   consistent afterwards, as in A-35. `solve_bvp` is damped Newton with a dense LU and a 1-norm
+   condition estimate; above 1e12 it fails the solve as singular. This reuses the IMODE 8/9 row
+   and sensitivity code, so the BVP and the optimization see the same rows. A model with no pins
+   keeps the IVP path unchanged.
+5. **Freed parameters in IMODE 7** (`m.free(p)`) are not supported: the freed parameter becomes a
+   variable of the DAE, which is then not square; the existing DAE check rejects it.
+6. **APMonitor's step-end pins.** On the probe, APMonitor applies a fix or tie at a step's end to
+   both nodes of the step (`term_ctl`: x_4 = x_5 = 1, u_5 = 1; `state_tie`: x_1 = x_4,
+   x_2 = x_5, u_2 = u_5), a more constrained problem than GEKKO's position (A-20). Our IMODE 6
+   and IMODE 9 `lobatto` agree with each other and have the lower objective (13.118777 vs
+   15.333564, 0.333944 vs 0.360403); the Radau `term_ctl` answer is checked against the closed
+   form instead. The other probe models agree with APMonitor to 1e-5.
+7. **FV periodic test** (§9.2). GEKKO 1.3.3's `periodic()` raises `TypeError` for an FV, so the
+   test writes the same tie by hand, `Connection(f, f, pos1=1, pos2='end')`.
+8. **Closed form and DCOST.** GEKKO's default `DCOST = 1e-5` on an MV adds 2.5e-5 to the
+   `term_ctl` objective; the closed-form test sets `DCOST = 0`.
+9. **Costates** are `λ^c_k` on t_0 … t_N per differential variable, in the sign of the
+   collocation-row multipliers of `T` (`costates_consistent_with_mu_radau`: they differ from μ by
+   O(h), ratio about 2 between h and h/2).

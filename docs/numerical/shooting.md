@@ -102,7 +102,8 @@ it depends on, plus each eliminated variable's own dependencies. ℓ₁ slacks, 
 and other columns that enter only linearly get no Hessian entries, so the KKT matrix stays
 sparse. `hessian fd`: forward differences of the exact Lagrangian gradient along column groups of
 that pattern (Curtis, Powell & Reid 1974), step √rtol relative. The filter method is unchanged
-(`filter::solve_nlp`, a generic entry). Multipliers are not reported (zeros).
+(`filter::solve_nlp`, a generic entry). The multipliers of T and the costates are recovered
+after the solve ([shooting-pins.md](shooting-pins.md) §5, A-46).
 
 Speed (41-point IMODE 9 example with dead band, DMAX and TAU, two states; `test_sequential.py`
 models are too small to time). Profiling showed that integration and sensitivities took 0.25 s of
@@ -151,5 +152,7 @@ The method, the integrator, its step count and rejected steps are written to the
 5. IMODE 8/9: on the probe models and the corpus IMODE 5/6 models, the objective is as good as
    or better than APMonitor's IMODE 8/9 and matches IMODE 5/6 within the discretization
    difference; single and multiple shooting agree.
-6. Unsupported (rejected before solving): pins, periodic objects, connections between time
-   points; index-2 or higher systems report `integrator_failed`.
+6. Pins, periodic objects and connections between time points: see
+   [shooting-pins.md](shooting-pins.md) (A-46); pins at interior collocation nodes and IMODE 7
+   problems whose freed and fixed counts differ are rejected before solving. Index-2 or higher
+   systems report `integrator_failed`.
