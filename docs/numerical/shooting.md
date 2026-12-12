@@ -187,8 +187,8 @@ almost no u–u curvature. Partitioned BFGS (the lobatto run fails), partitioned
 iterations) and the dense BFGS (77 iterations) all trail finite differences of the exact gradient,
 which need 18, the same as IMODE 6.
 
-So the default in multiple shooting keeps the exact model curvature of §5.3 and differences the
-integration curvature, element by element:
+`hessian fd` in multiple shooting therefore keeps the exact model curvature of §5.3 and
+differences the integration curvature, element by element:
 - With `μ` and `λ` frozen, column `a` of element `k` is
   `(∇E_k(sensitivities at w + h e_c) − ∇E_k(sensitivities at w)) / h`, with `c` the `a`-th column
   of `θ_k`.
@@ -202,8 +202,8 @@ integration curvature, element by element:
   integrated.
 - The two halves are symmetrized.
 
-`hessian fd` in multiple shooting is this method. `hessian bfgs` selects §5.3, and
-`hessian bfgs-dense` the dense BFGS.
+Each Hessian costs about `max |θ_k|` integrations with sensitivities. On jennings that is 2.3 s
+against 0.6 s for the BFGS, so this method is the retry of §5.6, not the first choice.
 
 Validation (`shooting_ocp.rs`): `structured_differences_match_global_differences` checks that
 this method equals the global finite-difference Hessian to 1e-4 relative (cubic dynamics, and a
@@ -213,13 +213,50 @@ for the global ones. The corpus timings are in
 
 ### 5.5 Start point
 
-Multiple shooting starts every column at its guess, the node states included, which is where the
-simultaneous method starts. It used to start the nodes from one single-shooting sweep of the
-guesses. That sweep can run into a singularity the solution never visits. In fishing, the guess
-u = 1 runs the stock to x = 0 at t = 8.33, where `c/x` is singular: Radau aborted there and the
-collocation step started next to it. The continuity rows start violated, and the method resolves
-them, as IMODE 6 resolves its collocation rows. Single shooting has no node states and still
-integrates from the guesses.
+Two starts are used for the node states:
+- **Sweep** (with the BFGS Hessians): one single-shooting sweep of the guesses gives the node
+  states, so the continuity rows start satisfied. The BFGS needs it. From the guesses it took
+  43 iterations on jennings against 13, and it failed on fishing and Energy_Dispatch #3.
+- **Guesses** (with `hessian fd`): every column starts at its guess, which is where the
+  simultaneous method starts. The continuity rows start violated and the method resolves them,
+  as IMODE 6 resolves its collocation rows.
+
+The sweep follows the guess wherever it leads. In fishing, the guess u = 1 runs the stock to
+x = 0 at t = 8.33, where `c/x` is singular: Radau aborts there, and the collocation step starts
+next to it. The start from the guesses never visits that point. Single shooting has no node
+states and always integrates from the guesses.
+
+### 5.6 The default: BFGS, retried with differences
+
+With no `hessian` option, multiple shooting:
+1. Solves with §5.3 from the sweep.
+2. If that solve does not end in success, solves again with §5.4 from the guesses, from scratch,
+   with the full iteration limit. A failure is any status that is not a success, or an error
+   such as a sweep that cannot be integrated.
+
+The answer is the second solve's. The message says that the BFGS solve was retried and why. The
+integrator dict reports:
+- `hessian`: `bfgs` or `fd`, the Hessian that produced the answer;
+- `switched`;
+- `first_iterations` and `first_secs` of the failed solve. Its time is included in `total_secs`.
+
+Design choices:
+- **A retry from scratch, not a switch in place.** A switch would keep the iterate and the
+  multipliers, but the failed runs end where the iterate is the problem: fishing ends next to its
+  singular start, and Energy_Dispatch #3 ends with μ at 1e-6 and a dual infeasibility of 3e3. A
+  retry also needs the other start (§5.5), which a switch cannot change. It reuses two complete
+  solves and adds no state to the filter method.
+- **The trigger is the solve's own failure, not a stall heuristic.** On the corpus, every healthy
+  run converges with the BFGS (jennings, Energy_Dispatch #1, the 41-point control,
+  test_fix_free, Energy_Dispatch #2, Energy_Dispatch #3 with lobatto), and every failure ends in
+  a failure status. There is nothing to tune, so the trigger cannot fire on a healthy run.
+
+The cost is the wasted first solve on failures:
+- fishing with lobatto: 1.1 s of 250 BFGS iterations before the 0.15 s retry;
+- Energy_Dispatch #3 with Radau: 15 s before about 100 s.
+
+`hessian bfgs` never retries; `hessian fd` always differences. Neither changes the answer of a
+run that converges.
 
 Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 
@@ -239,7 +276,7 @@ Validation (`tests/python/test_sequential.py`, `shooting_ocp.rs` tests):
 - `integrator radau|rk45|lobatto`;
 - `integrator_rtol <x>` and `integrator_atol <x>`;
 - the Hessian (IMODE 8/9):
-  - with no option, §5.4 in multiple shooting and the dense BFGS in single shooting;
+  - with no option, §5.6 in multiple shooting and the dense BFGS in single shooting;
   - `hessian fd`: §5.4 in multiple shooting, global differences in single;
   - `hessian bfgs`: §5.3 in multiple shooting, the dense BFGS in single;
   - `hessian bfgs-dense`: the dense BFGS in both.
@@ -323,5 +360,5 @@ The free columns therefore start by Gauss–Newton on the guesses. The objective
 `x̂_a`, using at most three steps, each clamped to the bounds and solved by dense LDLᵀ with a
 1e-10 relative shift. The start is skipped when the guesses cannot be integrated or the system
 exceeds the dense size. For linear algebraic relations one step finds the point that meets the
-guesses best, whichever variable was freed. Energy_Dispatch then converges in 91 iterations, at
-IMODE 6's objective (`test_imode9_free_variable_start_meets_the_guesses`).
+guesses best, whichever variable was freed. Energy_Dispatch #2 then converges in 121 iterations
+with the BFGS and 91 with differences, at IMODE 6's objective (`test_imode9_free_variable_start_meets_the_guesses`).
