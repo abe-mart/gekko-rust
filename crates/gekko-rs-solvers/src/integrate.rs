@@ -154,11 +154,6 @@ impl Dae {
         Ok(c)
     }
 
-    /// Intermediates at the column point `w`.
-    pub fn intermediates_at(&self, w: &[f64]) -> Result<Vec<f64>, ModelError> {
-        self.d.compiled().evaluate_intermediates(w, &[])
-    }
-
     fn point(&self, w: &[f64], ws: &mut AdWorkspace, jac: bool) -> Result<Point, ModelError> {
         let ncon = self.residual.model.constraints.len();
         let mut c = vec![0.0; ncon];
@@ -1329,5 +1324,123 @@ mod tests {
                 "{method:?}: the end value of k does not act on x"
             );
         }
+    }
+
+    fn sim_err(
+        m: &Model,
+        time: &[f64],
+        s0: &[f64],
+        inputs: &[Vec<f64>],
+        o: IntegratorOptions,
+    ) -> IntegrationError {
+        let dae = Dae::new(m).unwrap();
+        simulate(&dae, time, s0, inputs, &[], &o).expect_err("integration must fail")
+    }
+
+    #[test]
+    fn debug_output_names_the_residual_layout() {
+        let dae = Dae::new(&decay()).unwrap();
+        let s = format!("{dae:?}");
+        assert!(s.starts_with("Dae") && s.contains("residual"), "{s}");
+    }
+
+    #[test]
+    fn collocation_nodes_outside_2_to_6_are_rejected() {
+        for nodes in [1, 7] {
+            let o = IntegratorOptions {
+                method: Method::Collocation(nodes),
+                ..IntegratorOptions::default()
+            };
+            let e = sim_err(&decay(), &[0.0, 1.0], &[1.0], &[vec![1.0; 2]], o);
+            assert!(
+                e.message.contains(&format!(
+                    "NODES={nodes} is outside the supported range 2..=6"
+                )),
+                "{}",
+                e.message
+            );
+            assert_eq!(e.t, 0.0);
+        }
+    }
+
+    #[test]
+    fn step_budget_of_zero_fails_with_the_budget_in_the_message() {
+        let o = IntegratorOptions {
+            max_steps: 0,
+            ..IntegratorOptions::default()
+        };
+        let e = sim_err(&decay(), &[0.0, 1.0], &[1.0], &[vec![1.0; 2]], o);
+        assert_eq!(e.message, "more than 0 steps");
+        assert_eq!(e.t, 0.0);
+    }
+
+    #[test]
+    fn short_or_non_increasing_grids_and_wrong_sizes_are_rejected() {
+        let o = IntegratorOptions::default();
+        for time in [
+            &[0.0][..],
+            &[0.0, 0.0][..],
+            &[1.0, 0.5][..],
+            &[0.0, f64::NAN][..],
+        ] {
+            let inputs = vec![vec![1.0; time.len()]];
+            let e = sim_err(&decay(), time, &[1.0], &inputs, o);
+            assert!(
+                e.message.contains("at least 2 strictly increasing points"),
+                "{time:?}: {}",
+                e.message
+            );
+        }
+        // s0 of the wrong length, and an input row of the wrong length.
+        let e = sim_err(&decay(), &[0.0, 1.0], &[1.0, 2.0], &[vec![1.0; 2]], o);
+        assert_eq!(e.message, "dimension mismatch");
+        let e = sim_err(&decay(), &[0.0, 1.0], &[1.0], &[vec![1.0; 3]], o);
+        assert_eq!(e.message, "dimension mismatch");
+    }
+
+    #[test]
+    fn purely_algebraic_model_follows_its_input() {
+        // 0 = y − 2p has no differential variable (empty error vector in the step control): the
+        // solution is y = 2p at every grid point, by the equation itself.
+        let mut b = ModelBuilder::new();
+        let y = b.variable("y", 0.0, None, None);
+        let p = b.parameter("p", 1.0, None, None);
+        let (ye, pe) = (b.var(y), b.param(p));
+        let two = b.num(2.0);
+        let rhs = b.mul(two, pe);
+        b.equal(ye, rhs, origin("y = 2p", None));
+        let m = b.finish();
+        for method in [Method::Radau, Method::Rk45] {
+            let s = run(&m, &[0.0, 1.0, 2.0], &[0.0], &[vec![1.0, 2.0, 3.0]], method);
+            for (k, pk) in [1.0, 2.0, 3.0].iter().enumerate() {
+                assert!((s.values[k][0] - 2.0 * pk).abs() < 1e-9, "{method:?} {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn inconsistent_start_with_a_singular_jacobian_is_reported() {
+        // 0 = y² + 1 at y = 0: the residual is 1 and the Jacobian 2y = 0 is singular, so no
+        // consistent initial value can be found.
+        let mut b = ModelBuilder::new();
+        let y = b.variable("y", 0.0, None, None);
+        let ye = b.var(y);
+        let sq = b.mul(ye, ye);
+        let one = b.num(1.0);
+        let r = b.add(sq, one);
+        let zero = b.num(0.0);
+        b.equal(r, zero, origin("y^2 + 1 = 0", None));
+        let e = sim_err(
+            &b.finish(),
+            &[0.0, 1.0],
+            &[0.0],
+            &[],
+            IntegratorOptions::default(),
+        );
+        assert!(
+            e.message.contains("no consistent initial values"),
+            "{}",
+            e.message
+        );
     }
 }

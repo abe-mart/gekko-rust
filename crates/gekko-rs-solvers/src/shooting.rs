@@ -604,4 +604,109 @@ mod tests {
             );
         }
     }
+
+    /// `x' = f(x)` built from `f`, with x(0) = 1.
+    fn scalar_ode(
+        f: impl Fn(&mut ModelBuilder, gekko_rs_core::ExprId) -> gekko_rs_core::ExprId,
+    ) -> Model {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let (dx, ex) = (b.deriv(x), b.var(x));
+        let rhs = f(&mut b, ex);
+        b.equal(dx, rhs, origin("ode", None));
+        b.finish()
+    }
+
+    #[test]
+    fn multiple_shooting_reports_a_finite_time_blow_up() {
+        // x' = x², x(0) = 1: x(t) = 1/(1 − t) is 2.5 at t = 0.6. The first Newton update moves the
+        // start of interval 2 to 2.5, which blows up at t = 0.6 + 1/2.5 = 1.0 < 1.2, inside
+        // that interval, so the integration (and with it the shooting) fails there.
+        let m = scalar_ode(|b, x| b.mul(x, x));
+        let dae = Dae::new(&m).unwrap();
+        let time = [0.0, 0.6, 1.2, 1.8];
+        let guess = vec![vec![1.0]; 4];
+        let e = simulate_shooting(
+            &dae,
+            &time,
+            &[1.0],
+            &guess,
+            &[],
+            &[],
+            &IntegratorOptions::default(),
+            Shooting::Multiple,
+        )
+        .expect_err("x' = x^2 blows up inside the second interval");
+        assert!(e.t >= 0.6 && e.t <= 1.2, "t = {}", e.t);
+    }
+
+    #[test]
+    fn bvp_with_a_nearly_singular_newton_matrix_is_rejected() {
+        // x' = 0, y' = −29 y on [0, 1]; x(0) and y(0) free, x(1) = 1, y(1) = 1e-12. The Newton
+        // matrix is diag(1, e^{−29}) with e^{−29} = 2.5e-13, so its 1-norm condition number is
+        // e^{29} = 3.9e12 > 1e12.
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let y = b.variable("y", 1.0, None, None);
+        let (dx, dy, ey) = (b.deriv(x), b.deriv(y), b.var(y));
+        let zero = b.num(0.0);
+        b.equal(dx, zero, origin("x", None));
+        let k = b.num(-29.0);
+        let rhs = b.mul(k, ey);
+        b.equal(dy, rhs, origin("y", None));
+        for v in [x, y] {
+            b.pin(Pin::Free {
+                target: PinTarget::Variable(v),
+                at: HorizonPoint::Grid(0),
+            });
+        }
+        b.pin(Pin::Fix {
+            target: PinTarget::Variable(x),
+            at: HorizonPoint::Grid(2),
+            value: Some(1.0),
+        });
+        b.pin(Pin::Fix {
+            target: PinTarget::Variable(y),
+            at: HorizonPoint::Grid(2),
+            value: Some(1e-12),
+        });
+        let e = bvp(
+            &b.finish(),
+            &[0.0, 0.5, 1.0],
+            Method::Radau,
+            Shooting::Single,
+        )
+        .expect_err("condition estimate above 1e12");
+        assert!(e.message.contains("condition estimate"), "{}", e.message);
+    }
+
+    #[test]
+    fn bvp_newton_is_damped_when_the_full_step_increases_the_residual() {
+        // x' = −x³ on [0, 1], x(0) free (start 10), x(1) = 0.7. Exact flow
+        // x(T) = x0 / sqrt(1 + 2 x0² T), so x0 = 0.7 / sqrt(1 − 2·0.49) = 0.7/0.1414 = 4.9497.
+        // From x0 = 10 the Newton step overshoots (g' = 201^{-1.5} is tiny), the full step raises
+        // the residual and is halved.
+        let mut m = scalar_ode(|b, x| {
+            let x2 = b.mul(x, x);
+            let x3 = b.mul(x2, x);
+            b.neg(x3)
+        });
+        let x = m.variables.iter().next().unwrap().0;
+        m.variables[x].initial = gekko_rs_core::model::Values::Scalar(10.0);
+        m.pins.push(Pin::Free {
+            target: PinTarget::Variable(x),
+            at: HorizonPoint::Grid(0),
+        });
+        m.pins.push(Pin::Fix {
+            target: PinTarget::Variable(x),
+            at: HorizonPoint::Grid(2),
+            value: Some(0.7),
+        });
+        let time = [0.0, 0.5, 1.0];
+        let t = transcribe(&m, &time, 2).unwrap();
+        let x0 =
+            bvp(&m, &time, Method::Radau, Shooting::Single).unwrap()[t.variables[0][0].index()];
+        let exact = 0.7 / (1.0f64 - 2.0 * 0.49).sqrt();
+        assert!((x0 - exact).abs() < 1e-6, "{x0} vs {exact}");
+    }
 }

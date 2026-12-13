@@ -114,3 +114,27 @@ fn soft_restoration_keeps_the_start_at_the_origin_out_of_the_infeasible_vertex()
     assert!(close(&r.x, [0.0, 0.0, 8.0]), "{:?}", r.x);
     assert!((r.objective - 936.0).abs() < 1e-4, "{}", r.objective);
 }
+
+#[test]
+fn restoration_cut_short_by_the_iteration_limit_reports_max_iterations() {
+    // Start (0, 3, 0): the first restoration phase begins at some iteration i0 of the log.
+    // Allowing exactly one iteration more, the outer limit check still passes at i0, the line
+    // search fails, and the restoration phase itself runs into the cap: its exit is passed up
+    // as `MaxIterations`, not turned into a restoration failure.
+    let x0 = [0.0, 3.0, 0.0];
+    let full = run(x0, Algorithm::Filter);
+    let i0 = full
+        .log
+        .iter()
+        .find(|r| r.restoration)
+        .expect("this start enters restoration")
+        .iter;
+    let d = model(x0);
+    let opts = SolveOptions {
+        max_iter: i0 + 1,
+        ..SolveOptions::default()
+    };
+    let r = solve(&d, &[], &opts).unwrap();
+    assert_eq!(r.status, SolveStatus::MaxIterations, "{}", r.message);
+    assert!(r.iterations <= i0 + 2, "{} vs {i0}", r.iterations);
+}

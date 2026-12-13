@@ -622,3 +622,117 @@ fn dimension_errors() {
             .unwrap_err();
     assert_eq!(e.kind(), ErrorKind::DimensionMismatch);
 }
+
+/// Builds `f(x, y) = 0` as the only constraint of a two-variable model.
+fn one_constraint(f: &dyn Fn(&mut ModelBuilder, ExprId, ExprId) -> ExprId) -> DiffModel {
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.0, None, None);
+    let y = b.variable("y", 0.0, None, None);
+    let (xe, ye) = (b.var(x), b.var(y));
+    let e = f(&mut b, xe, ye);
+    let z = b.num(0.0);
+    b.equal(e, z, origin("equation 1", Some("source text")));
+    DiffModel::new(CompiledModel::new(b.finish()).unwrap())
+}
+
+fn jacobian_at(d: &DiffModel, x: [f64; 2]) -> Result<Vec<f64>, gekko_rs_core::ModelError> {
+    let mut ws = d.workspace();
+    let mut r = [0.0];
+    let mut j = vec![0.0; d.jacobian_pattern().nnz()];
+    d.jacobian_values(&x, &[], &mut ws, &mut r, &mut j)
+        .map(|_| j)
+}
+
+fn hessian_at(d: &DiffModel, x: [f64; 2]) -> Result<Vec<f64>, gekko_rs_core::ModelError> {
+    let mut ws = d.workspace();
+    let mut h = vec![0.0; d.hessian_pattern().nnz()];
+    d.hessian_values(&x, &[], 0.0, &[1.0], &mut ws, &mut h)
+        .map(|_| h)
+}
+
+/// x^y at (1e308, 1) is finite (1e308) but d/dy = x^y ln x = 1e308 * 709.78 overflows: the
+/// error must name the second operand and not clamp.
+#[test]
+fn pow_with_an_overflowing_exponent_partial_names_the_second_operand() {
+    let d = one_constraint(&|b, x, y| b.pow(x, y));
+    let e = jacobian_at(&d, [1e308, 1.0]).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DomainEvaluationError);
+    assert!(e.to_string().contains("second operand"), "{e}");
+}
+
+/// d/dx x^y at y = 1 is exactly 1, and d/dy = x ln x. At x = 3: 1 and 3 ln 3.
+#[test]
+fn pow_with_a_variable_exponent_of_one_has_the_analytic_partials() {
+    let d = one_constraint(&|b, x, y| b.pow(x, y));
+    let j = jacobian_at(&d, [3.0, 1.0]).unwrap();
+    assert_eq!(j.len(), 2);
+    close(j[0], 1.0, 1.0, "d/dx x^1");
+    close(j[1], 3.0 * 3.0f64.ln(), 1.0, "d/dy x^y at y=1");
+}
+
+/// ln x at x = 1e-200: first derivative 1e200 is finite, the second derivative -1/x^2 is -inf, so
+/// the Hessian sweep must report the first operand at second order.
+#[test]
+fn second_order_overflow_of_the_first_operand_is_an_error() {
+    let d = one_constraint(&|b, x, _| b.call(Func::Log, x));
+    let e = hessian_at(&d, [1e-200, 0.0]).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DomainEvaluationError);
+    assert!(
+        e.to_string().contains("first operand (second order)"),
+        "{e}"
+    );
+}
+
+/// x / y at y = 1e-110: y^3 underflows to 0 in the second derivative d2/dy2 = 2x/y^3.
+#[test]
+fn second_order_overflow_of_the_second_operand_is_an_error() {
+    let d = one_constraint(&|b, x, y| b.div(x, y));
+    let e = hessian_at(&d, [1.0, 1e-110]).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DomainEvaluationError);
+    assert!(
+        e.to_string().contains("second operand (second order)"),
+        "{e}"
+    );
+}
+
+/// The sweep counter advances only when the evaluation point changes.
+#[test]
+fn workspace_counts_sweeps_per_distinct_point() {
+    let d = one_constraint(&|b, x, y| b.mul(x, y));
+    let mut ws = d.workspace();
+    assert_eq!(ws.sweeps(), 0);
+    let mut r = [0.0];
+    let mut j = vec![0.0; d.jacobian_pattern().nnz()];
+    d.jacobian_values(&[1.0, 2.0], &[], &mut ws, &mut r, &mut j)
+        .unwrap();
+    assert_eq!(ws.sweeps(), 1);
+    d.jacobian_values(&[1.0, 2.0], &[], &mut ws, &mut r, &mut j)
+        .unwrap();
+    assert_eq!(ws.sweeps(), 1, "same point reuses the sweep");
+    d.jacobian_values(&[1.5, 2.0], &[], &mut ws, &mut r, &mut j)
+        .unwrap();
+    assert_eq!(ws.sweeps(), 2);
+}
+
+/// A piecewise-linear table over knots 1e-320 apart has an infinite slope although its value at
+/// the midpoint is finite (0.5): the error must name the table call.
+#[test]
+fn infinite_table_slope_names_the_table_in_the_error() {
+    use gekko_rs_core::Table;
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.0, None, None);
+    let t = b.add_table(Table::piecewise_linear(vec![0.0, 1e-320], vec![0.0, 1.0]).unwrap());
+    let xe = b.var(x);
+    let e = b.table1(t, xe);
+    let z = b.num(0.0);
+    b.equal(e, z, origin("equation 1", Some("source text")));
+    let d = DiffModel::new(CompiledModel::new(b.finish()).unwrap());
+    let mut ws = d.workspace();
+    let mut r = [0.0];
+    let mut j = vec![0.0; d.jacobian_pattern().nnz()];
+    let err = d
+        .jacobian_values(&[5e-321], &[], &mut ws, &mut r, &mut j)
+        .unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::DomainEvaluationError);
+    assert!(err.to_string().contains("table0"), "{err}");
+}

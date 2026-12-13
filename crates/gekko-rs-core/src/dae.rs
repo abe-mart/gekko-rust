@@ -336,6 +336,8 @@ mod tests {
     use super::*;
     use crate::builder::origin;
     use crate::compile::CompiledModel;
+    use crate::model::{PinTarget, Recurrence};
+    use crate::table::Table;
 
     #[test]
     fn residual_layout_and_values() {
@@ -457,5 +459,110 @@ mod tests {
         b.equal(dx, two, origin("b", None));
         let e = dae_residual(&b.finish()).unwrap_err();
         assert_eq!(e.kind(), ErrorKind::InvalidModel);
+    }
+
+    fn unsupported_feature(m: &Model) -> (ErrorKind, Option<String>) {
+        let e = dae_residual(m).unwrap_err();
+        (e.kind(), e.diagnostics[0].feature.clone())
+    }
+
+    /// x' = -x plus an extra variable w with the given extra construct.
+    fn decay_with(extra: impl FnOnce(&mut ModelBuilder, VariableId)) -> Model {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let dx = b.deriv(x);
+        let xe = b.var(x);
+        let nx = b.neg(xe);
+        b.equal(dx, nx, origin("ode", None));
+        extra(&mut b, x);
+        b.finish()
+    }
+
+    #[test]
+    fn complementarity_recurrences_and_row_sums_cannot_be_integrated() {
+        let m = decay_with(|b, x| {
+            let (a, c) = (b.var(x), b.num(1.0));
+            b.complementarity("w", a, c, 0.0, origin("c", None));
+        });
+        assert_eq!(
+            unsupported_feature(&m),
+            (
+                ErrorKind::UnsupportedFeature,
+                Some("shooting.complementarity".to_string())
+            )
+        );
+        let m = decay_with(|b, x| {
+            let y = b.variable("y", 0.0, None, None);
+            b.recurrence(Recurrence {
+                output: y,
+                terms: vec![(0.5, 1, PinTarget::Variable(x))],
+                constant: 0.0,
+                origin: origin("arx", None),
+            });
+        });
+        assert_eq!(
+            unsupported_feature(&m),
+            (ErrorKind::UnsupportedFeature, Some("obj.arx".to_string()))
+        );
+        let m = decay_with(|b, x| {
+            let y = b.variable("y", 0.0, None, None);
+            let xe = b.var(x);
+            b.row_sum(y, xe, origin("vsum", None));
+        });
+        assert_eq!(
+            unsupported_feature(&m),
+            (ErrorKind::UnsupportedFeature, Some("obj.vsum".to_string()))
+        );
+    }
+
+    /// Elastic slots (product inequalities) are ordinary free variables and do not block
+    /// integration (A-47).
+    #[test]
+    fn elastic_product_slots_do_not_block_integration() {
+        let m = decay_with(|b, x| {
+            let (xe, one) = (b.var(x), b.num(1.0));
+            let prod = b.mul(xe, one);
+            b.elastic_product("w", prod, true, origin("elastic", None));
+        });
+        assert!(dae_residual(&m).is_ok());
+    }
+
+    /// x' = -table0(x): the residual model keeps the table and its value is x' + table0(x),
+    /// compared with the table's own evaluation at x = 1.5 (line from (1,1) to (2,4): 2.5).
+    #[test]
+    fn tables_in_the_equations_are_carried_into_the_residual() {
+        let table = Table::piecewise_linear(vec![0.0, 1.0, 2.0], vec![0.0, 1.0, 4.0]).unwrap();
+        let mut b = ModelBuilder::new();
+        let t = b.add_table(table.clone());
+        let x = b.variable("x", 1.0, None, None);
+        let dx = b.deriv(x);
+        let xe = b.var(x);
+        let te = b.table1(t, xe);
+        let nt = b.neg(te);
+        b.equal(dx, nt, origin("ode", None));
+        let r = dae_residual(&b.finish()).unwrap();
+        assert_eq!(r.model.tables.len(), 1);
+        let c = CompiledModel::new(r.model.clone()).unwrap();
+        // columns: x, x'
+        let f = c.evaluate_constraints(&[1.5, 0.25], &[]).unwrap();
+        let want = 0.25 + table.eval1(1.5).0;
+        assert!((table.eval1(1.5).0 - 2.5).abs() < 1e-14);
+        assert!((f[0] - want).abs() < 1e-14, "{f:?}");
+    }
+
+    #[test]
+    fn a_derivative_that_only_appears_in_an_inequality_is_not_an_index_1_dae() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let dx = b.deriv(x);
+        let one = b.num(1.0);
+        b.less_equal(dx, one, origin("ineq", None));
+        let (ye, two) = (b.var(y), b.num(2.0));
+        b.equal(ye, two, origin("alg", None));
+        let e = dae_residual(&b.finish()).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert_eq!(e.diagnostics[0].entity.as_deref(), Some("x"));
+        assert!(e.to_string().contains("not an index-1 DAE"), "{e}");
     }
 }

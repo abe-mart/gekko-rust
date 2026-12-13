@@ -179,3 +179,28 @@ fn transcription_keeps_elastic_slots_elastic() {
         assert_eq!(t.model.variables[c.slot].lower, 0.0);
     }
 }
+
+#[test]
+fn infinite_objective_derivative_at_the_start_is_an_evaluation_error() {
+    // The disjunction plus a term (u·u)^0.5 with u = 0 at the start: its derivative is infinite
+    // there, so the penalty loop cannot take the starting gradient (the weight falls back to its
+    // minimum) and the first evaluation of the penalized problem fails with the same error.
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.5, Some(0.0), Some(1.0));
+    let y = b.variable("y", 0.5, Some(0.0), Some(1.0));
+    let u = b.variable("u", 0.0, None, None);
+    let (xe, ye, ue) = (b.var(x), b.var(y), b.var(u));
+    b.complementarity("w", xe, ye, 0.25, origin("x ⊥ y", None));
+    let uu = b.mul(ue, ue);
+    let half = b.num(0.5);
+    let root = b.pow(uu, half);
+    let s = b.add(xe, ye);
+    let f = b.add(s, root);
+    b.objective(f, Sense::Minimize, origin("objective", None));
+    let m = b.finish();
+    let p = m.parameter_point().unwrap();
+    let d = DiffModel::new(CompiledModel::new(m).unwrap());
+    let e = solve(&d, &p, &SolveOptions::default()).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::DomainEvaluationError, "{e}");
+    assert!(e.to_string().contains("non-finite derivative"), "{e}");
+}

@@ -365,4 +365,43 @@ mod tests {
         }
         assert_eq!(Func::from_name("system"), None);
     }
+
+    #[test]
+    fn is_empty_tracks_interned_nodes() {
+        let mut a = ExprArena::default();
+        assert!(a.is_empty());
+        a.intern(Node::Const(1.0));
+        assert!(!a.is_empty());
+    }
+
+    #[test]
+    fn to_text_is_fully_parenthesised_with_leaf_names() {
+        let mut a = ExprArena::new();
+        let x = a.intern(Node::Var(VariableId(0)));
+        let p = a.intern(Node::Param(ParameterId(0)));
+        let dx = a.intern(Node::Deriv(VariableId(0)));
+        let n = a.intern(Node::Unary(UnaryOp::Neg, x));
+        let s = a.intern(Node::Binary(BinaryOp::Add, n, p));
+        let c = a.intern(Node::Call(Func::Exp, s));
+        let r = a.intern(Node::Binary(BinaryOp::Div, c, dx));
+        let two = a.intern(Node::Const(2.0));
+        let q = a.intern(Node::Binary(BinaryOp::Pow, r, two));
+        let t1 = a.intern(Node::Table1(TableId(0), x));
+        let t2 = a.intern(Node::Table2(TableId(1), x, p));
+        let vn = |_v: VariableId| "x".to_string();
+        let pn = |_p: ParameterId| "p".to_string();
+        assert_eq!(a.to_text(q, &vn, &pn), "((exp(((-x)+p))/$x)^2.0)");
+        assert_eq!(a.to_text(t1, &vn, &pn), "table0(x)");
+        assert_eq!(a.to_text(t2, &vn, &pn), "table1(x,p)");
+    }
+
+    #[test]
+    fn format_const_spells_special_values_so_they_reparse() {
+        assert_eq!(format_const(f64::NAN), "nan");
+        assert_eq!(format_const(f64::INFINITY), "inf");
+        assert_eq!(format_const(f64::NEG_INFINITY), "(-inf)");
+        assert_eq!(format_const(-2.5), "(-2.5)");
+        assert_eq!(format_const(-0.0), "(-0.0)");
+        assert_eq!(format_const(2.0), "2.0");
+    }
 }

@@ -48,6 +48,25 @@ enum Sym {
     Inter(ExprId),
 }
 
+/// Global options that lowering reads as numbers (see `global`). RTOL, OTOL, MAX_ITER and
+/// MAX_TIME are read and checked by the Python adapter (solve.py `solver_options`).
+const NUMERIC_GLOBAL_OPTIONS: [&str; 14] = [
+    "IMODE",
+    "NODES",
+    "COLDSTART",
+    "CYCLECOUNT",
+    "SENSITIVITY",
+    "TIME_SHIFT",
+    "MV_STEP_HOR",
+    "MV_DCOST_SLOPE",
+    "MV_TYPE",
+    "CV_TYPE",
+    "CV_WGT_START",
+    "CV_WGT_SLOPE",
+    "EV_TYPE",
+    "EV_WGT_SLOPE",
+];
+
 fn unsupported(msg: impl Into<String>, feature: &str) -> Diagnostic {
     Diagnostic::new(ErrorKind::UnsupportedFeature, msg).feature(feature)
 }
@@ -435,6 +454,19 @@ fn model_checks(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> Result<Setting, 
             )
             .remedy("create the model with GEKKO(remote=False)"),
         );
+    }
+    // The global options the Rust path reads as numbers: text would read as "not set" and fall
+    // back to the default (IMODE = "6" solving as IMODE 3), so it is an error.
+    for name in NUMERIC_GLOBAL_OPTIONS {
+        if let Some(OptionValue::Str(text)) = raw.global_options.get(name) {
+            diags.push(
+                Diagnostic::new(
+                    ErrorKind::InvalidModel,
+                    format!("must be a number, got {text:?}"),
+                )
+                .entity(format!("m.options.{name}")),
+            );
+        }
     }
     for (i, r) in raw.raw_apm.iter().enumerate() {
         diags.push(
@@ -1023,17 +1055,7 @@ fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects)
             // Merged into its target by Connection (A-14): no variable of its own.
             continue;
         }
-        if let (Some(l), Some(u)) = (v.lower, v.upper) {
-            if l > u {
-                diags.push(
-                    Diagnostic::new(
-                        ErrorKind::InvalidModel,
-                        format!("lower bound {l} exceeds upper bound {u}"),
-                    )
-                    .entity(format!("variable {}", v.name)),
-                );
-            }
-        }
+        check_bounds_of(v, "variable", diags);
         let id = b.variable(&v.name, value, v.lower, v.upper);
         if v.integer {
             b.integer(PinTarget::Variable(id));
@@ -2990,12 +3012,7 @@ pub fn imode(raw: &RawModel) -> i64 {
 
 /// Lower a dynamic model (IMODE 4 to 6) and transcribe it on `m.time` with `NODES` collocation
 /// points per interval (docs/numerical/collocation.md), or an IMODE 2 model and copy it once per
-/// data row (docs/numerical/estimation.md).
-pub fn lower_dynamic(raw: &RawModel, purpose: LowerPurpose) -> Result<Transcription, ModelError> {
-    lower_dynamic_parts(raw, purpose).map(|(_, t)| t)
-}
-
-/// [`lower_dynamic`] that also returns the lowered model before transcription.
+/// data row (docs/numerical/estimation.md). Returns the lowered model and its transcription.
 pub fn lower_dynamic_parts(
     raw: &RawModel,
     purpose: LowerPurpose,
@@ -3635,6 +3652,24 @@ fn is_decision_fv(e: &RawEntity, imode: i64) -> bool {
 }
 
 fn check_bounds(e: &RawEntity, diags: &mut Vec<Diagnostic>) {
+    check_bounds_of(e, "parameter", diags);
+}
+
+/// LOWER/UPPER of a variable or a solved parameter: numbers with `lower <= upper`. The adapter
+/// captures an array or symbolic bound as NaN (model_adapter._bound), which is rejected here,
+/// never passed on as a bound that every comparison ignores.
+fn check_bounds_of(e: &RawEntity, what: &str, diags: &mut Vec<Diagnostic>) {
+    for (name, b) in [("LOWER", e.lower), ("UPPER", e.upper)] {
+        if b.is_some_and(f64::is_nan) {
+            diags.push(
+                unsupported(
+                    format!("{name} must be a number (array or symbolic bounds are not supported)"),
+                    "entity.bound_not_scalar",
+                )
+                .entity(format!("{what} {}", e.name)),
+            );
+        }
+    }
     if let (Some(l), Some(u)) = (e.lower, e.upper) {
         if l > u {
             diags.push(
@@ -3642,7 +3677,7 @@ fn check_bounds(e: &RawEntity, diags: &mut Vec<Diagnostic>) {
                     ErrorKind::InvalidModel,
                     format!("lower bound {l} exceeds upper bound {u}"),
                 )
-                .entity(format!("parameter {}", e.name)),
+                .entity(format!("{what} {}", e.name)),
             );
         }
     }
@@ -3653,6 +3688,19 @@ fn check_entity(e: &RawEntity, imode: i64, diags: &mut Vec<Diagnostic>) {
         EntityClass::Param | EntityClass::FV | EntityClass::MV => "parameter",
         _ => "variable",
     };
+    // Every GEKKO entity option is numeric; text such as STATUS = "on" would otherwise read as
+    // "not set" (OptionValue::as_f64), a silent change of meaning.
+    for (name, v) in &e.options {
+        if let OptionValue::Str(text) = v {
+            diags.push(
+                Diagnostic::new(
+                    ErrorKind::InvalidModel,
+                    format!("option {name} must be a number, got {text:?}"),
+                )
+                .entity(format!("{what} {}", e.name)),
+            );
+        }
+    }
     // Measurement feedback (MEAS with FSTATUS; cycling, A-26). Supported where the references
     // show its effect: an FV/MV in the dynamic modes (whole horizon, or t_N in IMODE 5, or t_0
     // for an IMODE 6 decision), a CV in IMODE 5 (measurement window) and IMODE 6 (BIAS; A-22 on
@@ -4315,5 +4363,3089 @@ mod tests {
         let (w0, p0) = cycle_window(&st, 0, 2);
         assert!(same(&w0, &st.measurements));
         assert!(same(&p0, &[10.0, nan, 12.0, nan, nan]), "{p0:?}");
+    }
+
+    // ---- coverage tests: model checks, connections, objects, entities -------------------------
+
+    fn dynamic(imode: i64) -> RawModel {
+        let mut r = base();
+        r.global_options
+            .insert("IMODE".into(), OptionValue::Int(imode));
+        r.time = Some(vec![0.0, 0.5, 1.0]);
+        r
+    }
+
+    fn set_class(mut e: RawEntity, class: EntityClass) -> RawEntity {
+        e.class = class;
+        e
+    }
+
+    fn has(e: &ModelError, k: ErrorKind, f: Option<&str>, text: &str) -> bool {
+        e.diagnostics
+            .iter()
+            .any(|d| d.kind == k && d.feature.as_deref() == f && d.message.contains(text))
+    }
+
+    fn has_entity(e: &ModelError, k: ErrorKind, entity: &str, text: &str) -> bool {
+        e.diagnostics
+            .iter()
+            .any(|d| d.kind == k && d.entity.as_deref() == Some(entity) && d.message.contains(text))
+    }
+
+    fn lowered_err(r: &RawModel) -> ModelError {
+        lower(r, LowerPurpose::Solve).unwrap_err()
+    }
+
+    #[test]
+    fn connection_strings_that_gekko_never_emits_are_malformed() {
+        assert_eq!(parse_connection("x"), Conn::Malformed);
+        // position on the left, the right side is neither a value nor a (positioned) name
+        assert_eq!(parse_connection("p(1).n(1).x = a-b"), Conn::Malformed);
+        // an object attribute with an identifier that is not a name
+        assert_eq!(parse_connection("v = 1o.x"), Conn::Malformed);
+        // a value assigned to something that is not a name
+        assert_eq!(parse_connection("a b = 3"), Conn::Malformed);
+        assert_eq!(parse_connection("a = b+c"), Conn::Malformed);
+    }
+
+    #[test]
+    fn malformed_connection_is_reported_by_lower() {
+        let mut r = base();
+        r.variables = vec![var("a", 0.0)];
+        r.connections = vec!["a = b+c".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "connection",
+            "unrecognized connection string"
+        ));
+    }
+
+    #[test]
+    fn overrides_fill_and_replace_horizon_values() {
+        let mut e = var("x", 0.0);
+        e.value = RawValue::Array(vec![5.0]);
+        // a one-element array is broadcast over the horizon, then the position is overwritten
+        assert_eq!(
+            with_overrides(&e, &[(0, 9.0)], true, 3).value,
+            RawValue::Array(vec![9.0, 5.0, 5.0])
+        );
+        e.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        assert_eq!(
+            with_overrides(&e, &[(1, 9.0)], true, 3).value,
+            RawValue::Array(vec![1.0, 9.0, 3.0])
+        );
+        // an index past the array is ignored
+        assert_eq!(
+            with_overrides(&e, &[(7, 9.0)], true, 3).value,
+            RawValue::Array(vec![1.0, 2.0, 3.0])
+        );
+        // a symbolic value is returned as it was
+        e.value = RawValue::Symbolic("x".into());
+        assert_eq!(with_overrides(&e, &[(0, 9.0)], true, 3), e);
+    }
+
+    #[test]
+    fn position_connection_overwrites_one_time_point() {
+        // gekko.py `Connection(x, 9.0, pos1=(end, end))` writes the last csv row.
+        let mut r = dynamic(4);
+        let mut x = var("x", 0.0);
+        x.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        r.variables = vec![x];
+        r.connections = vec!["p(1).n(end).x = 9.0".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let (_, v) = m.variables.iter().next().unwrap();
+        assert_eq!(v.initial, Values::Trajectory(vec![1.0, 9.0, 3.0]));
+    }
+
+    #[test]
+    fn schema_version_mismatch_is_an_invalid_model() {
+        let mut r = base();
+        r.schema_version = "raw-gekko/9".into();
+        let e = lower(&r, LowerPurpose::Evaluate).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(e.diagnostics[0].message.contains("is not 'raw-gekko/"));
+        assert!(e.diagnostics[0].message.contains("raw-gekko/9"));
+    }
+
+    #[test]
+    fn compounds_are_rejected() {
+        let mut r = base();
+        r.compounds = vec!["water".into()];
+        let e = lowered_err(&r);
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("model.compounds"),
+            "chemical compounds are not supported"
+        ));
+    }
+
+    #[test]
+    fn dynamic_modes_need_two_time_points() {
+        for imode in [4, 5, 6, 7] {
+            let mut r = dynamic(imode);
+            r.time = None;
+            let e = lowered_err(&r);
+            assert!(
+                has_entity(
+                    &e,
+                    ErrorKind::InvalidModel,
+                    "m.time",
+                    &format!(
+                        "IMODE={} needs m.time with at least 2 points, got 0",
+                        if imode == 7 { 4 } else { imode }
+                    )
+                ),
+                "IMODE {imode}: {:?}",
+                e.diagnostics
+            );
+        }
+        let mut r = dynamic(4);
+        r.time = Some(vec![0.0]);
+        assert!(has_entity(
+            &lowered_err(&r),
+            ErrorKind::InvalidModel,
+            "m.time",
+            "got 1"
+        ));
+    }
+
+    /// Lower `r` with one object and one connection and return the diagnostics.
+    fn object_port_error(imode: i64, object: &str, conn: &str, vars: &[&str]) -> ModelError {
+        let mut r = dynamic(imode);
+        r.variables = vars.iter().map(|n| var(n, 0.0)).collect();
+        r.objects = vec![object.into()];
+        r.connections = vec![conn.into()];
+        lowered_err(&r)
+    }
+
+    #[test]
+    fn object_ports_outside_the_documented_forms_are_rejected() {
+        let cases: [(&str, &str, &str); 11] = [
+            (
+                "ss = lti",
+                "a = ss.w[1]",
+                "state-space objects are connected only as",
+            ),
+            (
+                "ss = lti",
+                "a = ss.x",
+                "state-space objects are connected only as",
+            ),
+            (
+                "sg = sign",
+                "a = sg.z",
+                "sign objects are connected only as 'v = sg.x' or 'v = sg.y'",
+            ),
+            (
+                "ax = axb",
+                "a = ax.y",
+                "axb objects are connected only as 'v = ax.x[i]'",
+            ),
+            (
+                "q = qobj",
+                "a = q.y",
+                "qobj objects are connected only as 'v = q.x[i]'",
+            ),
+            (
+                "ar = arx",
+                "a = ar.z",
+                "arx objects are connected only as 'v = ar.u[i]' or 'v = ar.y[i]'",
+            ),
+            (
+                "ar = arx",
+                "a = ar.u[x]",
+                "arx objects are connected only as",
+            ),
+            (
+                "mx = max",
+                "a = mx.z",
+                "max objects are connected only as 'v = mx.x[1]', 'v = mx.x[2]', 'v = mx.y'",
+            ),
+            (
+                "cs = cspline",
+                "a = cs.q",
+                "cspline objects are connected only as 'v = cs.x_data', 'v = cs.y_data'",
+            ),
+            (
+                "pw = pwl",
+                "a = pw.q",
+                "pwl objects are connected only as 'v = pw.x', 'v = pw.y'",
+            ),
+            (
+                "per = periodic",
+                "a = per.y",
+                "periodic objects are connected only as 'v = per.x'",
+            ),
+        ];
+        for (object, conn, text) in cases {
+            let e = object_port_error(4, object, conn, &["a"]);
+            assert!(
+                has_entity(&e, ErrorKind::InvalidModel, "connection", text),
+                "{conn}: {:?}",
+                e.diagnostics
+            );
+        }
+        // the other port tables name their own object kind
+        let e = object_port_error(4, "bs = bspline", "a = bs.q", &["a"]);
+        assert!(has(
+            &e,
+            ErrorKind::InvalidModel,
+            None,
+            "bspline objects are connected only as"
+        ));
+        let e = object_port_error(3, "vs = vsum", "a = vs.z", &["a"]);
+        assert!(has(
+            &e,
+            ErrorKind::InvalidModel,
+            None,
+            "vsum objects are connected only as"
+        ));
+        let e = object_port_error(3, "mn = min", "a = mn.z", &["a"]);
+        assert!(has(
+            &e,
+            ErrorKind::InvalidModel,
+            None,
+            "min objects are connected only as"
+        ));
+        let e = object_port_error(3, "ab = abs", "a = ab.z", &["a"]);
+        assert!(has(
+            &e,
+            ErrorKind::InvalidModel,
+            None,
+            "abs objects are connected only as"
+        ));
+    }
+
+    #[test]
+    fn sum_object_connection_errors() {
+        let mut r = base();
+        r.variables = vec![var("v1", 1.0), var("y", 0.0)];
+        r.objects = vec!["sum_1 = sum(1)".into()];
+        // a connection that is not 'v = sum.attr'
+        r.connections = vec!["sum_1.y = 0".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "connection",
+            "sum objects are connected only as 'v = sum_k.x[i]' or 'v = sum_k.y'"
+        ));
+        // a name that is not defined
+        r.connections = vec!["zz = sum_1.y".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnknownName,
+            "connection",
+            "connection refers to unknown variable 'zz'"
+        ));
+        // an attribute that is neither y nor x[i]
+        r.connections = vec!["v1 = sum_1.q".into()];
+        let e = lowered_err(&r);
+        assert!(has(
+            &e,
+            ErrorKind::InvalidModel,
+            None,
+            "sum object 'sum_1' has no attribute 'q'"
+        ));
+        // a connection naming two objects skips the per-object dispatch
+        r.objects = vec!["sum_1 = sum(1)".into(), "sum_2 = sum(1)".into()];
+        r.connections = vec!["sum_1.y = sum_2.x[1]".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "connection",
+            "sum objects are connected only as"
+        ));
+    }
+
+    #[test]
+    fn constant_expression_that_does_not_fold_is_rejected() {
+        let mut r = base();
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: f64::NAN,
+            // 1/0 is not folded (a non-finite result stays an expression node)
+            expr: Some("((1)/(0))".into()),
+        }];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "constant k",
+            "a constant's value must be a number or an expression of earlier constants"
+        ));
+    }
+
+    #[test]
+    fn inverted_variable_bounds_are_rejected() {
+        let mut r = base();
+        let mut x = var("x", 1.5);
+        x.lower = Some(2.0);
+        x.upper = Some(1.0);
+        r.variables = vec![x];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "variable x",
+            "lower bound 2 exceeds upper bound 1"
+        ));
+    }
+
+    #[test]
+    fn inverted_bounds_of_a_decision_parameter_are_rejected() {
+        let mut r = base();
+        let mut p = set_class(var("p", 1.5), EntityClass::FV);
+        p.lower = Some(2.0);
+        p.upper = Some(1.0);
+        p.options.insert("STATUS".into(), OptionValue::Int(1));
+        r.parameters = vec![p];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "parameter p",
+            "lower bound 2 exceeds upper bound 1"
+        ));
+    }
+
+    #[test]
+    fn integer_fv_decision_in_imode_3_is_an_integer_variable() {
+        let mut r = base();
+        let mut p = set_class(var("p", 1.0), EntityClass::FV);
+        p.integer = true;
+        p.options.insert("STATUS".into(), OptionValue::Int(1));
+        r.parameters = vec![p];
+        r.variables = vec![var("y", 0.0)];
+        r.equations = vec!["y=p".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.integers.len(), 1);
+        let PinTarget::Variable(id) = m.integers[0] else {
+            panic!("expected an integer variable, got {:?}", m.integers[0]);
+        };
+        assert_eq!(m.variables[id].name, "p");
+    }
+
+    #[test]
+    fn free_parameter_with_array_values_is_a_variable_with_a_trajectory() {
+        let mut r = dynamic(4);
+        let mut p = set_class(var("p", 0.0), EntityClass::Param);
+        p.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        r.parameters = vec![p];
+        r.connections = vec!["p=calculated".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let (_, v) = m.variables.iter().find(|(_, v)| v.name == "p").unwrap();
+        assert_eq!(v.initial, Values::Trajectory(vec![1.0, 2.0, 3.0]));
+    }
+
+    #[test]
+    fn imode_5_fixed_mv_move_cost_is_an_objective_constant() {
+        // IMODE 5, MV with STATUS unset: its trajectory is data, but the move cost
+        // DCOST * (|du| + slope * |du|) of the fixed values still enters the objective.
+        // du = [1, 2]; norm 1: 1.0 * 1 + 1.1 * 2 = 3.2 (MV_DCOST_SLOPE default 0.1).
+        let make = |dcost: f64, ev_type: Option<i64>| {
+            let mut r = dynamic(5);
+            let mut u = set_class(var("u", 0.0), EntityClass::MV);
+            u.value = RawValue::Array(vec![0.0, 1.0, 3.0]);
+            u.options.insert("DCOST".into(), OptionValue::Float(dcost));
+            r.parameters = vec![u];
+            if let Some(t) = ev_type {
+                r.global_options
+                    .insert("EV_TYPE".into(), OptionValue::Int(t));
+            }
+            lower(&r, LowerPurpose::Solve).unwrap()
+        };
+        let m = make(1.0, None);
+        assert_eq!(m.objective_constants.len(), 1);
+        let c = &m.objective_constants[0];
+        assert!((c.0 - 3.2).abs() < 1e-12, "{}", c.0);
+        // squared norm: 1.0 * 1 + 1.1 * 4 = 5.4
+        let m = make(1.0, Some(2));
+        assert!((m.objective_constants[0].0 - 5.4).abs() < 1e-12);
+        // zero cost: nothing is added
+        assert!(make(0.0, None).objective_constants.is_empty());
+    }
+
+    #[test]
+    fn cv_measurements_need_one_value_per_data_row_or_time_point() {
+        // IMODE 2: the arrays set the number of data rows (4), the CV has 3 values.
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        let mut y = set_class(var("y", 0.0), EntityClass::CV);
+        y.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        y.options.insert("FSTATUS".into(), OptionValue::Int(1));
+        let mut z = var("z", 0.0);
+        z.value = RawValue::Array(vec![1.0, 2.0, 3.0, 4.0]);
+        r.variables = vec![y.clone(), z];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "variable y",
+            "the measurements of a CV need one value per data row"
+        ));
+        // IMODE 5: one value per time point
+        let mut r = dynamic(5);
+        y.value = RawValue::Array(vec![1.0, 2.0]);
+        r.variables = vec![y];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "variable y",
+            "need one value per time point"
+        ));
+    }
+
+    #[test]
+    fn connections_naming_the_wrong_kind_of_name() {
+        let mut r = base();
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 1.0,
+            expr: None,
+        }];
+        r.variables = vec![var("x", 0.0)];
+        r.connections = vec!["k = 3.0".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "connection",
+            "'k' is not a parameter or variable"
+        ));
+        r.connections = vec!["zz = 1.0".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnknownName,
+            "connection",
+            "connection refers to unknown variable 'zz'"
+        ));
+    }
+
+    #[test]
+    fn positions_outside_the_horizon_are_rejected() {
+        let mut r = dynamic(4);
+        r.variables = vec![var("x", 0.0)];
+        r.connections = vec!["p(9).n(end).x = 1.0".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "connection",
+            "'x': step 9 is past the last step of the horizon (2)"
+        ));
+        r.connections = vec!["p(1).n(5).x = 1.0".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "connection",
+            "'x': node 5 is outside 1..=2 (NODES)"
+        ));
+    }
+
+    #[test]
+    fn position_connections_are_rejected_in_imode_2() {
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        r.variables = vec![var("x", 0.0)];
+        r.connections = vec!["x = 1.0".into()];
+        let e = lowered_err(&r);
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("conn.imode2"),
+            "not supported in IMODE 2"
+        ));
+    }
+
+    #[test]
+    fn tie_to_a_position_needs_an_fv_without_position() {
+        let mut r = dynamic(4);
+        r.variables = vec![var("a", 0.0), var("b", 0.0)];
+        r.connections = vec!["a = p(end).n(end).b".into()];
+        let e = lowered_err(&r);
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("conn.position"),
+            "only an FV can be"
+        ));
+    }
+
+    #[test]
+    fn periodic_object_needs_exactly_one_connected_entity() {
+        let mut r = dynamic(4);
+        r.variables = vec![var("x", 0.0)];
+        r.objects = vec!["per = periodic".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object per",
+            "must be connected to exactly one parameter or variable, found 0"
+        ));
+        // a connected name that is not a variable or parameter counts as no target
+        r.connections = vec!["zz = per.x".into()];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object per",
+            "found 1"
+        ));
+    }
+
+    #[test]
+    fn unknown_names_and_syntax_errors_in_intermediates_and_objectives() {
+        let mut r = base();
+        r.variables = vec![var("x", 1.0)];
+        r.intermediates = vec![RawIntermediate {
+            name: "i0".into(),
+            expr: "((zz)+1)".into(),
+        }];
+        let e = lowered_err(&r);
+        assert!(has(&e, ErrorKind::UnknownName, None, "unknown name 'zz'"));
+        r.intermediates[0].expr = "(x+".into();
+        let e = lowered_err(&r);
+        assert!(has_entity(&e, ErrorKind::ParseError, "intermediate i0", ""));
+        r.intermediates.clear();
+        r.objectives = vec!["minimize zz".into()];
+        assert!(lowered_err(&r)
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == ErrorKind::UnknownName));
+        r.objectives = vec!["minimize (x+".into()];
+        assert!(has_entity(
+            &lowered_err(&r),
+            ErrorKind::ParseError,
+            "objective 1",
+            ""
+        ));
+    }
+
+    /// A model with the given objects, their files and connections over scalar variables.
+    fn object_model(
+        imode: i64,
+        objects: &[&str],
+        files: &[(&str, &str)],
+        conns: &[&str],
+        vars: &[&str],
+    ) -> RawModel {
+        let mut r = dynamic(imode);
+        if imode == 3 {
+            r.time = None;
+        }
+        r.variables = vars.iter().map(|n| var(n, 0.0)).collect();
+        r.objects = objects.iter().map(|s| s.to_string()).collect();
+        r.connections = conns.iter().map(|s| s.to_string()).collect();
+        for (f, t) in files {
+            r.object_files.insert(f.to_string(), t.to_string());
+        }
+        r
+    }
+
+    const SS_FILES: [(&str, &str); 4] = [
+        ("ss.txt", "dense, continuous\n1\n1\n1"),
+        ("ss.a.txt", "-1"),
+        ("ss.b.txt", "1"),
+        ("ss.c.txt", "1"),
+    ];
+    const SS_CONNS: [&str; 3] = ["xs = ss.x[1]", "u1 = ss.u[1]", "y1 = ss.y[1]"];
+
+    fn ss_model(files: &[(&str, &str)], conns: &[&str]) -> RawModel {
+        object_model(4, &["ss = lti"], files, conns, &["xs", "u1", "y1"])
+    }
+
+    #[test]
+    fn state_space_valid_model_has_state_and_output_rows() {
+        let r = ss_model(&SS_FILES, &SS_CONNS);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        // x' = -x + u and y = x
+        assert_eq!(m.constraints.len(), 2);
+    }
+
+    #[test]
+    fn state_space_input_may_be_a_constant() {
+        let mut r = ss_model(&SS_FILES, &["xs = ss.x[1]", "k = ss.u[1]", "y1 = ss.y[1]"]);
+        r.variables.retain(|v| v.name != "u1");
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 2.0,
+            expr: None,
+        }];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.constraints.len(), 2);
+    }
+
+    #[test]
+    fn state_space_object_errors() {
+        let with = |idx: usize, text: &'static str| {
+            let mut f = SS_FILES;
+            f[idx].1 = text;
+            f
+        };
+        let err = |files: &[(&str, &str)], conns: &[&str]| lowered_err(&ss_model(files, conns));
+        let e = err(&with(0, "dense, discrete\n1\n1\n1"), &SS_CONNS);
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("obj.state_space"),
+            "discrete state-space objects"
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "object ss",
+            "discrete"
+        ));
+        // no header file at all
+        let e = err(&SS_FILES[1..], &SS_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "the matrices of state-space object 'ss' were not captured (ss.txt is missing)"
+        ));
+        // two sizes instead of three
+        let e = err(&with(0, "dense, continuous\n1\n1"), &SS_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "ss.txt: expected the numbers of inputs, states and outputs"
+        ));
+        // a dense matrix with the wrong number of values
+        let e = err(&with(1, "1 2 3"), &SS_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "ss.a.txt: expected 1x1 values, got 3"
+        ));
+        // sparse matrices: not triples, and an entry outside the matrix
+        let mut f = with(0, "sparse, continuous\n1\n1\n1");
+        f[1].1 = "1 1";
+        let e = err(&f, &SS_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "sparse entries are 'row col value' triples"
+        ));
+        f[1].1 = "3 1 5.0";
+        let e = err(&f, &SS_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "ss.a.txt: entry (3, 1) is outside 1x1"
+        ));
+        // a port out of range, and a port connected twice
+        let e = err(&SS_FILES, &["xa = ss.x[5]", "u1 = ss.u[1]", "y1 = ss.y[1]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "port x[5] is out of range 1..=1 or connected twice"
+        ));
+        // y connected to a parameter, and a missing x connection
+        let e = err(&SS_FILES, &["xs = ss.x[1]", "u1 = ss.u[1]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "state-space object 'ss' needs every x[i] connected"
+        ));
+        let e = err(&SS_FILES, &["u1 = ss.u[1]", "y1 = ss.y[1]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "state-space object 'ss' needs every x[i] connected"
+        ));
+        let mut r = ss_model(&SS_FILES, &SS_CONNS);
+        r.variables.retain(|v| v.name != "y1");
+        r.parameters = vec![set_class(var("y1", 0.0), EntityClass::Param)];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "needs every x[i] connected to a variable"
+        ));
+    }
+
+    fn sign_model(conns: &[&str]) -> RawModel {
+        let mut r = object_model(3, &["sg = sign"], &[], conns, &["y", "x"]);
+        r.parameters = vec![set_class(var("p", 0.5), EntityClass::Param)];
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 0.25,
+            expr: None,
+        }];
+        r.intermediates = vec![RawIntermediate {
+            name: "i0".into(),
+            expr: "((x)*(2))".into(),
+        }];
+        r
+    }
+
+    #[test]
+    fn sign_object_needs_one_x_and_one_y() {
+        for conns in [&["y = sg.y"][..], &["x = sg.x"][..], &[][..]] {
+            let e = lowered_err(&sign_model(conns));
+            assert!(
+                has_entity(
+                    &e,
+                    ErrorKind::InvalidModel,
+                    "object sg",
+                    "sign object 'sg' needs exactly one x (parameter or variable) and one y (variable)"
+                ),
+                "{conns:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sign_object_accepts_parameter_constant_and_intermediate_x() {
+        for x in ["p", "k", "i0", "x"] {
+            let conn = format!("{x} = sg.x");
+            let m = lower(&sign_model(&[&conn, "y = sg.y"]), LowerPurpose::Solve)
+                .unwrap_or_else(|e| panic!("{x}: {:?}", e.diagnostics));
+            let names: Vec<&str> = m.variables.iter().map(|(_, v)| v.name.as_str()).collect();
+            assert!(
+                names.contains(&"sg.s_a") && names.contains(&"sg.s_b"),
+                "{x}"
+            );
+            // x = s_b - s_a: one equation, and one objective s_a(1+y) + s_b(1-y)
+            assert_eq!(m.constraints.len(), 1, "{x}");
+            assert_eq!(m.objectives.len(), 1, "{x}");
+        }
+    }
+
+    const CS: &str = "x_data,y_data\n0,0\n1,1\n2,4\n3,9";
+    const PW: &str = "0,0\n1,2\n2,2";
+
+    fn table_residual(r: &RawModel, x: &[f64]) -> Vec<f64> {
+        let m = lower(r, LowerPurpose::Solve).unwrap();
+        CompiledModel::new(m)
+            .unwrap()
+            .evaluate_constraints(x, &[])
+            .unwrap()
+    }
+
+    #[test]
+    fn natural_cspline_interpolates_its_knots() {
+        // Natural cubic spline through (0,0),(1,1),(2,4),(3,9): at a knot the residual
+        // y - S(x) is y - y_knot.
+        let mut r = object_model(
+            3,
+            &["cs = cspline"],
+            &[("cs.csv", CS)],
+            &["px = cs.x_data", "py = cs.y_data"],
+            &["px", "py"],
+        );
+        r.natural_cspline = true;
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.tables.len(), 1);
+        let res = table_residual(&r, &[2.0, 4.0]);
+        assert!(res[0].abs() < 1e-10, "{res:?}");
+        let res = table_residual(&r, &[2.0, 5.0]);
+        assert!((res[0] - 1.0).abs() < 1e-10, "{res:?}");
+    }
+
+    #[test]
+    fn spline_inputs_may_be_constants_or_intermediates() {
+        // constant input: the table is applied to the folded number
+        let mut r = object_model(
+            3,
+            &["cs = cspline"],
+            &[("cs.csv", CS)],
+            &["k = cs.x_data", "py = cs.y_data"],
+            &["py"],
+        );
+        r.natural_cspline = true;
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 2.0,
+            expr: None,
+        }];
+        let res = table_residual(&r, &[4.0]);
+        assert!(res[0].abs() < 1e-10, "{res:?}");
+        // intermediate input i0 = 2*px
+        let mut r = object_model(
+            3,
+            &["cs = cspline"],
+            &[("cs.csv", CS)],
+            &["i0 = cs.x_data", "py = cs.y_data"],
+            &["px", "py"],
+        );
+        r.natural_cspline = true;
+        r.intermediates = vec![RawIntermediate {
+            name: "i0".into(),
+            expr: "((px)*(2))".into(),
+        }];
+        let res = table_residual(&r, &[1.0, 4.0]);
+        assert!(res[0].abs() < 1e-10, "{res:?}");
+        // pwl with a constant input: no segment variables
+        let mut r = object_model(
+            3,
+            &["pw = pwl"],
+            &[("pw.txt", PW)],
+            &["k = pw.x", "py = pw.y"],
+            &["py"],
+        );
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 0.5,
+            expr: None,
+        }];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.tables.len(), 1);
+        assert!(m.variables.iter().all(|(_, v)| v.name != "pw.u1"));
+        // a fixed parameter input behaves like a constant
+        let mut r = object_model(
+            3,
+            &["pw = pwl"],
+            &[("pw.txt", PW)],
+            &["p = pw.x", "py = pw.y"],
+            &["py"],
+        );
+        r.parameters = vec![set_class(var("p", 0.5), EntityClass::Param)];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.tables.len(), 1);
+        assert!(m.variables.iter().all(|(_, v)| v.name != "pw.u1"));
+    }
+
+    #[test]
+    fn pwl_with_a_free_input_uses_segments_and_complementarity() {
+        // Data (0,0),(1,2),(2,2): K = 2 segments of length 1 with slopes 2 and 0.
+        let mut r = object_model(
+            3,
+            &["pw = pwl"],
+            &[("pw.txt", PW)],
+            &["px = pw.x", "py = pw.y"],
+            &["px", "py"],
+        );
+        r.variables[0].value = RawValue::Scalar(0.5);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert!(m.tables.is_empty());
+        assert_eq!(m.complementarity.len(), 1);
+        let get = |n: &str| {
+            m.variables
+                .iter()
+                .find(|(_, v)| v.name == n)
+                .unwrap_or_else(|| panic!("no variable {n}"))
+                .1
+        };
+        // u1 = 0.5 (ordered decomposition of x0 = 0.5), u2 = clamp(-0.5) = 0
+        assert_eq!(get("pw.u1").initial, Values::Scalar(0.5));
+        assert_eq!(get("pw.u2").initial, Values::Scalar(0.0));
+        assert_eq!(get("pw.w1").initial, Values::Scalar(0.0));
+        assert_eq!(
+            (get("pw.u1").lower, get("pw.u1").upper),
+            (f64::NEG_INFINITY, 1.0)
+        );
+        assert_eq!(
+            (get("pw.u2").lower, get("pw.u2").upper),
+            (0.0, f64::INFINITY)
+        );
+        // x = 0 + 1*u1 + 1*u2 and y = 0 + 2*u1 + 0*u2: at x = 0.5, y = 1 both rows vanish
+        let c = CompiledModel::new(m).unwrap();
+        let res = c
+            .evaluate_constraints(&[0.5, 1.0, 0.5, 0.0, 0.0], &[])
+            .unwrap();
+        assert!(res[0].abs() < 1e-12 && res[1].abs() < 1e-12, "{res:?}");
+    }
+
+    #[test]
+    fn pwl_segments_in_a_dynamic_model_have_trajectories() {
+        let mut r = object_model(
+            4,
+            &["pw = pwl"],
+            &[("pw.txt", PW)],
+            &["px = pw.x", "py = pw.y"],
+            &["px", "py"],
+        );
+        r.variables[0].value = RawValue::Array(vec![1.5, 1.5, 1.5]);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let get = |n: &str| {
+            m.variables
+                .iter()
+                .find(|(_, v)| v.name == n)
+                .unwrap_or_else(|| panic!("no variable {n}"))
+                .1
+        };
+        // x0 = 1.5: u1 = min(1.5, 1) = 1, u2 = 0.5; w1 = (1 - 1) * 0.5 = 0
+        assert_eq!(get("pw.u1").initial, Values::Trajectory(vec![1.0; 3]));
+        assert_eq!(get("pw.u2").initial, Values::Trajectory(vec![0.5; 3]));
+        assert_eq!(get("pw.w1").initial, Values::Trajectory(vec![0.0; 3]));
+    }
+
+    #[test]
+    fn pwl_decision_parameter_and_intermediate_inputs_are_free() {
+        // an FV decision in IMODE 6 is free: its first value starts the segments
+        let mut r = object_model(
+            6,
+            &["pw = pwl"],
+            &[("pw.txt", PW)],
+            &["p = pw.x", "py = pw.y"],
+            &["py"],
+        );
+        let mut p = set_class(var("p", 0.5), EntityClass::FV);
+        p.options.insert("STATUS".into(), OptionValue::Int(1));
+        r.parameters = vec![p];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert!(m.tables.is_empty());
+        assert_eq!(m.complementarity.len(), 1);
+        let (_, u1) = m.variables.iter().find(|(_, v)| v.name == "pw.u1").unwrap();
+        assert_eq!(first_value(&u1.initial), 0.5);
+        // an intermediate input is free and starts at the first data point
+        let mut r = object_model(
+            3,
+            &["pw = pwl"],
+            &[("pw.txt", PW)],
+            &["i0 = pw.x", "py = pw.y"],
+            &["px", "py"],
+        );
+        r.intermediates = vec![RawIntermediate {
+            name: "i0".into(),
+            expr: "((px)*(2))".into(),
+        }];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert!(m.tables.is_empty());
+        let (_, u1) = m.variables.iter().find(|(_, v)| v.name == "pw.u1").unwrap();
+        assert_eq!(u1.initial, Values::Scalar(0.0));
+    }
+
+    #[test]
+    fn two_point_pwl_is_linear_without_complementarity() {
+        let mut r = object_model(
+            3,
+            &["pw = pwl"],
+            &[("pw.txt", "0,0\n2,4")],
+            &["px = pw.x", "py = pw.y"],
+            &["px", "py"],
+        );
+        r.variables[0].value = RawValue::Scalar(1.0);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert!(m.complementarity.is_empty());
+        let (_, u1) = m.variables.iter().find(|(_, v)| v.name == "pw.u1").unwrap();
+        assert_eq!(u1.initial, Values::Scalar(0.5));
+        assert_eq!((u1.lower, u1.upper), (f64::NEG_INFINITY, f64::INFINITY));
+    }
+
+    #[test]
+    fn spline_object_errors() {
+        let conns_cs = ["px = cs.x_data", "py = cs.y_data"];
+        let conns_pw = ["px = pw.x", "py = pw.y"];
+        let mk = |obj: &str, files: &[(&str, &str)], conns: &[&str]| {
+            lowered_err(&object_model(3, &[obj], files, conns, &["px", "py"]))
+        };
+        let e = mk("cs = cspline", &[], &conns_cs);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object cs",
+            "the data of cspline object 'cs' were not captured (cs.csv is missing)"
+        ));
+        let e = mk("pw = pwl", &[], &conns_pw);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object pw",
+            "the data of pwl object 'pw' were not captured (pw.txt is missing)"
+        ));
+        // port bindings
+        let e = mk("pw = pwl", &[("pw.txt", PW)], &["px = pw.x"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object pw",
+            "pwl object 'pw' needs exactly one parameter or variable on each of x and one variable on y"
+        ));
+        let e = mk(
+            "pw = pwl",
+            &[("pw.txt", PW)],
+            &["px = pw.x", "px = pw.x", "py = pw.y"],
+        );
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object pw",
+            "needs exactly one parameter or variable"
+        ));
+        // table construction and parsing
+        let e = mk(
+            "cs = cspline",
+            &[("cs.csv", "x_data,y_data\n0,0")],
+            &conns_cs,
+        );
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object cs",
+            "at least 2"
+        ));
+        let e = mk("pw = pwl", &[("pw.txt", "0,0\n0,1")], &conns_pw);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object pw",
+            "strictly increasing"
+        ));
+        let e = mk("pw = pwl", &[("pw.txt", "1,2,3")], &conns_pw);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object pw",
+            "pw.txt: expected 'x,y' per line, got '1,2,3'"
+        ));
+        let e = mk("cs = cspline", &[("cs.csv", "a,b\n0,0\n1,1")], &conns_cs);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object cs",
+            "cs.csv: expected the header 'x_data,y_data'"
+        ));
+    }
+
+    const BS_CONNS: [&str; 3] = ["px = bs.x", "py = bs.y", "pz = bs.z"];
+
+    fn bs_model(files: &[(&str, &str)]) -> RawModel {
+        object_model(3, &["bs = bspline"], files, &BS_CONNS, &["px", "py", "pz"])
+    }
+
+    #[test]
+    fn bspline_info_and_data_errors() {
+        let e = lowered_err(&bs_model(&[
+            ("bs_info.csv", "0,3,0.0"),
+            ("bs_tx.csv", "0"),
+            ("bs_ty.csv", "0"),
+            ("bs_c.csv", "0"),
+        ]));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object bs",
+            "bs_info.csv: expected an integer degree in x"
+        ));
+        let grid = |info: &'static str, x: &'static str| {
+            lowered_err(&bs_model(&[
+                ("bs_info.csv", info),
+                ("bs_x.csv", x),
+                ("bs_y.csv", "0,1,2"),
+                ("bs_z.csv", "0,1,2,1,2,3,2,3,4"),
+            ]))
+        };
+        let e = grid("1,1", "0,1,2");
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object bs",
+            "bs_info.csv: expected the smoothing factor sf"
+        ));
+        // a grid that is too small is reported with the object feature
+        let e = grid("1,1,0.0", "0");
+        assert!(
+            e.diagnostics
+                .iter()
+                .any(|d| d.feature.as_deref() == Some("obj.bspline")),
+            "{:?}",
+            e.diagnostics
+        );
+    }
+
+    #[test]
+    fn bspline_data_true_interpolates_a_plane() {
+        // z = x + y on a 3 x 3 grid, degree 1 and no smoothing: the spline reproduces the plane.
+        let r = bs_model(&[
+            ("bs_info.csv", "1,1,0.0"),
+            ("bs_x.csv", "0,1,2"),
+            ("bs_y.csv", "0,1,2"),
+            ("bs_z.csv", "0,1,2,1,2,3,2,3,4"),
+        ]);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.tables.len(), 1);
+        let res = table_residual(&r, &[0.5, 1.5, 2.0]);
+        assert!(res[0].abs() < 1e-8, "{res:?}");
+    }
+
+    const ARX_FILES: [(&str, &str); 4] = [
+        ("ar.txt", "1\n1\n1\n1"),
+        ("ar.alpha.txt", "0.5"),
+        ("ar.beta.txt", "0.2"),
+        ("ar.gamma.txt", "0"),
+    ];
+    const ARX_CONNS: [&str; 2] = ["u1 = ar.u[1]", "y1 = ar.y[1]"];
+
+    fn arx_files(over: &[(&str, &str)]) -> Vec<(String, String)> {
+        let mut f: Vec<(String, String)> = ARX_FILES
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        for (k, v) in over {
+            match f.iter_mut().find(|(n, _)| n == k) {
+                Some(slot) => slot.1 = v.to_string(),
+                None => f.push((k.to_string(), v.to_string())),
+            }
+        }
+        f
+    }
+
+    fn arx_error(over: &[(&str, &str)], conns: &[&str]) -> ModelError {
+        let files = arx_files(over);
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        lowered_err(&object_model(
+            4,
+            &["ar = arx"],
+            &files,
+            conns,
+            &["u1", "y1"],
+        ))
+    }
+
+    #[test]
+    fn arx_object_data_errors() {
+        let obj = "object ar";
+        let e = lowered_err(&object_model(
+            4,
+            &["ar = arx"],
+            &[],
+            &ARX_CONNS,
+            &["u1", "y1"],
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "the data of arx object 'ar' were not captured (ar.txt is missing)"
+        ));
+        let e = arx_error(&[("ar.alpha.txt", "abc")], &ARX_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "ar.alpha.txt: 'abc' is not a finite number"
+        ));
+        let e = arx_error(&[("ar.txt", "1\n1\n1")], &ARX_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "expected 4 sizes (nu, ny, nb, na), got 3"
+        ));
+        let e = arx_error(&[("ar.txt", "0\n1\n1\n1")], &ARX_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "an arx model needs at least one input and one output"
+        ));
+        let e = arx_error(&[("ar.txt", "1\n1\n1\n2")], &ARX_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "ar.alpha.txt: expected 2 rows of 1 numbers"
+        ));
+        let e = arx_error(&[("ar.txt", "1\n1\n2\n1")], &ARX_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "ar.beta.txt: expected 2 rows of 1 numbers"
+        ));
+        let e = arx_error(&[("ar.gamma.txt", "1,2")], &ARX_CONNS);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "ar.gamma.txt: expected 1 numbers, got 2"
+        ));
+    }
+
+    #[test]
+    fn arx_empty_gamma_file_means_zero_constant() {
+        let files = arx_files(&[("ar.gamma.txt", "")]);
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let r = object_model(4, &["ar = arx"], &files, &ARX_CONNS, &["u1", "y1"]);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.recurrences.len(), 1);
+        assert_eq!(m.recurrences[0].constant, 0.0);
+    }
+
+    #[test]
+    fn arx_port_errors() {
+        let obj = "object ar";
+        let e = arx_error(&[], &["u1 = ar.u[1]", "y3 = ar.y[3]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "port y[3] is out of range 1..=1 or connected twice"
+        ));
+        // the out-of-range port is the only report of this object
+        assert!(!has(
+            &e,
+            ErrorKind::InvalidModel,
+            None,
+            "needs every output"
+        ));
+        let e = arx_error(&[], &["u1 = ar.u[1]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "arx object 'ar' needs every output y[1..=1] connected to a variable and every input u[1..=1] to a parameter or variable"
+        ));
+        // an output connected to a parameter is not a variable
+        let mut r = object_model(4, &["ar = arx"], &[], &ARX_CONNS, &["u1"]);
+        for (f, t) in ARX_FILES {
+            r.object_files.insert(f.into(), t.into());
+        }
+        r.parameters = vec![set_class(var("y1", 0.0), EntityClass::Param)];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "needs every output y[1..=1] connected to a variable"
+        ));
+    }
+
+    const AXB: [(&str, &str); 3] = [
+        ("ax.txt", "dense,ax=b\n1\n2"),
+        ("ax.a.txt", "1,2"),
+        ("ax.b.txt", "3"),
+    ];
+    const AXB_CONNS: [&str; 2] = ["x1 = ax.x[1]", "x2 = ax.x[2]"];
+
+    fn linear_files(
+        base: &[(&'static str, &'static str)],
+        over: &[(&str, &str)],
+    ) -> Vec<(String, String)> {
+        let mut f: Vec<(String, String)> = base
+            .iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect();
+        for (k, v) in over {
+            match f.iter_mut().find(|(n, _)| n == k) {
+                Some(slot) => slot.1 = v.to_string(),
+                None => f.push((k.to_string(), v.to_string())),
+            }
+        }
+        f
+    }
+
+    fn linear_error(
+        obj: &str,
+        base: &[(&'static str, &'static str)],
+        over: &[(&str, &str)],
+        conns: &[&str],
+    ) -> ModelError {
+        let files = linear_files(base, over);
+        let files: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        lowered_err(&object_model(3, &[obj], &files, conns, &["x1", "x2"]))
+    }
+
+    #[test]
+    fn axb_object_data_errors() {
+        let obj = "object ax";
+        let err = |over: &[(&str, &str)]| linear_error("ax = axb", &AXB, over, &AXB_CONNS);
+        let e = lowered_err(&object_model(
+            3,
+            &["ax = axb"],
+            &[],
+            &AXB_CONNS,
+            &["x1", "x2"],
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "the data of axb object 'ax' were not captured (ax.txt is missing)"
+        ));
+        let cases: [(&[(&str, &str)], &str); 10] = [
+            (
+                &[("ax.txt", "weird,ax=b\n1\n2")],
+                "ax.txt: unknown storage 'weird'",
+            ),
+            (
+                &[("ax.txt", "dense,ax?b\n1\n2")],
+                "ax.txt: unknown relation 'ax?b'",
+            ),
+            (
+                &[("ax.txt", "dense,ax=b")],
+                "ax.txt: expected the problem sizes",
+            ),
+            (&[("ax.a.txt", "1,x")], "ax.a.txt: 'x' is not a number"),
+            (
+                &[("ax.a.txt", "1,2,3")],
+                "ax.a.txt: expected 1x2 values, got 3",
+            ),
+            (
+                &[("ax.txt", "sparse,ax=b\n1\n2"), ("ax.a.txt", "9,1,1")],
+                "ax.a.txt: index 9 is out of range 1..=1",
+            ),
+            (
+                &[("ax.txt", "sparse,ax=b\n1\n2"), ("ax.a.txt", "1,2")],
+                "expected 'row,col,value' lines",
+            ),
+            (
+                &[
+                    ("ax.txt", "sparse,ax=b\n1\n2"),
+                    ("ax.a.txt", "1,1,1"),
+                    ("ax.b.txt", "1,2,3"),
+                ],
+                "ax.b.txt: expected 'row,value' lines",
+            ),
+            (&[("ax.b.txt", "1,2")], "ax.b.txt: expected 1 values, got 2"),
+            (
+                &[
+                    ("ax.txt", "sparse,ax=b\n1\n2"),
+                    ("ax.a.txt", "1,1,1"),
+                    ("ax.b.txt", "7,1"),
+                ],
+                "ax.b.txt: index 7 is out of range 1..=1",
+            ),
+        ];
+        for (over, text) in cases {
+            let e = err(over);
+            assert!(
+                has_entity(&e, ErrorKind::InvalidModel, obj, text),
+                "{text}: {:?}",
+                e.diagnostics
+            );
+        }
+        // axb needs A, qobj does not
+        let files: Vec<(&str, &str)> = vec![("ax.txt", AXB[0].1), ("ax.b.txt", "3")];
+        let e = lowered_err(&object_model(
+            3,
+            &["ax = axb"],
+            &files,
+            &AXB_CONNS,
+            &["x1", "x2"],
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "ax.a.txt is missing"
+        ));
+    }
+
+    #[test]
+    fn qobj_unknown_sense_is_rejected() {
+        let e = linear_error(
+            "q = qobj",
+            &[("q.txt", "dense,sideways\n2"), ("q.b.txt", "1\n1")],
+            &[],
+            &["x1 = q.x[1]", "x2 = q.x[2]"],
+        );
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object q",
+            "q.txt: unknown sense 'sideways'"
+        ));
+    }
+
+    #[test]
+    fn axb_port_errors() {
+        let obj = "object ax";
+        let e = linear_error("ax = axb", &AXB, &[], &["x1 = ax.x[1]", "x5 = ax.x[5]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "port x[5] is out of range 1..=2 or connected twice"
+        ));
+        let e = linear_error("ax = axb", &AXB, &[], &["x1 = ax.x[1]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "axb object 'ax' needs every x[1..=2] connected to a variable or parameter"
+        ));
+        // an undefined name
+        let e = linear_error("ax = axb", &AXB, &[], &["x1 = ax.x[1]", "zz = ax.x[2]"]);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            obj,
+            "needs every x[1..=2] connected"
+        ));
+    }
+
+    #[test]
+    fn axb_row_and_qobj_objective_match_hand_calculation() {
+        // x1 + 2 x2 = 3 is satisfied at (1, 1) and violated by 1 at (2, 1).
+        let files: Vec<(&str, &str)> = AXB.to_vec();
+        let r = object_model(3, &["ax = axb"], &files, &AXB_CONNS, &["x1", "x2"]);
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Solve).unwrap()).unwrap();
+        assert!(c.evaluate_constraints(&[1.0, 1.0], &[]).unwrap()[0].abs() < 1e-12);
+        let res = c.evaluate_constraints(&[2.0, 1.0], &[]).unwrap()[0];
+        assert!((res.abs() - 1.0).abs() < 1e-12, "{res}");
+        // qobj: 1/2 x'Ax + b'x with A = diag(2, 2), b = (1, 1) at (1, 2):
+        // 1/2 (2*1 + 2*4) + (1 + 2) = 5 + 3 = 8.
+        let files = [
+            ("q.txt", "dense,minimize\n2"),
+            ("q.a.txt", "2,0\n0,2"),
+            ("q.b.txt", "1\n1"),
+        ];
+        let r = object_model(
+            3,
+            &["q = qobj"],
+            &files,
+            &["x1 = q.x[1]", "x2 = q.x[2]"],
+            &["x1", "x2"],
+        );
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Solve).unwrap()).unwrap();
+        let f = c.evaluate_objective(&[1.0, 2.0], &[]).unwrap();
+        assert!((f - 8.0).abs() < 1e-12, "{f}");
+        // x connected to a parameter and to a constant are accepted
+        let mut r = object_model(3, &["ax = axb"], &AXB, &["p = ax.x[1]", "k = ax.x[2]"], &[]);
+        r.parameters = vec![set_class(var("p", 1.0), EntityClass::Param)];
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 1.0,
+            expr: None,
+        }];
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Solve).unwrap()).unwrap();
+        assert_eq!(c.model().constraints.len(), 1);
+    }
+
+    #[test]
+    fn ported_object_needs_every_port_once() {
+        let e = object_port_error_with(
+            "mx = max",
+            &["a = mx.x[1]", "b = mx.x[2]"],
+            &["a", "b", "y"],
+        );
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object mx",
+            "max object 'mx' needs exactly one connection to each of mx.x[1], mx.x[2], mx.y (the output a variable)"
+        ));
+        let e = object_port_error_with(
+            "mx = max",
+            &["a = mx.x[1]", "a = mx.x[1]", "b = mx.x[2]", "y = mx.y"],
+            &["a", "b", "y"],
+        );
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object mx",
+            "needs exactly one connection"
+        ));
+    }
+
+    fn object_port_error_with(object: &str, conns: &[&str], vars: &[&str]) -> ModelError {
+        let mut r = dynamic(4);
+        r.variables = vars.iter().map(|n| var(n, 0.0)).collect();
+        r.objects = vec![object.into()];
+        r.connections = conns.iter().map(|s| s.to_string()).collect();
+        lowered_err(&r)
+    }
+
+    #[test]
+    fn max_of_two_constants_is_a_closed_form() {
+        // y = (k1 + k2 + |k1 - k2|) / 2 = (3 + 5 + 2) / 2 = 5
+        let mut r = object_model(
+            3,
+            &["mx = max"],
+            &[],
+            &["k1 = mx.x[1]", "k2 = mx.x[2]", "y = mx.y"],
+            &["y"],
+        );
+        r.constants = vec![
+            RawConst {
+                name: "k1".into(),
+                value: 3.0,
+                expr: None,
+            },
+            RawConst {
+                name: "k2".into(),
+                value: 5.0,
+                expr: None,
+            },
+        ];
+        let c = CompiledModel::new(lower(&r, LowerPurpose::Solve).unwrap()).unwrap();
+        assert!(c.evaluate_constraints(&[5.0], &[]).unwrap()[0].abs() < 1e-12);
+        let r4 = c.evaluate_constraints(&[4.0], &[]).unwrap()[0];
+        assert!((r4.abs() - 1.0).abs() < 1e-12, "{r4}");
+    }
+
+    #[test]
+    fn max_with_constant_and_intermediate_inputs_starts_on_the_function() {
+        // x1 = constant 1.5, x2 = variable b = 0.5: y0 = 1.5, s1 = 0, s2 = 1.
+        let mut r = object_model(
+            3,
+            &["mx = max"],
+            &[],
+            &["k = mx.x[1]", "b = mx.x[2]", "y = mx.y"],
+            &["b", "y"],
+        );
+        r.constants = vec![RawConst {
+            name: "k".into(),
+            value: 1.5,
+            expr: None,
+        }];
+        r.variables[0].value = RawValue::Scalar(0.5);
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let get = |n: &str| {
+            m.variables
+                .iter()
+                .find(|(_, v)| v.name == n)
+                .unwrap_or_else(|| panic!("no variable {n}"))
+                .1
+                .initial
+                .clone()
+        };
+        assert_eq!(get("y"), Values::Scalar(1.5));
+        assert_eq!(get("mx.s1"), Values::Scalar(0.0));
+        assert_eq!(get("mx.s2"), Values::Scalar(1.0));
+        // an intermediate counts as 0 for the start: y0 = max(0, 2) = 2
+        let mut r = object_model(
+            3,
+            &["mx = max"],
+            &[],
+            &["i0 = mx.x[1]", "b = mx.x[2]", "y = mx.y"],
+            &["b", "y"],
+        );
+        r.variables[0].value = RawValue::Scalar(2.0);
+        r.intermediates = vec![RawIntermediate {
+            name: "i0".into(),
+            expr: "((b)*(3))".into(),
+        }];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let (_, y) = m.variables.iter().find(|(_, v)| v.name == "y").unwrap();
+        assert_eq!(y.initial, Values::Scalar(2.0));
+        let (_, s1) = m.variables.iter().find(|(_, v)| v.name == "mx.s1").unwrap();
+        assert_eq!(s1.initial, Values::Scalar(2.0));
+    }
+
+    #[test]
+    fn minlp_options_are_validated() {
+        let run = |opt: &str| {
+            let mut r = base();
+            r.solver_options = vec![opt.into()];
+            let mut diags = Vec::new();
+            let o = minlp_settings(&r, &mut diags);
+            (o, diags)
+        };
+        for (opt, text) in [
+            ("minlp_maximum_iterations 0", "expected a whole number ≥ 1"),
+            (
+                "minlp_max_iter_with_int_sol 1.5",
+                "expected a whole number ≥ 1",
+            ),
+            ("nlp_maximum_iterations 0", "expected a whole number ≥ 1"),
+            ("minlp_branch_method 9", "expected 1 (depth first)"),
+            ("minlp_integer_tol 0.7", "expected a number in (0, 0.5)"),
+            ("minlp_gap_tol -1", "expected a positive number"),
+            ("minlp_unknown 1", "not an option the Rust solver reads"),
+        ] {
+            let (_, diags) = run(opt);
+            assert_eq!(diags.len(), 1, "{opt}");
+            assert_eq!(diags[0].feature.as_deref(), Some("model.solver_options"));
+            assert!(
+                diags[0].message.contains(text),
+                "{opt}: {}",
+                diags[0].message
+            );
+        }
+        let (o, diags) = run("minlp_maximum_iterations 7");
+        assert!(diags.is_empty());
+        assert_eq!(o.max_nodes, 7);
+        let (o, diags) = run("minlp_integer_tol 0.25");
+        assert!(diags.is_empty());
+        assert_eq!(o.integer_tol, 0.25);
+    }
+
+    /// Lower IMODE 6 with equation `eq` over Var `x`, Var `y` (after `tweak`) and return
+    /// `(number of elastic slots, bounds of the last constraint)`.
+    fn elastic(eq: &str, tweak: impl FnOnce(&mut RawModel)) -> (usize, (f64, f64)) {
+        let mut r = dynamic(6);
+        r.variables = vec![var("x", 1.0), var("y", 1.0)];
+        r.equations = vec![eq.into()];
+        tweak(&mut r);
+        let m =
+            lower(&r, LowerPurpose::Solve).unwrap_or_else(|e| panic!("{eq}: {:?}", e.diagnostics));
+        let n = m.complementarity.iter().filter(|c| c.elastic).count();
+        if n > 0 {
+            assert!(
+                m.variables
+                    .iter()
+                    .any(|(_, v)| v.name == "equation 1.elastic"),
+                "{eq}"
+            );
+        }
+        let c = m.constraints.as_slice().last().unwrap();
+        (n, (c.lower, c.upper))
+    }
+
+    #[test]
+    fn product_inequalities_get_an_elastic_slot_when_both_factors_move() {
+        let inf = f64::INFINITY;
+        // x*y <= 0: product bounded above, prod - w <= 0
+        assert_eq!(elastic("((x)*(y))<=0", |_| {}), (1, (-inf, 0.0)));
+        // 0 <= x*y: the product is bounded below, prod + w >= 0
+        assert_eq!(elastic("(0)<=((x)*(y))", |_| {}), (1, (0.0, inf)));
+        // -(x*y) <= 0 is x*y >= 0
+        assert_eq!(elastic("(-((x)*(y)))<=0", |_| {}), (1, (0.0, inf)));
+        // a product with a constant factor inside
+        assert_eq!(elastic("(((2)*(x))*(y))<=0", |_| {}), (1, (-inf, 0.0)));
+        // zero side that is not a product: an ordinary inequality
+        assert_eq!(elastic("x<=0", |_| {}), (0, (-inf, 0.0)));
+        // neither side zero
+        assert_eq!(elastic("((x)*(y))<=1", |_| {}).0, 0);
+        // an integer factor: no elastic form
+        assert_eq!(
+            elastic("((x)*(y))<=0", |r| r.variables[0].integer = true).0,
+            0
+        );
+        // an equation is never elastic
+        assert_eq!(elastic("((x)*(y))=0", |_| {}).0, 0);
+    }
+
+    #[test]
+    fn product_inequalities_with_parameters_depend_on_who_moves_them() {
+        let mk = |class: EntityClass, status: bool, integer: bool| {
+            elastic("((u)*(x))<=0", move |r| {
+                let mut u = set_class(var("u", 1.0), class);
+                u.integer = integer;
+                if status {
+                    u.options.insert("STATUS".into(), OptionValue::Int(1));
+                }
+                r.parameters = vec![u];
+            })
+            .0
+        };
+        // an FV the optimizer moves counts, a fixed parameter or an FV without STATUS does not
+        assert_eq!(mk(EntityClass::FV, true, false), 1);
+        assert_eq!(mk(EntityClass::FV, false, false), 0);
+        assert_eq!(mk(EntityClass::Param, false, false), 0);
+        assert_eq!(mk(EntityClass::FV, true, true), 0);
+    }
+
+    #[test]
+    fn product_inequalities_stay_plain_outside_the_elastic_modes() {
+        let mut r = dynamic(4);
+        r.variables = vec![var("x", 1.0), var("y", 1.0)];
+        r.equations = vec!["((x)*(y))<=0".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert!(m.complementarity.is_empty());
+        assert_eq!(m.constraints.len(), 1);
+    }
+
+    #[test]
+    fn shooting_options_are_parsed_and_checked() {
+        let run = |opts: &[&str], imode: i64| {
+            let mut r = dynamic(imode);
+            r.solver_options = opts.iter().map(|s| s.to_string()).collect();
+            let mut diags = Vec::new();
+            let s = shooting_settings(&r, &mut diags);
+            (s, diags)
+        };
+        for opt in [
+            "integrator_rtol -1",
+            "integrator_atol abc",
+            "integrator_rtol 0",
+        ] {
+            let (_, diags) = run(&[opt], 8);
+            assert_eq!(diags.len(), 1, "{opt}");
+            assert_eq!(diags[0].feature.as_deref(), Some("model.solver_options"));
+            assert!(
+                diags[0]
+                    .message
+                    .contains("the tolerance must be a positive number"),
+                "{}",
+                diags[0].message
+            );
+        }
+        let (_, diags) = run(&["warp 9"], 8);
+        assert!(diags[0]
+            .message
+            .contains("not an option of the Rust shooting methods"));
+        let (s, diags) = run(
+            &[
+                "integrator_rtol 1e-6",
+                "integrator_atol 1e-9",
+                "integrator rk45",
+                "shooting single",
+            ],
+            8,
+        );
+        assert!(diags.is_empty());
+        assert_eq!(
+            (s.rtol, s.atol, s.integrator.as_str(), s.multiple),
+            (1e-6, 1e-9, "rk45", false)
+        );
+        // IMODE 7 is single shooting by default, 8 and 9 multiple
+        assert!(!run(&[], 7).0.multiple);
+        assert!(run(&[], 9).0.multiple);
+    }
+
+    #[test]
+    fn nodes_option_must_be_a_supported_whole_number() {
+        let mk = |nodes: OptionValue| {
+            let mut r = dynamic(4);
+            r.variables = vec![var("x", 1.0)];
+            r.equations = vec!["$x=-x".into()];
+            r.global_options.insert("NODES".into(), nodes);
+            lower_dynamic_parts(&r, LowerPurpose::Solve)
+        };
+        let e = mk(OptionValue::Float(2.5)).unwrap_err();
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "m.options.NODES",
+            "NODES=2.5 is not a whole number"
+        ));
+        let e = mk(OptionValue::Float(-1.0)).unwrap_err();
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "m.options.NODES",
+            "NODES=-1 is not a whole number"
+        ));
+        let e = mk(OptionValue::Int(9)).unwrap_err();
+        assert!(
+            e.diagnostics
+                .iter()
+                .any(|d| d.feature.as_deref() == Some("option.nodes")
+                    && d.entity.as_deref() == Some("m.time / m.options.NODES")),
+            "{:?}",
+            e.diagnostics
+        );
+        assert!(mk(OptionValue::Int(3)).is_ok());
+    }
+
+    #[test]
+    fn dmax_of_1e20_means_no_move_limit() {
+        let mut r = dynamic(6);
+        let mut p = set_class(var("p", 1.0), EntityClass::FV);
+        p.options.insert("STATUS".into(), OptionValue::Int(1));
+        p.options.insert("DMAX".into(), OptionValue::Float(1e20));
+        p.options.insert("DMAXLO".into(), OptionValue::Float(0.5));
+        r.parameters = vec![p];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let ParameterRole::Decision(spec) = &m.parameters.iter().next().unwrap().1.role else {
+            panic!("expected a decision parameter");
+        };
+        assert_eq!(spec.max_up, f64::INFINITY);
+        assert_eq!(spec.max_down, 0.5);
+    }
+
+    fn cv_model(imode: i64, y: RawEntity) -> RawModel {
+        let mut r = dynamic(imode);
+        if imode == 3 {
+            r.time = None;
+        }
+        r.variables = vec![y];
+        r
+    }
+
+    fn cv(value: RawValue, opts: &[(&str, f64)]) -> RawEntity {
+        let mut y = set_class(var("y", 0.0), EntityClass::CV);
+        y.value = value;
+        y.options.insert("STATUS".into(), OptionValue::Int(1));
+        for (k, v) in opts {
+            y.options.insert(k.to_string(), OptionValue::Float(*v));
+        }
+        y
+    }
+
+    #[test]
+    fn cv_default_set_point_is_its_value_or_one() {
+        let sp = |value: RawValue| {
+            let m = lower(&cv_model(6, cv(value, &[])), LowerPurpose::Solve).unwrap();
+            m.controls[0].spec.sp
+        };
+        assert_eq!(sp(RawValue::Scalar(2.0)), 2.0);
+        assert_eq!(sp(RawValue::Array(vec![5.0, 6.0, 7.0])), 1.0);
+        // a set point recorded by the adapter wins
+        let mut r = cv_model(6, cv(RawValue::Scalar(2.0), &[]));
+        r.cv_set_points.insert("y".into(), 4.5);
+        assert_eq!(
+            lower(&r, LowerPurpose::Solve).unwrap().controls[0].spec.sp,
+            4.5
+        );
+    }
+
+    #[test]
+    fn cv_set_point_band_of_1e20_is_unbounded() {
+        let y = cv(RawValue::Scalar(2.0), &[("SPHI", 1e20), ("SPLO", -1e20)]);
+        let m = lower(&cv_model(6, y.clone()), LowerPurpose::Solve).unwrap();
+        assert_eq!(m.controls[0].spec.sphi, f64::INFINITY);
+        assert_eq!(m.controls[0].spec.splo, f64::NEG_INFINITY);
+        // steady state: no band, no slack variable, no objective
+        let m = lower(&cv_model(3, y), LowerPurpose::Solve).unwrap();
+        assert!(m.controls.is_empty());
+        assert!(m.variables.iter().all(|(_, v)| v.name == "y"));
+        assert!(m.objectives.is_empty());
+        // WSPHI = 0 drops only the upper band; the lower one (SPLO = SP = 2) stays
+        let y = cv(RawValue::Scalar(2.0), &[("WSPHI", 0.0)]);
+        let m = lower(&cv_model(3, y), LowerPurpose::Solve).unwrap();
+        let names: Vec<&str> = m.variables.iter().map(|(_, v)| v.name.as_str()).collect();
+        assert!(
+            names.contains(&"y.s_splo") && !names.contains(&"y.s_sphi"),
+            "{names:?}"
+        );
+        assert_eq!(m.objectives.len(), 1);
+    }
+
+    #[test]
+    fn imode_2_cv_with_a_scalar_value_has_one_measurement_per_data_row() {
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        let mut y = set_class(var("y", 1.5), EntityClass::CV);
+        y.options.insert("FSTATUS".into(), OptionValue::Int(1));
+        let mut z = var("z", 0.0);
+        z.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        r.variables = vec![y, z];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.estimates.len(), 1);
+        assert_eq!(m.estimates[0].measurements, vec![1.5; 3]);
+    }
+
+    #[test]
+    fn imode_2_second_solve_collapses_unchanged_arrays() {
+        // A later IMODE 2 solve with 4 data rows: the arrays that did not change hold no data for
+        // them (A-34). An FV with equal values becomes one value, a CV's guess is its first value
+        // and it is no longer fitted.
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        r.global_options
+            .insert("CYCLECOUNT".into(), OptionValue::Int(1));
+        let arr = |name: &str, class, vals: &[f64], change| {
+            let mut e = set_class(var(name, 0.0), class);
+            e.value = RawValue::Array(vals.to_vec());
+            e.change = change;
+            e
+        };
+        r.variables = vec![
+            arr("z", EntityClass::CV, &[1.0, 2.0, 3.0, 4.0], RawChange::All),
+            arr("v", EntityClass::CV, &[7.0, 8.0, 9.0], RawChange::Unchanged),
+        ];
+        r.parameters = vec![arr(
+            "f",
+            EntityClass::FV,
+            &[2.0, 2.0, 2.0],
+            RawChange::Unchanged,
+        )];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        let (_, v) = m.variables.iter().find(|(_, v)| v.name == "v").unwrap();
+        assert_eq!(v.initial, Values::Scalar(7.0));
+        let (_, f) = m.parameters.iter().next().unwrap();
+        assert_eq!(f.values, Values::Scalar(2.0));
+        // only z is fitted
+        assert_eq!(m.estimates.len(), 1);
+        assert_eq!(m.estimates[0].measurements, vec![1.0, 2.0, 3.0, 4.0]);
+        // a parameter whose old values differ cannot be collapsed
+        r.parameters = vec![arr(
+            "f",
+            EntityClass::Param,
+            &[1.0, 2.0, 3.0],
+            RawChange::Unchanged,
+        )];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "entity f",
+            "3 values for a time grid of 4 points"
+        ));
+    }
+
+    fn cycle(imode: i64, e: RawEntity) -> RawModel {
+        let mut r = dynamic(imode);
+        r.global_options
+            .insert("CYCLECOUNT".into(), OptionValue::Int(1));
+        if e.class == EntityClass::MV || e.class == EntityClass::FV {
+            r.parameters = vec![e];
+        } else {
+            r.variables = vec![e];
+        }
+        r
+    }
+
+    fn entity_values(m: &Model, name: &str) -> Values {
+        if let Some((_, v)) = m.variables.iter().find(|(_, v)| v.name == name) {
+            return v.initial.clone();
+        }
+        m.parameters
+            .iter()
+            .find(|(_, p)| p.name == name)
+            .unwrap_or_else(|| panic!("no entity {name}"))
+            .1
+            .values
+            .clone()
+    }
+
+    #[test]
+    fn cycled_variable_shifts_its_values_but_keeps_the_changed_index() {
+        // time [0, .5, 1], TIME_SHIFT 1: [1,2,3] shifts to [2,3,3]; index 1 was just set by the
+        // user and keeps its value 2.
+        let mut x = var("x", 0.0);
+        x.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        x.change = RawChange::Indices(vec![1]);
+        let m = lower(&cycle(4, x.clone()), LowerPurpose::Solve).unwrap();
+        assert_eq!(
+            entity_values(&m, "x"),
+            Values::Trajectory(vec![2.0, 2.0, 3.0])
+        );
+        // the same with `All` changed: no shift
+        x.change = RawChange::All;
+        let m = lower(&cycle(4, x.clone()), LowerPurpose::Solve).unwrap();
+        assert_eq!(
+            entity_values(&m, "x"),
+            Values::Trajectory(vec![1.0, 2.0, 3.0])
+        );
+        // a scalar is not shifted
+        x.value = RawValue::Scalar(4.0);
+        x.change = RawChange::Indices(vec![1]);
+        let m = lower(&cycle(4, x), LowerPurpose::Solve).unwrap();
+        assert_eq!(entity_values(&m, "x"), Values::Scalar(4.0));
+    }
+
+    #[test]
+    fn cycled_imode_6_cv_starts_from_its_measurement() {
+        let mk = |value: RawValue, meas: Option<f64>| {
+            let mut y = set_class(var("y", 0.0), EntityClass::CV);
+            y.value = value;
+            y.change = RawChange::Unchanged;
+            if let Some(m) = meas {
+                y.options.insert("MEAS".into(), OptionValue::Float(m));
+            }
+            cycle(6, y)
+        };
+        let m = lower(&mk(RawValue::Scalar(1.0), Some(1.5)), LowerPurpose::Solve).unwrap();
+        assert_eq!(
+            entity_values(&m, "y"),
+            Values::Trajectory(vec![1.5, 1.0, 1.0])
+        );
+        // no measurement: unchanged
+        let m = lower(&mk(RawValue::Scalar(1.0), None), LowerPurpose::Solve).unwrap();
+        assert_eq!(entity_values(&m, "y"), Values::Scalar(1.0));
+        // values of another length cannot take the measurement and are reported
+        let e = lowered_err(&mk(RawValue::Array(vec![1.0, 2.0]), Some(1.5)));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "entity y",
+            "2 values for a time grid of 3 points"
+        ));
+    }
+
+    #[test]
+    fn cycled_cv_with_set_point_terms_gets_a_bias_from_its_measurement() {
+        let mut y = cv(RawValue::Scalar(1.0), &[("MEAS", 1.5)]);
+        y.change = RawChange::Unchanged;
+        let m = lower(&cycle(6, y), LowerPurpose::Solve).unwrap();
+        // BIAS = MEAS - y(t_0) = 0.5
+        assert!((m.controls[0].spec.bias - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn cycled_measurements_of_mv_and_fv() {
+        let mv = |imode: i64, value: RawValue, status: bool, meas: f64| {
+            let mut u = set_class(var("u", 0.0), EntityClass::MV);
+            u.value = value;
+            u.change = RawChange::Unchanged;
+            u.options.insert("MEAS".into(), OptionValue::Float(meas));
+            if status {
+                u.options.insert("STATUS".into(), OptionValue::Int(1));
+            }
+            cycle(imode, u)
+        };
+        // IMODE 5, MV without STATUS: the measurement is the last point only
+        let m = lower(
+            &mv(5, RawValue::Scalar(0.0), false, 2.9),
+            LowerPurpose::Solve,
+        )
+        .unwrap();
+        assert_eq!(
+            entity_values(&m, "u"),
+            Values::Trajectory(vec![0.0, 0.0, 2.9])
+        );
+        // IMODE 6, MV decision: the measurement is its value at t_0
+        let m = lower(
+            &mv(6, RawValue::Scalar(1.0), true, 2.5),
+            LowerPurpose::Solve,
+        )
+        .unwrap();
+        assert_eq!(
+            entity_values(&m, "u"),
+            Values::Trajectory(vec![2.5, 1.0, 1.0])
+        );
+        // an array of the wrong length is left alone and reported
+        let e = lowered_err(&mv(6, RawValue::Array(vec![1.0, 2.0]), false, 2.0));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "entity u",
+            "2 values for a time grid of 3 points"
+        ));
+        // an FV decision cannot take a measurement in IMODE 6
+        let mut f = set_class(var("f", 1.0), EntityClass::FV);
+        f.change = RawChange::Unchanged;
+        f.options.insert("STATUS".into(), OptionValue::Int(1));
+        f.options.insert("MEAS".into(), OptionValue::Float(2.0));
+        let e = lowered_err(&cycle(6, f));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("fv.meas"),
+            "MEAS"
+        ));
+    }
+
+    #[test]
+    fn estimation_options_are_checked() {
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        r.global_options
+            .insert("EV_TYPE".into(), OptionValue::Int(3));
+        r.variables = vec![var("y", 0.0)];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "m.options.EV_TYPE",
+            "EV_TYPE=3 is not supported"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("opt.ev_type"),
+            ""
+        ));
+        r.global_options.remove("EV_TYPE");
+        r.variables = vec![cv(RawValue::Scalar(0.0), &[("FSTATUS", 0.5)])];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "variable y",
+            "FSTATUS=0.5 (a partial measurement update) is not supported"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("cv.fstatus"),
+            ""
+        ));
+        let mut x = var("x", 0.0);
+        x.options.insert("PSTATUS".into(), OptionValue::Float(0.0));
+        r.variables = vec![x];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "entity x",
+            "PSTATUS other than 1"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("cv.pstatus"),
+            ""
+        ));
+    }
+
+    #[test]
+    fn partial_measurement_update_of_mv_and_fv_is_rejected() {
+        for class in [EntityClass::MV, EntityClass::FV] {
+            let mut r = dynamic(4);
+            let mut p = set_class(var("p", 1.0), class);
+            p.options.insert("MEAS".into(), OptionValue::Float(2.0));
+            p.options.insert("FSTATUS".into(), OptionValue::Float(0.5));
+            r.parameters = vec![p];
+            let e = lowered_err(&r);
+            assert!(
+                has_entity(
+                    &e,
+                    ErrorKind::UnsupportedFeature,
+                    "parameter p",
+                    "FSTATUS=0.5 (a partial measurement update) is not supported"
+                ) && has(&e, ErrorKind::UnsupportedFeature, Some("mv.fstatus"), ""),
+                "{class:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn entity_classes_are_rejected_in_unsupported_imodes() {
+        let mut r = base();
+        r.global_options
+            .insert("IMODE".into(), OptionValue::Int(10));
+        let mut fv = set_class(var("f", 1.0), EntityClass::FV);
+        fv.options.insert("STATUS".into(), OptionValue::Int(1));
+        r.parameters = vec![fv, set_class(var("m", 1.0), EntityClass::MV)];
+        r.variables = vec![
+            set_class(var("s", 1.0), EntityClass::SV),
+            set_class(var("c", 1.0), EntityClass::CV),
+        ];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "parameter f",
+            "FV with STATUS=1 is supported only in IMODE 3"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("fv.status"),
+            ""
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "parameter m",
+            "MV is supported only in IMODE 4 (simulation) so far"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("entity.mv"),
+            ""
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "variable s",
+            "SV is supported only in IMODE 4 (simulation) so far"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("entity.sv"),
+            ""
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "variable c",
+            "CV is not supported in this IMODE"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("entity.cv"),
+            ""
+        ));
+    }
+
+    #[test]
+    fn symbolic_initial_values_are_rejected() {
+        let mut r = base();
+        let mut x = var("x", 0.0);
+        x.value = RawValue::Symbolic("((x)+1)".into());
+        r.variables = vec![x];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "entity x",
+            "symbolic (expression) initial values are not supported"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("entity.symbolic_value"),
+            ""
+        ));
+    }
+
+    #[test]
+    fn steady_state_pins_set_parameter_values() {
+        let mut r = base();
+        r.parameters = vec![set_class(var("p", 1.0), EntityClass::Param)];
+        r.connections = vec!["p = 3.0".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(entity_values(&m, "p"), Values::Scalar(3.0));
+        // `fixed` on a parameter has nothing to fix
+        r.connections = vec!["p = fixed".into()];
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(entity_values(&m, "p"), Values::Scalar(1.0));
+    }
+
+    #[test]
+    fn sensitivity_is_limited_to_steady_state_modes() {
+        let mut r = dynamic(4);
+        r.global_options
+            .insert("SENSITIVITY".into(), OptionValue::Int(1));
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "m.options.SENSITIVITY",
+            "SENSITIVITY=1 is supported only in IMODE 1 and 3, not IMODE 4"
+        ));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("opt.sensitivity"),
+            ""
+        ));
+        r.global_options.insert("IMODE".into(), OptionValue::Int(3));
+        r.time = None;
+        assert!(lower(&r, LowerPurpose::Solve).is_ok());
+    }
+
+    #[test]
+    fn arx_and_vsum_objects_need_the_right_horizon() {
+        let e = lowered_err(&object_model(3, &["ar = arx"], &[], &[], &[]));
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "object ar",
+            "is a discrete-time model and needs a time horizon (IMODE 4 to 6)"
+        ));
+        assert!(has(&e, ErrorKind::UnsupportedFeature, Some("obj.arx"), ""));
+        let e = lowered_err(&object_model(4, &["vs = vsum"], &[], &[], &[]));
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "object vs",
+            "supported only in IMODE 1, 2 and 3"
+        ));
+        assert!(has(&e, ErrorKind::UnsupportedFeature, Some("obj.vsum"), ""));
+        let e = lowered_err(&object_model(3, &["m1 = mixer"], &[], &[], &[]));
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("obj.unknown"),
+            "'mixer'"
+        ));
+    }
+
+    #[test]
+    fn arx_ports_without_an_index_mean_index_one() {
+        let files: Vec<(&str, &str)> = ARX_FILES.to_vec();
+        let r = object_model(
+            4,
+            &["ar = arx"],
+            &files,
+            &["u1 = ar.u", "y1 = ar.y"],
+            &["u1", "y1"],
+        );
+        let m = lower(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.recurrences.len(), 1);
+        // y(k) = 0.5 y(k-1) + 0.2 u(k-1): two terms
+        assert_eq!(m.recurrences[0].terms.len(), 2);
+    }
+
+    #[test]
+    fn fv_decision_in_imode_3_moves_at_most_dmax() {
+        let mk = |lower: Option<f64>, upper: Option<f64>| {
+            let mut r = base();
+            let mut p = set_class(var("p", 2.0), EntityClass::FV);
+            p.lower = lower;
+            p.upper = upper;
+            p.options.insert("STATUS".into(), OptionValue::Int(1));
+            p.options.insert("DMAX".into(), OptionValue::Float(0.5));
+            r.parameters = vec![p];
+            let m = lower_model(&r);
+            let (_, v) = m.variables.iter().find(|(_, v)| v.name == "p").unwrap();
+            (v.lower, v.upper)
+        };
+        assert_eq!(mk(None, None), (1.5, 2.5));
+        // the tighter of the user bound and the move limit wins
+        assert_eq!(mk(Some(1.8), Some(3.0)), (1.8, 2.5));
+        assert_eq!(mk(Some(0.0), Some(2.2)), (1.5, 2.2));
+    }
+
+    fn lower_model(r: &RawModel) -> Model {
+        lower(r, LowerPurpose::Solve).unwrap_or_else(|e| panic!("{:?}", e.diagnostics))
+    }
+
+    #[test]
+    fn imode_5_fixed_mv_with_a_scalar_value_has_no_move_cost() {
+        let mut r = dynamic(5);
+        let mut u = set_class(var("u", 2.0), EntityClass::MV);
+        u.options.insert("DCOST".into(), OptionValue::Float(1.0));
+        r.parameters = vec![u];
+        assert!(lower_model(&r).objective_constants.is_empty());
+    }
+
+    #[test]
+    fn reference_start_of_a_cv_follows_tr_init_after_the_first_solve() {
+        let mut y = cv(RawValue::Scalar(1.0), &[("TR_INIT", 1.0)]);
+        y.change = RawChange::Unchanged;
+        let mut r = cycle(6, y);
+        r.reference_starts.insert("y".into(), [1.0, 2.0, 3.0]);
+        let m = lower_model(&r);
+        assert_eq!(m.controls[0].spec.tr_start, Some([1.0, 2.0, 3.0]));
+        // COLDSTART: the CV is re-centered, no start is kept (and no control terms at all)
+        r.global_options
+            .insert("COLDSTART".into(), OptionValue::Int(1));
+        assert!(lower_model(&r).controls.is_empty());
+        // next_reference_start: the reference values TIME_SHIFT steps on
+        let refs = [
+            vec![1.0, 2.0, 3.0],
+            vec![4.0, 5.0, 6.0],
+            vec![7.0, 8.0, 9.0],
+        ];
+        let mut r = cycle(6, cv(RawValue::Scalar(1.0), &[("TR_INIT", 1.0)]));
+        let spec = lower_model(&r).controls[0].spec;
+        assert_eq!(
+            next_reference_start(&r, &spec, &refs),
+            Some([2.0, 5.0, 8.0])
+        );
+        r.global_options
+            .insert("TIME_SHIFT".into(), OptionValue::Int(9));
+        assert_eq!(
+            next_reference_start(&r, &spec, &refs),
+            Some([3.0, 6.0, 9.0])
+        );
+        // the first solve and other TR_INIT values re-center
+        r.global_options
+            .insert("CYCLECOUNT".into(), OptionValue::Int(0));
+        assert_eq!(next_reference_start(&r, &spec, &refs), None);
+        let mut other = spec;
+        other.tr_init = 2;
+        r.global_options
+            .insert("CYCLECOUNT".into(), OptionValue::Int(1));
+        assert_eq!(next_reference_start(&r, &other, &refs), None);
+    }
+
+    #[test]
+    fn freeing_an_fv_over_the_whole_horizon_is_rejected() {
+        let mut r = dynamic(4);
+        r.parameters = vec![set_class(var("f", 1.0), EntityClass::FV)];
+        r.connections = vec!["f=calculated".into()];
+        let e = lowered_err(&r);
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("conn.free"),
+            "m.free on the FV/MV 'f' over the whole horizon is not supported"
+        ));
+    }
+
+    #[test]
+    fn ties_and_periodic_objects_become_equality_pins() {
+        let mut r = dynamic(4);
+        r.parameters = vec![set_class(var("f", 1.0), EntityClass::FV)];
+        r.variables = vec![var("x", 0.0)];
+        r.connections = vec!["f = p(end).n(end).x".into()];
+        let m = lower_model(&r);
+        assert_eq!(m.pins.len(), 1);
+        assert!(
+            matches!(
+                &m.pins[0],
+                Pin::Equal {
+                    a: (PinTarget::Parameter(_), HorizonPoint::All),
+                    b: (PinTarget::Variable(_), HorizonPoint::Grid(2)),
+                    ..
+                }
+            ),
+            "{:?}",
+            m.pins[0]
+        );
+        // periodic: x(t_N) = x(t_0), for a variable and for a parameter
+        let mut r = dynamic(4);
+        r.variables = vec![var("x", 0.0)];
+        r.objects = vec!["per = periodic".into()];
+        r.connections = vec!["x = per.x".into()];
+        let m = lower_model(&r);
+        assert!(matches!(
+            &m.pins[0],
+            Pin::Equal {
+                a: (PinTarget::Variable(_), HorizonPoint::Grid(2)),
+                b: (PinTarget::Variable(_), HorizonPoint::Grid(0)),
+                ..
+            }
+        ));
+        let mut r = dynamic(4);
+        r.parameters = vec![set_class(var("p", 0.0), EntityClass::MV)];
+        r.objects = vec!["per = periodic".into()];
+        r.connections = vec!["p = per.x".into()];
+        let m = lower_model(&r);
+        assert!(matches!(
+            &m.pins[0],
+            Pin::Equal {
+                a: (PinTarget::Parameter(_), HorizonPoint::Grid(2)),
+                b: (PinTarget::Parameter(_), HorizonPoint::Grid(0)),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn greater_equal_equation_is_bounded_below_and_functions_resolve() {
+        let mut r = base();
+        r.variables = vec![var("x", 0.5)];
+        r.equations = vec!["x>=0.25".into(), "sin(x)=0".into()];
+        let m = lower_model(&r);
+        let c = &m.constraints.as_slice()[0];
+        assert_eq!((c.lower, c.upper), (0.0, f64::INFINITY));
+        // the residual of sin(x) = 0 at x = 0.5 is sin(0.5) (independent: 0.479425538604203)
+        let res = CompiledModel::new(m)
+            .unwrap()
+            .evaluate_constraints(&[0.5], &[])
+            .unwrap();
+        assert!((res[0] - 0.25).abs() < 1e-14, "{res:?}");
+        assert!((res[1] - 0.479_425_538_604_203).abs() < 1e-12, "{res:?}");
+    }
+
+    #[test]
+    fn state_space_with_an_e_matrix_and_sparse_files() {
+        let files = [
+            ("ss.txt", "sparse, continuous\n1\n1\n1"),
+            ("ss.a.txt", "1 1 -1"),
+            ("ss.b.txt", "1 1 1"),
+            ("ss.c.txt", "1 1 1"),
+            ("ss.e.txt", "1 1 2"),
+        ];
+        let m = lower_model(&ss_model(&files, &SS_CONNS));
+        assert_eq!(m.constraints.len(), 2);
+        // a sparse entry whose column is outside the matrix
+        let mut f = files;
+        f[1].1 = "1 3 -1";
+        let e = lowered_err(&ss_model(&f, &SS_CONNS));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "ss.a.txt: entry (1, 3) is outside 1x1"
+        ));
+        // a required matrix that is missing
+        let e = lowered_err(&ss_model(
+            &[SS_FILES[0], SS_FILES[1], SS_FILES[3]],
+            &SS_CONNS,
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "object ss",
+            "ss.b.txt is missing"
+        ));
+    }
+
+    #[test]
+    fn sign_object_in_a_dynamic_model_has_trajectories_for_its_slacks() {
+        let mut r = object_model(
+            4,
+            &["sg = sign"],
+            &[],
+            &["x = sg.x", "y = sg.y"],
+            &["x", "y"],
+        );
+        r.variables[0].value = RawValue::Array(vec![1.0, 1.0, 1.0]);
+        let m = lower_model(&r);
+        let (_, sa) = m
+            .variables
+            .iter()
+            .find(|(_, v)| v.name == "sg.s_a")
+            .unwrap();
+        assert_eq!(sa.initial, Values::Trajectory(vec![0.0; 3]));
+        let (_, sb) = m
+            .variables
+            .iter()
+            .find(|(_, v)| v.name == "sg.s_b")
+            .unwrap();
+        assert_eq!(sb.initial, Values::Trajectory(vec![0.0; 3]));
+    }
+
+    #[test]
+    fn minlp_options_set_their_fields() {
+        let mut r = base();
+        r.solver_options = vec![
+            "minlp_max_iter_with_int_sol 12".into(),
+            "nlp_maximum_iterations 40".into(),
+            "minlp_gap_tol 0.05".into(),
+            "minlp_as_nlp 1".into(),
+            "minlp_print_level 2".into(),
+            "minlp_branch_method 3".into(),
+        ];
+        let mut diags = Vec::new();
+        let o = minlp_settings(&r, &mut diags);
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(o.max_nodes_with_incumbent, 12);
+        assert_eq!(o.nlp_max_iter, Some(40));
+        assert_eq!(o.gap_tol, 0.05);
+        assert!(o.relax);
+        assert_eq!(o.branch, BranchMethod::LowestLeaf);
+    }
+
+    #[test]
+    fn shooting_options_set_their_fields() {
+        let mut r = dynamic(8);
+        for (opt, want) in [
+            ("hessian bfgs", ShootingHessian::Bfgs),
+            ("hessian bfgs-dense", ShootingHessian::DenseBfgs),
+            ("hessian fd", ShootingHessian::FiniteDifference),
+        ] {
+            r.solver_options = vec![opt.into()];
+            let mut diags = Vec::new();
+            let s = shooting_settings(&r, &mut diags);
+            assert!(diags.is_empty());
+            assert_eq!(s.hessian, want, "{opt}");
+        }
+        r.solver_options = vec!["integrator lobatto".into(), "shooting multiple".into()];
+        let mut diags = Vec::new();
+        let s = shooting_settings(&r, &mut diags);
+        assert_eq!((s.integrator.as_str(), s.multiple), ("lobatto", true));
+    }
+
+    #[test]
+    fn integers_are_rejected_in_shooting_imodes_8_and_9() {
+        for imode in [8, 9] {
+            let mut r = dynamic(imode);
+            let mut x = var("x", 0.0);
+            x.integer = true;
+            r.variables = vec![x];
+            let e = lowered_err(&r);
+            assert!(
+                has_entity(
+                    &e,
+                    ErrorKind::UnsupportedFeature,
+                    "variable x",
+                    &format!("integer variables are not supported in IMODE {imode}")
+                ) && has(
+                    &e,
+                    ErrorKind::UnsupportedFeature,
+                    Some("entity.integer"),
+                    ""
+                ),
+                "IMODE {imode}"
+            );
+        }
+        // plain values without a position are not pins at an interior node
+        let mut r = dynamic(8);
+        r.variables = vec![var("x", 0.0)];
+        r.connections = vec!["x = 1.0".into()];
+        assert!(lower(&r, LowerPurpose::Solve).is_ok());
+        // neither are connections between two variables
+        r.variables.push(var("z", 0.0));
+        r.connections = vec!["x = z".into()];
+        let mut diags = Vec::new();
+        shooting_pin_check(&r, 8, &mut diags);
+        assert!(diags.is_empty());
+    }
+
+    #[test]
+    fn check_returns_the_diagnostics_of_lower() {
+        let mut r = base();
+        r.variables = vec![var("x", 0.0)];
+        assert!(check(&r, LowerPurpose::Solve).is_empty());
+        r.equations = vec!["y=1".into()];
+        let d = check(&r, LowerPurpose::Solve);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].kind, ErrorKind::UnknownName);
+    }
+
+    #[test]
+    fn imode_2_replicates_the_model_per_data_row() {
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        let mut x = var("x", 0.0);
+        x.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        r.variables = vec![x];
+        let (m, t) = lower_dynamic_parts(&r, LowerPurpose::Solve).unwrap();
+        assert_eq!(m.variables.len(), 1);
+        assert_eq!(t.variables[0].len(), 3);
+    }
+
+    #[test]
+    fn cv_type_2_gives_a_squared_set_point_error() {
+        let mut r = cv_model(3, cv(RawValue::Scalar(3.0), &[("SP", 2.0)]));
+        r.global_options
+            .insert("CV_TYPE".into(), OptionValue::Int(2));
+        let m = lower_model(&r);
+        assert_eq!(m.objectives.len(), 1);
+        // WSP (y - SP)^2 = 20 * (3 - 2)^2 = 20 at y = 3
+        let c = CompiledModel::new(m).unwrap();
+        assert!((c.evaluate_objective(&[3.0], &[]).unwrap() - 20.0).abs() < 1e-12);
+        assert!((c.evaluate_objective(&[5.0], &[]).unwrap() - 180.0).abs() < 1e-12);
+        // with WSP = 0 and COST = 2 only the cost term is left: COST * y = 6
+        let mut r = cv_model(
+            3,
+            cv(
+                RawValue::Scalar(3.0),
+                &[("SP", 2.0), ("WSP", 0.0), ("COST", 2.0)],
+            ),
+        );
+        r.global_options
+            .insert("CV_TYPE".into(), OptionValue::Int(2));
+        let m = lower_model(&r);
+        assert_eq!(m.objectives.len(), 1);
+        let c = CompiledModel::new(m).unwrap();
+        assert!((c.evaluate_objective(&[3.0], &[]).unwrap() - 6.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ev_type_2_gives_a_squared_estimation_error() {
+        let mut r = dynamic(5);
+        r.global_options
+            .insert("EV_TYPE".into(), OptionValue::Int(2));
+        let mut y = set_class(var("y", 0.0), EntityClass::CV);
+        y.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        r.variables = vec![y];
+        let m = lower_model(&r);
+        assert_eq!(m.estimates[0].spec.norm, 2);
+        assert_eq!(m.estimates[0].measurements, vec![1.0, 2.0, 3.0]);
+        assert_eq!(m.estimates[0].prior, vec![1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn imode_2_later_solve_keeps_arrays_that_fit_and_scalars() {
+        let mut r = base();
+        r.global_options.insert("IMODE".into(), OptionValue::Int(2));
+        r.global_options
+            .insert("CYCLECOUNT".into(), OptionValue::Int(1));
+        let mut z = set_class(var("z", 0.0), EntityClass::CV);
+        z.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        z.change = RawChange::All;
+        let mut w = set_class(var("w", 4.0), EntityClass::CV);
+        w.change = RawChange::Unchanged;
+        let mut v = set_class(var("v", 0.0), EntityClass::CV);
+        v.value = RawValue::Array(vec![5.0, 6.0, 7.0]);
+        v.change = RawChange::Unchanged;
+        r.variables = vec![z, w, v];
+        let m = lower_model(&r);
+        // an unchanged array that has the number of rows is still the CV's data
+        assert_eq!(m.estimates.len(), 3);
+        assert_eq!(m.estimates[1].measurements, vec![4.0; 3]);
+        assert_eq!(m.estimates[2].measurements, vec![5.0, 6.0, 7.0]);
+    }
+
+    #[test]
+    fn cycled_mv_values_are_clipped_and_keep_their_t0_decision() {
+        let mut u = set_class(var("u", 0.0), EntityClass::MV);
+        u.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+        u.change = RawChange::Unchanged;
+        u.lower = Some(1.5);
+        u.upper = Some(2.5);
+        // IMODE 6, no decision: shifted [2, 3, 3] and clipped to the bounds
+        let m = lower_model(&cycle(6, u.clone()));
+        assert_eq!(
+            entity_values(&m, "u"),
+            Values::Trajectory(vec![2.0, 2.5, 2.5])
+        );
+        // a decision with FSTATUS = 1 keeps its t_0 value (clipped by the bounds)
+        u.options.insert("STATUS".into(), OptionValue::Int(1));
+        let m = lower_model(&cycle(6, u.clone()));
+        assert_eq!(
+            entity_values(&m, "u"),
+            Values::Trajectory(vec![1.5, 2.5, 2.5])
+        );
+        // with FSTATUS = 0 it shifts like the rest
+        u.options.insert("FSTATUS".into(), OptionValue::Int(0));
+        let m = lower_model(&cycle(6, u));
+        assert_eq!(
+            entity_values(&m, "u"),
+            Values::Trajectory(vec![2.0, 2.5, 2.5])
+        );
+    }
+
+    #[test]
+    fn cv_bias_comes_from_the_measurement_or_the_bias_option() {
+        // value array: BIAS = MEAS - y(t_0) = 1.5 - 1
+        let mut y = cv(RawValue::Array(vec![1.0, 1.0, 1.0]), &[("MEAS", 1.5)]);
+        y.change = RawChange::Unchanged;
+        assert!((lower_model(&cycle(6, y)).controls[0].spec.bias - 0.5).abs() < 1e-12);
+        // no measurement: the BIAS option on a later solve
+        let mut y = cv(RawValue::Scalar(1.0), &[("BIAS", 0.25)]);
+        y.change = RawChange::Unchanged;
+        assert_eq!(lower_model(&cycle(6, y)).controls[0].spec.bias, 0.25);
+        // and on the first solve
+        let y = cv(RawValue::Scalar(1.0), &[("BIAS", 0.75), ("MEAS", 9.0)]);
+        assert_eq!(lower_model(&cv_model(6, y)).controls[0].spec.bias, 0.75);
+    }
+
+    #[test]
+    fn imode_5_estimation_window_holds_the_latest_measurement() {
+        let nan = f64::NAN;
+        let same = |a: &[f64], b: &[f64]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(x, y)| x == y || (x.is_nan() && y.is_nan()))
+        };
+        let est = |change: RawChange, opts: &[(&str, f64)], nodes: i64| {
+            let mut y = set_class(var("y", 0.0), EntityClass::CV);
+            y.value = RawValue::Array(vec![1.0, 2.0, 3.0]);
+            y.change = change;
+            for (k, v) in opts {
+                y.options.insert(k.to_string(), OptionValue::Float(*v));
+            }
+            let mut r = cycle(5, y);
+            r.global_options
+                .insert("NODES".into(), OptionValue::Int(nodes));
+            r
+        };
+        // a measurement lands on the newest point, FDELAY moves it back
+        let m = lower_model(&est(RawChange::Unchanged, &[("MEAS", 9.0)], 2));
+        // (on a later solve the values first shift by TIME_SHIFT = 1: [2, 3, 3])
+        assert!(same(&m.estimates[0].measurements, &[2.0, 3.0, 9.0]));
+        assert!(same(&m.estimates[0].prior, &[2.0, 3.0, 3.0]));
+        let m = lower_model(&est(
+            RawChange::Unchanged,
+            &[("MEAS", 9.0), ("FDELAY", 1.0)],
+            2,
+        ));
+        assert!(same(&m.estimates[0].measurements, &[2.0, 9.0, 3.0]));
+        // new data with a MEAS pending: the newest point has no value yet
+        let m = lower_model(&est(RawChange::All, &[("MEAS", 9.0)], 2));
+        assert!(same(&m.estimates[0].measurements, &[1.0, 2.0, nan]));
+        assert!(same(&m.estimates[0].prior, &[1.0, 2.0, nan]));
+        // NODES = 3: the values sit on the grid points of a window with interior nodes
+        let m = lower_model(&est(RawChange::All, &[], 3));
+        assert!(same(
+            &m.estimates[0].measurements,
+            &[1.0, nan, 2.0, nan, 3.0]
+        ));
+        // the stored window of the previous solve is moved by TIME_SHIFT (cycle_window)
+        let mut r = est(RawChange::Unchanged, &[], 3);
+        r.measurement_windows.insert(
+            "y".into(),
+            RawWindow {
+                measurements: vec![1.0, nan, 2.0, nan, 3.0],
+                prior: vec![1.0, nan, 2.0, nan, 3.0],
+                solution: vec![10.0, 11.0, 12.0, 13.0, 14.0],
+            },
+        );
+        let m = lower_model(&r);
+        let (w, p) = cycle_window(&r.measurement_windows["y"], 1, 2);
+        assert!(same(&m.estimates[0].measurements, &w));
+        assert!(same(&m.estimates[0].prior, &p));
+        assert!(same(&w, &[2.0, nan, 3.0, 3.0, 3.0]), "{w:?}");
+    }
+
+    #[test]
+    fn measurement_feedback_is_rejected_for_the_wrong_classes() {
+        let with_meas = |class: EntityClass, imode: i64| {
+            let mut e = set_class(var("e", 1.0), class);
+            e.options.insert("MEAS".into(), OptionValue::Float(2.0));
+            let mut r = base();
+            r.global_options
+                .insert("IMODE".into(), OptionValue::Int(imode));
+            if matches!(class, EntityClass::FV | EntityClass::MV) {
+                r.parameters = vec![e];
+            } else {
+                r.variables = vec![e];
+            }
+            lowered_err(&r)
+        };
+        assert!(has(
+            &with_meas(EntityClass::SV, 3),
+            ErrorKind::UnsupportedFeature,
+            Some("sv.meas"),
+            "MEAS (measurement feedback) on this entity is not supported in IMODE 3"
+        ));
+        assert!(has(
+            &with_meas(EntityClass::CV, 3),
+            ErrorKind::UnsupportedFeature,
+            Some("cv.meas"),
+            "MEAS"
+        ));
+        let e = with_meas(EntityClass::FV, 3);
+        assert!(has(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            Some("fv.meas"),
+            "MEAS"
+        ));
+        assert!(e
+            .diagnostics
+            .iter()
+            .any(|d| d.remediation.as_deref() == Some("set e.VALUE instead of MEAS")));
+    }
+
+    #[test]
+    fn steady_state_pins_fix_and_free_variables() {
+        let mut r = base();
+        let mut x = var("x", 1.0);
+        x.lower = Some(0.0);
+        x.upper = Some(10.0);
+        r.variables = vec![x];
+        let bounds = |r: &RawModel| {
+            let m = lower_model(r);
+            let (_, v) = m.variables.iter().next().unwrap();
+            (v.lower, v.upper, v.initial.clone())
+        };
+        r.connections = vec!["x = 3.0".into()];
+        assert_eq!(bounds(&r), (3.0, 3.0, Values::Scalar(3.0)));
+        // `fixed` fixes it where it is
+        r.connections = vec!["x = fixed".into()];
+        assert_eq!(bounds(&r), (1.0, 1.0, Values::Scalar(1.0)));
+        // free gives its own bounds back
+        r.connections = vec!["x = fixed".into(), "x = calculated".into()];
+        assert_eq!(bounds(&r), (0.0, 10.0, Values::Scalar(1.0)));
+    }
+
+    #[test]
+    fn axb_relations_and_qobj_forms() {
+        let rel = |what: &str| {
+            let files = [
+                ("ax.txt", format!("dense,{what}\n1\n2")),
+                ("ax.a.txt", "1,2".to_string()),
+                ("ax.b.txt", "3".to_string()),
+            ];
+            let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (*a, b.as_str())).collect();
+            let m = lower_model(&object_model(
+                3,
+                &["ax = axb"],
+                &files,
+                &AXB_CONNS,
+                &["x1", "x2"],
+            ));
+            let c = &m.constraints.as_slice()[0];
+            (c.lower, c.upper)
+        };
+        // A x - b = 0, <= 0, >= 0
+        assert_eq!(rel("ax=b"), (0.0, 0.0));
+        assert_eq!(rel("ax<b"), (f64::NEG_INFINITY, 0.0));
+        assert_eq!(rel("ax>b"), (0.0, f64::INFINITY));
+        // qobj without A is linear; rows of A that are empty add nothing; maximize flips the sense
+        let q = |a: Option<&str>, sense: &str| {
+            let mut files = vec![
+                ("q.txt".to_string(), format!("dense,{sense}\n2")),
+                ("q.b.txt".to_string(), "1\n1".to_string()),
+            ];
+            if let Some(a) = a {
+                files.push(("q.a.txt".to_string(), a.to_string()));
+            }
+            let files: Vec<(&str, &str)> = files
+                .iter()
+                .map(|(a, b)| (a.as_str(), b.as_str()))
+                .collect();
+            let m = lower_model(&object_model(
+                3,
+                &["q = qobj"],
+                &files,
+                &["x1 = q.x[1]", "x2 = q.x[2]"],
+                &["x1", "x2"],
+            ));
+            let sense = m.objectives.iter().next().unwrap().1.sense;
+            let f = CompiledModel::new(m)
+                .unwrap()
+                .evaluate_objective(&[1.0, 2.0], &[])
+                .unwrap();
+            (sense, f)
+        };
+        // b'x = 3
+        assert_eq!(q(None, "minimize"), (Sense::Minimize, 3.0));
+        // A = diag(2, 0): 1/2 * 2 * 1 + 3 = 4
+        assert_eq!(q(Some("2,0\n0,0"), "minimize"), (Sense::Minimize, 4.0));
+        // a maximized objective is stored negated: the value at (1, 2) is -3
+        assert_eq!(q(None, "maximize"), (Sense::Maximize, -3.0));
+    }
+
+    #[test]
+    fn min_max_abs_vsum_with_fixed_inputs_use_closed_forms() {
+        let consts = |vals: &[(&str, f64)]| -> Vec<RawConst> {
+            vals.iter()
+                .map(|(n, v)| RawConst {
+                    name: n.to_string(),
+                    value: *v,
+                    expr: None,
+                })
+                .collect()
+        };
+        // min(3, 5) = (3 + 5 - |3 - 5|) / 2 = 3
+        let mut r = object_model(
+            3,
+            &["mn = min"],
+            &[],
+            &["k1 = mn.x[1]", "p = mn.x[2]", "y = mn.y"],
+            &["y"],
+        );
+        r.constants = consts(&[("k1", 3.0)]);
+        r.parameters = vec![set_class(var("p", 5.0), EntityClass::Param)];
+        let c = CompiledModel::new(lower_model(&r)).unwrap();
+        assert!(c.evaluate_constraints(&[3.0], &[5.0]).unwrap()[0].abs() < 1e-12);
+        assert!((c.evaluate_constraints(&[4.0], &[5.0]).unwrap()[0].abs() - 1.0).abs() < 1e-12);
+        // abs(-3) = 3
+        let mut r = object_model(3, &["ab = abs"], &[], &["k = ab.x", "y = ab.y"], &["y"]);
+        r.constants = consts(&[("k", -3.0)]);
+        let c = CompiledModel::new(lower_model(&r)).unwrap();
+        assert!(c.evaluate_constraints(&[3.0], &[]).unwrap()[0].abs() < 1e-12);
+        // vsum: one row-sum equation y = x
+        let r = object_model(
+            3,
+            &["vs = vsum"],
+            &[],
+            &["x = vs.x", "y = vs.y"],
+            &["x", "y"],
+        );
+        let m = lower_model(&r);
+        assert_eq!(m.row_sums.len(), 1);
+        assert_eq!(m.constraints.len(), 1);
+    }
+
+    #[test]
+    fn min_and_abs_with_movable_inputs_start_on_the_function() {
+        let var_with = |name: &str, v: f64| {
+            let mut e = var(name, 0.0);
+            e.value = RawValue::Scalar(v);
+            e
+        };
+        let initial = |m: &Model, n: &str| {
+            m.variables
+                .iter()
+                .find(|(_, v)| v.name == n)
+                .unwrap_or_else(|| panic!("no variable {n}"))
+                .1
+                .initial
+                .clone()
+        };
+        // min(2, 0.5): y0 = 0.5, slacks s1 = 2 - 0.5, s2 = 0
+        let mut r = object_model(
+            3,
+            &["mn = min"],
+            &[],
+            &["a = mn.x[1]", "p = mn.x[2]", "y = mn.y"],
+            &["a", "y"],
+        );
+        r.variables[0] = var_with("a", 2.0);
+        r.parameters = vec![{
+            let mut p = set_class(var("p", 0.5), EntityClass::FV);
+            p.options.insert("STATUS".into(), OptionValue::Int(1));
+            p
+        }];
+        let m = lower_model(&r);
+        assert_eq!(initial(&m, "y"), Values::Scalar(0.5));
+        assert_eq!(initial(&m, "mn.s1"), Values::Scalar(1.5));
+        assert_eq!(initial(&m, "mn.s2"), Values::Scalar(0.0));
+        assert_eq!(m.complementarity.len(), 1);
+        // abs(-2): y0 = 2, s1 = max(x, 0) = 0, s2 = max(-x, 0) = 2; dynamic: trajectories
+        let mut r = object_model(
+            4,
+            &["ab = abs"],
+            &[],
+            &["a = ab.x", "y = ab.y"],
+            &["a", "y"],
+        );
+        r.variables[0] = var_with("a", -2.0);
+        let m = lower_model(&r);
+        assert_eq!(initial(&m, "y"), Values::Trajectory(vec![2.0; 3]));
+        assert_eq!(initial(&m, "ab.s1"), Values::Trajectory(vec![0.0; 3]));
+        assert_eq!(initial(&m, "ab.s2"), Values::Trajectory(vec![2.0; 3]));
+        // x = s1 - s2, y = s1 + s2 and the complementarity row w = s1 s2
+        assert_eq!(m.constraints.len(), 3);
+        // min with two variable inputs uses the slack form too: x_i - y = s_i
+        let r = object_model(
+            3,
+            &["mn = min"],
+            &[],
+            &["a = mn.x[1]", "b = mn.x[2]", "y = mn.y"],
+            &["a", "b", "y"],
+        );
+        // x1 - y = s1, x2 - y = s2 and the complementarity row
+        assert_eq!(lower_model(&r).constraints.len(), 3);
+    }
+
+    #[test]
+    fn bspline_from_knots_and_coefficients() {
+        // degree 1 in x and y, knots [0, 0, 1, 1] and the coefficients of z = x + y at the four
+        // corners: the surface is the plane, so z - S(x, y) vanishes at (0.25, 0.5, 0.75).
+        let r = bs_model(&[
+            ("bs_info.csv", "1,1,0.0"),
+            ("bs_tx.csv", "0,0,1,1"),
+            ("bs_ty.csv", "0,0,1,1"),
+            ("bs_c.csv", "0,1,1,2"),
+        ]);
+        let res = table_residual(&r, &[0.25, 0.5, 0.75]);
+        assert!(res[0].abs() < 1e-12, "{res:?}");
+        let res = table_residual(&r, &[0.25, 0.5, 1.0]);
+        assert!((res[0] - 0.25).abs() < 1e-12, "{res:?}");
+    }
+
+    #[test]
+    fn sum_object_accepts_a_parameter_port() {
+        // a sum port may be connected to a parameter
+        let mut r = base();
+        r.parameters = vec![set_class(var("p", 2.0), EntityClass::Param)];
+        r.variables = vec![var("y", 0.0)];
+        r.objects = vec!["sum_1 = sum(1)".into()];
+        r.connections = vec!["p = sum_1.x[1]".into(), "y = sum_1.y".into()];
+        let c = CompiledModel::new(lower_model(&r)).unwrap();
+        // variables [y], parameters [p = 2]: y - p = 0 at y = 2
+        assert!(c.evaluate_constraints(&[2.0], &[2.0]).unwrap()[0].abs() < 1e-12);
+    }
+
+    #[test]
+    fn nan_bounds_are_rejected_for_variables_and_decisions() {
+        // The adapter captures an array or symbolic LOWER/UPPER as NaN.
+        let mut r = base();
+        let mut x = var("x", 1.5);
+        x.lower = Some(f64::NAN);
+        r.variables = vec![x];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "variable x",
+            "LOWER must be a number"
+        ));
+        let mut r = base();
+        let mut p = var("p", 1.0);
+        p.class = EntityClass::FV;
+        p.options.insert("STATUS".into(), OptionValue::Int(1));
+        p.upper = Some(f64::NAN);
+        r.parameters = vec![p];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::UnsupportedFeature,
+            "parameter p",
+            "UPPER must be a number"
+        ));
+    }
+
+    #[test]
+    fn text_option_values_are_rejected() {
+        let mut r = base();
+        r.global_options
+            .insert("IMODE".into(), OptionValue::Str("6".into()));
+        let mut x = var("x", 1.0);
+        x.options
+            .insert("STATUS".into(), OptionValue::Str("on".into()));
+        r.variables = vec![x];
+        let e = lowered_err(&r);
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "m.options.IMODE",
+            "must be a number, got \"6\""
+        ));
+        assert!(has_entity(
+            &e,
+            ErrorKind::InvalidModel,
+            "variable x",
+            "option STATUS must be a number, got \"on\""
+        ));
+        // Non-text values of options lowering does not read as numbers are left alone.
+        let mut r = base();
+        r.global_options
+            .insert("SOLVER_EXTENSION".into(), OptionValue::Str("RUST".into()));
+        r.variables = vec![var("x", 1.0)];
+        assert!(lower(&r, LowerPurpose::Evaluate).is_ok());
     }
 }

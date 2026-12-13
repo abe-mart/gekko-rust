@@ -584,6 +584,7 @@ fn attach_owner(model: &Model, o: Owner, d: Diagnostic) -> Diagnostic {
 mod tests {
     use super::*;
     use crate::builder::{origin, ModelBuilder};
+    use crate::table::Table;
 
     fn acceptance() -> CompiledModel {
         let mut b = ModelBuilder::new();
@@ -702,5 +703,163 @@ mod tests {
         let (v, err) = c.evaluate_intermediates_lenient(&[3.0], &[]).unwrap();
         assert!(err.is_none());
         assert_eq!(v, c.evaluate_intermediates(&[3.0], &[]).unwrap());
+    }
+
+    fn lenient_message(r: Option<ModelError>) -> String {
+        r.expect("a failure is reported").to_string()
+    }
+
+    #[test]
+    fn missing_or_wrong_arity_tables_are_rejected_when_compiling() {
+        let build = |replace: Option<Table>| {
+            let mut b = ModelBuilder::new();
+            let x = b.variable("x", 0.0, None, None);
+            let t = b.add_table(Table::piecewise_linear(vec![0.0, 1.0], vec![0.0, 1.0]).unwrap());
+            let xe = b.var(x);
+            let e = b.table1(t, xe);
+            let z = b.num(0.0);
+            b.equal(e, z, origin("eq", None));
+            let mut m = b.finish();
+            m.tables.clear();
+            if let Some(t) = replace {
+                m.tables.push(t);
+            }
+            CompiledModel::new(m).unwrap_err()
+        };
+        for e in [
+            build(None),
+            build(Some({
+                let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+                Table::bspline2(k.clone(), k, vec![0.0; 16], 3, 3).unwrap()
+            })),
+        ] {
+            assert_eq!(e.kind(), ErrorKind::InvalidModel);
+            assert!(
+                e.to_string()
+                    .contains("table 0 is missing or does not take 1 argument(s)"),
+                "{e}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_parameter_values_are_named_in_the_error() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let a = b.parameter("a", 1.0, None, None);
+        let (xe, ae) = (b.var(x), b.param(a));
+        let e = b.mul(xe, ae);
+        let z = b.num(0.0);
+        b.equal(e, z, origin("equation 1", None));
+        let c = CompiledModel::new(b.finish()).unwrap();
+        let e = c.evaluate_constraints(&[1.0], &[f64::NAN]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::DomainEvaluationError);
+        assert!(
+            e.to_string()
+                .contains("non-finite value NaN for parameter 'a'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn constraint_output_of_the_wrong_length_is_a_dimension_error() {
+        let c = acceptance();
+        let mut ws = c.workspace();
+        let mut out = [0.0; 2];
+        let e = c
+            .evaluate_constraints_into(&[2.0, 3.0], &[], &mut ws, &mut out)
+            .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::DimensionMismatch);
+        assert!(e.to_string().contains("output length mismatch"), "{e}");
+    }
+
+    #[test]
+    fn intermediate_slots_has_one_slot_per_intermediate() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let xe = b.var(x);
+        let two = b.num(2.0);
+        let e = b.mul(two, xe);
+        b.intermediate("i", e);
+        b.intermediate("j", xe);
+        let c = CompiledModel::new(b.finish()).unwrap();
+        assert_eq!(c.intermediate_slots().len(), 2);
+    }
+
+    #[test]
+    fn lenient_intermediates_report_non_finite_leaves() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let a = b.parameter("a", 1.0, None, None);
+        let (xe, ae) = (b.var(x), b.param(a));
+        let xa = b.mul(xe, ae);
+        b.intermediate("xa", xa);
+        let c = CompiledModel::new(b.finish()).unwrap();
+        let (v, err) = c
+            .evaluate_intermediates_lenient(&[f64::NAN], &[1.0])
+            .unwrap();
+        assert!(v[0].is_nan());
+        assert!(lenient_message(err).contains("non-finite value NaN for variable 'x'"));
+        let (v, err) = c
+            .evaluate_intermediates_lenient(&[1.0], &[f64::NAN])
+            .unwrap();
+        assert!(v[0].is_nan());
+        assert!(lenient_message(err).contains("non-finite value NaN for parameter 'a'"));
+    }
+
+    /// NaN from a failed intermediate flows through binary operations and both table kinds
+    /// without a second diagnostic, and a later independent failure does not replace the first.
+    #[test]
+    fn lenient_intermediates_propagate_nan_through_binary_and_table_nodes() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.5, None, None);
+        let xe = b.var(x);
+        let one = b.num(1.0);
+        let xm1 = b.sub(xe, one);
+        let bad = b.call(Func::Log, xm1);
+        let plus = b.add(bad, one);
+        let t1 = b.add_table(Table::piecewise_linear(vec![0.0, 1.0], vec![0.0, 1.0]).unwrap());
+        let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let t2 = b.add_table(Table::bspline2(k.clone(), k, vec![0.0; 16], 3, 3).unwrap());
+        let tab1 = b.table1(t1, bad);
+        let tab2 = b.table2(t2, bad, xe);
+        let bad2 = b.call(Func::Sqrt, xm1);
+        b.intermediate("bad", bad);
+        b.intermediate("plus", plus);
+        b.intermediate("tab1", tab1);
+        b.intermediate("tab2", tab2);
+        b.intermediate("bad2", bad2);
+        b.intermediate("ok", xe);
+        let half = b.num(0.5);
+        b.equal(xe, half, origin("equation 1", None));
+        let c = CompiledModel::new(b.finish()).unwrap();
+        let (v, err) = c.evaluate_intermediates_lenient(&[0.5], &[]).unwrap();
+        assert!(v[..5].iter().all(|x| x.is_nan()), "{v:?}");
+        assert_eq!(v[5], 0.5);
+        let m = lenient_message(err);
+        assert!(m.contains("intermediate bad"), "{m}");
+        assert!(!m.contains("bad2"), "the first failure is kept: {m}");
+    }
+
+    /// A line of slope 1e300 extrapolated to x = 1e10 overflows to infinity from finite input:
+    /// the lenient sweep reports it as a non-finite table result.
+    #[test]
+    fn lenient_intermediates_report_table_overflow() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1e10, None, None);
+        let xe = b.var(x);
+        let t1 = b.add_table(Table::piecewise_linear(vec![0.0, 1.0], vec![0.0, 1e300]).unwrap());
+        let tab1 = b.table1(t1, xe);
+        b.intermediate("tab1", tab1);
+        let half = b.num(0.5);
+        b.equal(xe, half, origin("equation 1", None));
+        let c = CompiledModel::new(b.finish()).unwrap();
+        let (v, err) = c.evaluate_intermediates_lenient(&[1e10], &[]).unwrap();
+        assert!(v[0].is_nan());
+        let m = lenient_message(err);
+        assert!(
+            m.contains("non-finite result inf from table0(10000000000)"),
+            "{m}"
+        );
     }
 }

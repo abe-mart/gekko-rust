@@ -194,4 +194,99 @@ mod tests {
             .unwrap();
         assert_eq!((s3.intervals, s3.failed_at), (0, Some(1)));
     }
+
+    /// x' = −x + u with the input parameter `u`; returns the model.
+    fn forced_decay(values: Values, role: Option<ParameterRole>) -> Model {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 1.0, None, None);
+        let u = b.parameter("u", 0.0, None, None);
+        b.set_parameter_values(u, values);
+        if let Some(r) = role {
+            b.set_parameter_role(u, r);
+        }
+        let dx = b.deriv(x);
+        let (xe, ue) = (b.var(x), b.param(u));
+        let rhs = b.sub(ue, xe);
+        b.equal(dx, rhs, origin("ode", None));
+        b.finish()
+    }
+
+    #[test]
+    fn grid_with_one_point_or_pins_gives_no_sequential_start() {
+        let src = forced_decay(Values::Scalar(0.0), None);
+        let t = transcribe(&src, &[0.0, 1.0], 2).unwrap();
+        let o = SolveOptions::default();
+        assert!(sequential_start(&src, &[0.0], 2, &t.model, &o)
+            .unwrap()
+            .is_none());
+        let mut pinned = src.clone();
+        use gekko_rs_core::Id;
+        pinned.pins.push(gekko_rs_core::model::Pin::Fix {
+            target: gekko_rs_core::model::PinTarget::Variable(
+                gekko_rs_core::ids::VariableId::from_index(0),
+            ),
+            at: gekko_rs_core::model::HorizonPoint::Grid(0),
+            value: Some(1.0),
+        });
+        assert!(sequential_start(&pinned, &[0.0, 1.0], 2, &t.model, &o)
+            .unwrap()
+            .is_none());
+    }
+
+    #[test]
+    fn input_trajectory_enters_each_interval_at_its_end_point() {
+        // Implicit Euler (NODES = 2) with the input at the interval end (A-15):
+        // x_k = (x_{k−1} + h_k u_k) / (1 + h_k), u = [0, 1, 1, 2] on [0, 0.5, 1, 2].
+        let u = vec![0.0, 1.0, 1.0, 2.0];
+        let src = forced_decay(Values::Trajectory(u.clone()), None);
+        let time = [0.0, 0.5, 1.0, 2.0];
+        let t = transcribe(&src, &time, 2).unwrap();
+        let s = sequential_start(&src, &time, 2, &t.model, &SolveOptions::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.failed_at, None);
+        let mut xk = 1.0;
+        for k in 1..time.len() {
+            let h = time[k] - time[k - 1];
+            xk = (xk + h * u[k]) / (1.0 + h);
+            assert!(
+                (s.x0[t.variables[0][k].index()] - xk).abs() < 1e-8,
+                "k = {k}: {} vs {xk}",
+                s.x0[t.variables[0][k].index()]
+            );
+        }
+    }
+
+    #[test]
+    fn constant_decision_is_held_over_every_interval() {
+        // A constant decision of value 0.5: x_k = (x_{k−1} + 0.5 h) / (1 + h).
+        use gekko_rs_core::model::{DecisionKind, DecisionSpec};
+        let spec = DecisionSpec {
+            kind: DecisionKind::Constant,
+            step: 1,
+            move_cost: 0.0,
+            move_cost_slope: 0.0,
+            move_norm: 2,
+            max_up: f64::INFINITY,
+            max_down: f64::INFINITY,
+            cost: 0.0,
+            linear: false,
+        };
+        let src = forced_decay(Values::Scalar(0.5), Some(ParameterRole::Decision(spec)));
+        let time = [0.0, 0.5, 1.0, 2.0];
+        let t = transcribe(&src, &time, 2).unwrap();
+        let s = sequential_start(&src, &time, 2, &t.model, &SolveOptions::default())
+            .unwrap()
+            .unwrap();
+        assert_eq!(s.failed_at, None);
+        let mut xk = 1.0;
+        for k in 1..time.len() {
+            let h = time[k] - time[k - 1];
+            xk = (xk + 0.5 * h) / (1.0 + h);
+            assert!(
+                (s.x0[t.variables[0][k].index()] - xk).abs() < 1e-8,
+                "k = {k}"
+            );
+        }
+    }
 }

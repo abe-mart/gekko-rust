@@ -288,4 +288,27 @@ mod tests {
             }
         }
     }
+
+    /// A dense lower triangle of 150 columns exceeds the star-coloring work budget, so `star`
+    /// gives up and the distance-2 coloring is used: every column needs its own color because any
+    /// two columns share every row.
+    #[test]
+    fn star_gives_up_on_a_dense_pattern_and_distance2_is_used() {
+        let n = 150u32;
+        let lower: Vec<(u32, u32)> = (0..n).flat_map(|i| (0..=i).map(move |j| (i, j))).collect();
+        let (h, sym) = build(n as usize, &lower);
+        assert!(star(&sym).is_none());
+        let (cols, nnz) = hessian_seeds(&h, &sym);
+        assert_eq!(cols.len(), n as usize);
+        assert_eq!(nnz.iter().map(Vec::len).sum::<usize>(), h.nnz());
+    }
+
+    /// Path 0-1-2 with all columns the same color cannot recover entry (1, 0) uniquely; the
+    /// distance-2 coloring can.
+    #[test]
+    fn recovery_fails_for_a_coloring_that_merges_adjacent_columns() {
+        let (h, sym) = build(3, &[(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)]);
+        assert!(recovery(&h, &sym, &[0, 0, 0]).is_none());
+        assert!(recovery(&h, &sym, &distance2(&sym)).is_some());
+    }
 }

@@ -140,4 +140,14 @@ mod tests {
         let pairs: Vec<_> = v.iter().map(|(i, s)| (i.0, *s)).collect();
         assert_eq!(pairs, vec![(0, "a"), (1, "b")]);
     }
+
+    #[test]
+    fn get_and_is_empty_follow_the_pushed_items() {
+        let mut v: IdVec<VariableId, f64> = IdVec::new();
+        assert!(v.is_empty());
+        let id = v.push(2.5);
+        assert!(!v.is_empty());
+        assert_eq!(v.get(id), Some(&2.5));
+        assert_eq!(v.get(VariableId(7)), None);
+    }
 }

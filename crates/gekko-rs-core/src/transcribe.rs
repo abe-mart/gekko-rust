@@ -678,7 +678,8 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         let len = e.measurements.len();
         if (len != np && len != n_nodes) || e.prior.len() != len {
             return Err(invalid(format!(
-                "'{}' has {len} measurements but the time grid has {np} points                  and {n_nodes} collocation nodes",
+                "'{}' has {len} measurements but the time grid has {np} points \
+                 and {n_nodes} collocation nodes",
                 src.variables[e.var].name,
             )));
         }
@@ -1156,10 +1157,14 @@ impl Copies<'_> {
             HorizonPoint::Interior { interval, node }
                 if interval == 0 || interval > n || node == 0 || node >= self.m =>
             {
+                let nodes = if self.m > 1 {
+                    format!("nodes 1..={}", self.m - 1)
+                } else {
+                    "NODES = 2 has no interior nodes".to_string()
+                };
                 return Err(bad(format!(
-                    "interval {interval} has no interior node {node} (intervals 1..={n}, nodes 1..={})",
-                    self.m.saturating_sub(1)
-                )))
+                    "interval {interval} has no interior node {node} (intervals 1..={n}, {nodes})"
+                )));
             }
             _ => {}
         }
@@ -1819,5 +1824,975 @@ mod tests {
             assert!((lhs - 1.0).abs() < 1e-13);
             assert!((r3[0][j] - (1.0 - x[j])).abs() < 1e-14);
         }
+    }
+
+    /// y = a x with a parameter a, a variable x and one intermediate: a static model that
+    /// `replicate` accepts.
+    fn static_model() -> Model {
+        let mut b = ModelBuilder::new();
+        let a = b.parameter("a", 0.5, None, None);
+        let x = b.variable("x", 2.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let (pa, xv, yv) = (b.param(a), b.var(x), b.var(y));
+        let ax = b.mul(pa, xv);
+        b.equal(yv, ax, origin("equation 1", None));
+        let two = b.num(2.0);
+        let tx = b.mul(two, xv);
+        b.intermediate("i", tx);
+        b.finish()
+    }
+
+    fn decision(kind: DecisionKind) -> crate::model::DecisionSpec {
+        crate::model::DecisionSpec {
+            kind,
+            step: 1,
+            move_cost: 0.0,
+            move_cost_slope: 0.0,
+            move_norm: 2,
+            max_up: f64::INFINITY,
+            max_down: f64::INFINITY,
+            cost: 0.0,
+            linear: false,
+        }
+    }
+
+    fn first_param(m: &Model) -> ParameterId {
+        m.parameters.iter().next().unwrap().0
+    }
+
+    fn first_var(m: &Model) -> VariableId {
+        m.variables.iter().next().unwrap().0
+    }
+
+    fn spec2() -> EstimateSpec {
+        EstimateSpec {
+            norm: 2,
+            weight: 1.0,
+            gap: 0.0,
+            model_weight: 0.0,
+            slope: 0.0,
+        }
+    }
+
+    #[test]
+    fn replicate_rejects_a_model_with_time_derivatives() {
+        let e = replicate(&decay(), 2).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(
+            e.to_string().contains("no derivative available for 'x'"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn replicate_rejects_zero_rows() {
+        let e = replicate(&static_model(), 0).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+    }
+
+    #[test]
+    fn replicate_rejects_pins_and_recurrences() {
+        let mut m = static_model();
+        let x = first_var(&m);
+        m.pins = vec![Pin::Fix {
+            target: PinTarget::Variable(x),
+            at: HorizonPoint::Grid(0),
+            value: None,
+        }];
+        let e = replicate(&m, 2).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+        assert_eq!(e.diagnostics[0].feature.as_deref(), Some("conn.position"));
+
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        b.recurrence(crate::model::Recurrence {
+            output: y,
+            terms: vec![(0.5, 1, PinTarget::Variable(x))],
+            constant: 0.0,
+            origin: origin("arx_1", None),
+        });
+        let e = replicate(&b.finish(), 2).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+        assert_eq!(e.diagnostics[0].feature.as_deref(), Some("obj.arx"));
+    }
+
+    #[test]
+    fn a_recurrence_lag_of_zero_is_rejected() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        b.recurrence(crate::model::Recurrence {
+            output: y,
+            terms: vec![(0.5, 0, PinTarget::Variable(x))],
+            constant: 0.0,
+            origin: origin("arx_1", None),
+        });
+        let e = transcribe(&b.finish(), &[0.0, 1.0, 2.0], 2).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(
+            e.to_string().contains("'y': a recurrence lag must be"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn an_inverted_move_limit_is_reported_with_its_entity() {
+        for (replicated, name) in [(false, "a move [1] limit"), (true, "a move limit")] {
+            let mut src = if replicated { static_model() } else { decay() };
+            let a = first_param(&src);
+            let kind = if replicated {
+                DecisionKind::Constant
+            } else {
+                DecisionKind::Piecewise
+            };
+            let mut spec = decision(kind);
+            // lower = -max_down = 1 > upper = max_up = 0.5
+            spec.max_up = 0.5;
+            spec.max_down = -1.0;
+            src.parameters[a].role = ParameterRole::Decision(spec);
+            let e = if replicated {
+                replicate(&src, 3).unwrap_err()
+            } else {
+                transcribe(&src, &[0.0, 1.0, 2.0], 2).unwrap_err()
+            };
+            assert_eq!(e.kind(), ErrorKind::InvalidModel);
+            assert!(
+                e.to_string().contains("invalid constraint bounds [1, 0.5]"),
+                "{e}"
+            );
+            assert_eq!(e.diagnostics[0].entity.as_deref(), Some(name));
+        }
+    }
+
+    #[test]
+    fn measurement_counts_must_match_the_grid_or_the_nodes() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 2.0, None, None);
+        let dx = b.deriv(x);
+        let xv = b.var(x);
+        let n = b.neg(xv);
+        b.equal(dx, n, origin("ode", None));
+        b.set_estimate(x, spec2(), vec![1.0, 2.0], vec![f64::NAN; 2]);
+        let e = transcribe(&b.finish(), &[0.0, 1.0, 2.0], 2).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(
+            e.to_string()
+                .contains("has 2 measurements but the time grid has 3 points"),
+            "{e}"
+        );
+
+        let mut m = static_model();
+        let y = m.variables.iter().nth(1).unwrap().0;
+        m.estimates = vec![crate::model::Estimate {
+            var: y,
+            spec: spec2(),
+            measurements: vec![1.0; 2],
+            prior: vec![f64::NAN; 2],
+        }];
+        let e = replicate(&m, 3).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(
+            e.to_string().contains("has 2 measurements for 3 data rows"),
+            "{e}"
+        );
+    }
+
+    /// x' = a (a a decision), x(0) = 1: the simplest model whose collocation residuals can be
+    /// checked against a hand-computed trajectory.
+    fn integrator() -> Model {
+        let mut b = ModelBuilder::new();
+        let a = b.parameter("a", 1.0, None, None);
+        let x = b.variable("x", 1.0, None, None);
+        let dx = b.deriv(x);
+        let pa = b.param(a);
+        b.equal(dx, pa, origin("ode", None));
+        b.finish()
+    }
+
+    fn residuals(t: &Transcription, x: &[f64]) -> Vec<f64> {
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let p = t.model.parameter_point().unwrap();
+        c.evaluate_constraints(x, &p).unwrap()
+    }
+
+    #[test]
+    fn objective_constants_enter_once_not_per_node() {
+        let mut src = decay();
+        src.objective_constants.push((3.0, origin("const", None)));
+        let t = transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap();
+        assert_eq!(t.model.objectives.len(), 1);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let x = vec![0.0; t.model.variables.len()];
+        let p = t.model.parameter_point().unwrap();
+        assert_eq!(c.evaluate_objective(&x, &p).unwrap(), 3.0);
+
+        let mut st = static_model();
+        st.objective_constants.push((3.0, origin("const", None)));
+        let r = replicate(&st, 4).unwrap();
+        assert_eq!(r.model.objectives.len(), 1);
+        let c = CompiledModel::new(r.model.clone()).unwrap();
+        let x = vec![0.0; r.model.variables.len()];
+        let p = r.model.parameter_point().unwrap();
+        assert_eq!(c.evaluate_objective(&x, &p).unwrap(), 3.0);
+    }
+
+    /// With u linear on each interval and NODES = 3 (Simpson's rule on Lobatto points), the
+    /// hand-built trajectory x' = u(t), u(0)=1, u(1)=3, u(2)=2 satisfies every collocation row
+    /// and every model row. The interior value of u on interval k is (u_{k-1} + u_k) / 2.
+    #[test]
+    fn linear_decisions_interpolate_inside_an_interval() {
+        let mut src = integrator();
+        let a = first_param(&src);
+        let mut spec = decision(DecisionKind::Piecewise);
+        spec.linear = true;
+        src.parameters[a].role = ParameterRole::Decision(spec);
+        let time = [0.0, 1.0, 2.0];
+        let t = transcribe(&src, &time, 3).unwrap();
+        let nc = collocation_matrix(3).unwrap();
+        let u = [1.0, 3.0, 2.0];
+        let mut x = vec![0.0; t.model.variables.len()];
+        let ids = t.decisions[0].clone().unwrap();
+        for (k, id) in ids.iter().enumerate() {
+            x[id.index()] = u[k];
+        }
+        let xv = &t.nodes[0];
+        let dv = &t.derivatives[0];
+        x[xv[0].index()] = 1.0;
+        let mut x0 = 1.0;
+        for k in 1..3 {
+            let h = time[k] - time[k - 1];
+            // x' at the interior node and the end node of interval k.
+            let xd = [0.5 * (u[k - 1] + u[k]), u[k]];
+            for j in 0..2 {
+                let xj = x0 + h * (nc[j][0] * xd[0] + nc[j][1] * xd[1]);
+                x[xv[2 * (k - 1) + 1 + j].index()] = xj;
+                x[dv[2 * (k - 1) + j].index()] = xd[j];
+            }
+            x0 = x[xv[2 * k].index()];
+        }
+        let r = residuals(&t, &x);
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|v| v.abs() < 1e-13), "{r:?}");
+    }
+
+    /// A decision `cost` adds `cost * u_k` once for each grid point after t_0, and the value of
+    /// the objective is the plain sum 2 * (u_1 + u_2).
+    #[test]
+    fn decision_cost_is_a_linear_objective_per_grid_point() {
+        let mut src = decay();
+        let a = first_param(&src);
+        let mut spec = decision(DecisionKind::Piecewise);
+        spec.cost = 2.0;
+        src.parameters[a].role = ParameterRole::Decision(spec);
+        let t = transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap();
+        assert_eq!(t.model.objectives.len(), 2);
+        let labels: Vec<_> = t
+            .model
+            .objectives
+            .values()
+            .map(|o| o.origin.label.clone())
+            .collect();
+        assert_eq!(labels, vec!["a cost [1]", "a cost [2]"]);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let mut x = vec![0.0; t.model.variables.len()];
+        let ids = t.decisions[0].clone().unwrap();
+        x[ids[1].index()] = 3.0;
+        x[ids[2].index()] = 5.0;
+        let p = t.model.parameter_point().unwrap();
+        assert_eq!(c.evaluate_objective(&x, &p).unwrap(), 2.0 * (3.0 + 5.0));
+    }
+
+    /// A Constant decision with move limits and a cost: one limit row -2 <= u - u0 <= 1 and one
+    /// cost term for the shared variable, however many rows are replicated; a Piecewise decision
+    /// gets one cost term per row.
+    #[test]
+    fn replicated_decisions_get_move_limits_and_deduplicated_costs() {
+        let mut src = static_model();
+        let a = first_param(&src);
+        let mut spec = decision(DecisionKind::Constant);
+        spec.max_up = 1.0;
+        spec.max_down = 2.0;
+        spec.cost = 3.0;
+        src.parameters[a].role = ParameterRole::Decision(spec);
+        let r = replicate(&src, 4).unwrap();
+        let limit = r
+            .model
+            .constraints
+            .values()
+            .find(|c| c.origin.label == "a move limit")
+            .expect("limit row");
+        assert_eq!((limit.lower, limit.upper), (-2.0, 1.0));
+        assert_eq!(limit.origin.source.as_deref(), Some("DMAX"));
+        assert_eq!(r.model.objectives.len(), 1);
+        assert_eq!(
+            r.model.objectives.values().next().unwrap().origin.label,
+            "a cost [0]"
+        );
+
+        let mut src = static_model();
+        let a = first_param(&src);
+        let mut spec = decision(DecisionKind::Piecewise);
+        spec.cost = 3.0;
+        src.parameters[a].role = ParameterRole::Decision(spec);
+        assert_eq!(replicate(&src, 4).unwrap().model.objectives.len(), 4);
+    }
+
+    #[test]
+    fn replicate_copies_intermediates_with_row_suffixes() {
+        let r = replicate(&static_model(), 3).unwrap();
+        assert_eq!(r.intermediates[0].len(), 3);
+        let names: Vec<_> = r
+            .model
+            .intermediates
+            .values()
+            .map(|i| i.name.clone())
+            .collect();
+        assert_eq!(names, vec!["i[0]", "i[1]", "i[2]"]);
+        let c = CompiledModel::new(r.model.clone()).unwrap();
+        // x_k = k + 1 gives i_k = 2 x_k.
+        let mut x = vec![0.0; r.model.variables.len()];
+        for k in 0..3 {
+            x[r.variables[0][k].index()] = k as f64 + 1.0;
+        }
+        let p = r.model.parameter_point().unwrap();
+        let v = c.evaluate_intermediates(&x, &p).unwrap();
+        assert_eq!(v, vec![2.0, 4.0, 6.0]);
+    }
+
+    #[test]
+    fn integer_decisions_are_replicated_and_fixed_parameters_drop_the_flag() {
+        // A piecewise decision: one integer variable per row; a constant one: a single variable.
+        for (kind, want) in [(DecisionKind::Piecewise, 3), (DecisionKind::Constant, 1)] {
+            let mut src = static_model();
+            let a = first_param(&src);
+            src.parameters[a].role = ParameterRole::Decision(decision(kind));
+            src.integers.push(PinTarget::Parameter(a));
+            let r = replicate(&src, 3).unwrap();
+            assert_eq!(r.model.integers.len(), want, "{kind:?}");
+        }
+        // Open question (report): an integer flag on a fixed parameter is silently dropped.
+        let mut src = decay();
+        let a = first_param(&src);
+        src.integers.push(PinTarget::Parameter(a));
+        let t = transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap();
+        assert!(t.model.integers.is_empty());
+    }
+
+    #[test]
+    fn tables_are_carried_into_transcribed_and_replicated_models() {
+        let table = crate::table::Table::piecewise_linear(vec![0.0, 1.0, 2.0], vec![0.0, 1.0, 4.0])
+            .unwrap();
+        let mut b = ModelBuilder::new();
+        let t = b.add_table(table.clone());
+        let x = b.variable("x", 1.0, None, None);
+        let dx = b.deriv(x);
+        let xv = b.var(x);
+        let te = b.table1(t, xv);
+        let n = b.neg(te);
+        b.equal(dx, n, origin("ode", None));
+        let src = b.finish();
+        let tr = transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap();
+        assert_eq!(tr.model.tables.len(), 1);
+        // Implicit Euler row at k = 1: (x_1 - x_0)/h = -table(x_1), with x_1 = 1.5 and
+        // table(1.5) = 2.5, so the derivative variable must be -2.5 for a zero residual.
+        let mut x = vec![0.0; tr.model.variables.len()];
+        x[tr.variables[0][0].index()] = 1.0;
+        x[tr.variables[0][1].index()] = 1.5;
+        x[tr.derivatives[0][0].index()] = -table.eval1(1.5).0;
+        let r = residuals(&tr, &x);
+        // The model row of step 1 vanishes; the collocation row is left unsatisfied on purpose.
+        let model_row = r
+            .iter()
+            .zip(tr.model.constraints.values())
+            .find(|(_, c)| c.origin.label.starts_with("ode"))
+            .map(|(v, _)| *v)
+            .unwrap();
+        assert!(model_row.abs() < 1e-14, "{r:?}");
+
+        let mut b = ModelBuilder::new();
+        let t = b.add_table(table);
+        let x = b.variable("x", 1.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let xv = b.var(x);
+        let te = b.table1(t, xv);
+        let yv = b.var(y);
+        b.equal(yv, te, origin("eq", None));
+        assert_eq!(replicate(&b.finish(), 2).unwrap().model.tables.len(), 1);
+    }
+
+    /// Index of the row that the pin labelled "tie" added.
+    fn tie_row(t: &Transcription) -> usize {
+        t.model
+            .constraints
+            .values()
+            .position(|c| c.origin.label == "tie")
+            .expect("tie row")
+    }
+
+    fn with_pins(mut src: Model, pins: Vec<Pin>) -> Model {
+        src.pins = pins;
+        src
+    }
+
+    fn fix(target: PinTarget, at: HorizonPoint, value: Option<f64>) -> Pin {
+        Pin::Fix { target, at, value }
+    }
+
+    fn bounds_of(t: &Transcription, v: VariableId) -> (f64, f64) {
+        let var = &t.model.variables[v];
+        (var.lower, var.upper)
+    }
+
+    #[test]
+    fn pins_at_positions_outside_the_horizon_are_rejected() {
+        let src = decay();
+        let x = PinTarget::Variable(first_var(&src));
+        let time = [0.0, 0.5, 1.0];
+        let cases = [
+            (
+                HorizonPoint::Grid(5),
+                2,
+                "'x': grid point 5 is past the last one (2)",
+            ),
+            (
+                HorizonPoint::Interior {
+                    interval: 1,
+                    node: 1,
+                },
+                2,
+                "interval 1 has no interior node 1 (intervals 1..=2, NODES = 2 has no interior nodes)",
+            ),
+            (
+                HorizonPoint::Interior {
+                    interval: 0,
+                    node: 1,
+                },
+                3,
+                "interval 0 has no interior node 1",
+            ),
+            (
+                HorizonPoint::Interior {
+                    interval: 3,
+                    node: 1,
+                },
+                3,
+                "interval 3 has no interior node 1",
+            ),
+            (
+                HorizonPoint::Interior {
+                    interval: 1,
+                    node: 0,
+                },
+                3,
+                "interval 1 has no interior node 0",
+            ),
+        ];
+        for (at, nodes, msg) in cases {
+            let m = with_pins(src.clone(), vec![fix(x, at, Some(1.0))]);
+            let e = transcribe(&m, &time, nodes).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::InvalidModel, "{at:?}");
+            assert!(e.to_string().contains(msg), "{at:?}: {e}");
+        }
+    }
+
+    #[test]
+    fn fixing_an_interior_node_of_a_variable_pins_that_copy_only() {
+        let src = decay();
+        let x = first_var(&src);
+        let m = with_pins(
+            src,
+            vec![fix(
+                PinTarget::Variable(x),
+                HorizonPoint::Interior {
+                    interval: 1,
+                    node: 1,
+                },
+                Some(0.7),
+            )],
+        );
+        let t = transcribe(&m, &[0.0, 0.5, 1.0], 3).unwrap();
+        // nodes[x] is t_0, then (interior, end) of interval 1, then of interval 2.
+        assert_eq!(bounds_of(&t, t.nodes[0][1]), (0.7, 0.7));
+        assert_eq!(
+            t.model.variables[t.nodes[0][1]].initial,
+            Values::Scalar(0.7)
+        );
+        assert_eq!(
+            bounds_of(&t, t.nodes[0][2]),
+            (f64::NEG_INFINITY, f64::INFINITY)
+        );
+        assert_eq!(
+            bounds_of(&t, t.nodes[0][3]),
+            (f64::NEG_INFINITY, f64::INFINITY)
+        );
+    }
+
+    #[test]
+    fn pins_on_decisions_fix_all_copies_or_the_held_copy_of_an_interval() {
+        let mut src = decay();
+        let a = first_param(&src);
+        src.parameters[a].role = ParameterRole::Decision(decision(DecisionKind::Piecewise));
+        let p = PinTarget::Parameter(a);
+        let time = [0.0, 0.5, 1.0];
+
+        let t = transcribe(
+            &with_pins(src.clone(), vec![fix(p, HorizonPoint::All, Some(3.0))]),
+            &time,
+            2,
+        )
+        .unwrap();
+        for id in t.decisions[0].as_ref().unwrap() {
+            assert_eq!(bounds_of(&t, *id), (3.0, 3.0));
+        }
+
+        // Inside interval 1 a held decision has the value of its end point (ids[interval]).
+        let interior = HorizonPoint::Interior {
+            interval: 1,
+            node: 1,
+        };
+        let t = transcribe(
+            &with_pins(src.clone(), vec![fix(p, interior, Some(3.0))]),
+            &time,
+            3,
+        )
+        .unwrap();
+        let ids = t.decisions[0].clone().unwrap();
+        assert_eq!(bounds_of(&t, ids[1]), (3.0, 3.0));
+        assert_eq!(bounds_of(&t, ids[2]), (f64::NEG_INFINITY, f64::INFINITY));
+
+        // A linear decision that moves inside the interval has no value of its own there.
+        let mut lin = src.clone();
+        let mut spec = decision(DecisionKind::Piecewise);
+        spec.linear = true;
+        lin.parameters[a].role = ParameterRole::Decision(spec);
+        let e =
+            transcribe(&with_pins(lin, vec![fix(p, interior, Some(3.0))]), &time, 3).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+        assert_eq!(e.diagnostics[0].feature.as_deref(), Some("conn.position"));
+        assert!(
+            e.to_string()
+                .contains("moves linearly inside interval 1 (MV_TYPE=1)"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn pins_on_fixed_parameters_set_values_and_reject_what_has_no_meaning() {
+        let src = decay();
+        let a = first_param(&src);
+        let p = PinTarget::Parameter(a);
+        let time = [0.0, 0.5, 1.0];
+        let value =
+            |t: &Transcription, k: usize| t.model.parameters[t.parameters[0][k]].values.clone();
+
+        let t = transcribe(
+            &with_pins(src.clone(), vec![fix(p, HorizonPoint::All, Some(0.9))]),
+            &time,
+            2,
+        )
+        .unwrap();
+        for k in 0..3 {
+            assert_eq!(value(&t, k), Values::Scalar(0.9), "copy {k}");
+        }
+        // `None` keeps the current values.
+        let t = transcribe(
+            &with_pins(src.clone(), vec![fix(p, HorizonPoint::All, None)]),
+            &time,
+            2,
+        )
+        .unwrap();
+        for k in 0..3 {
+            assert_eq!(value(&t, k), Values::Scalar(0.5), "copy {k}");
+        }
+        // One grid point.
+        let t = transcribe(
+            &with_pins(src.clone(), vec![fix(p, HorizonPoint::Grid(1), Some(0.9))]),
+            &time,
+            2,
+        )
+        .unwrap();
+        assert_eq!(value(&t, 0), Values::Scalar(0.5));
+        assert_eq!(value(&t, 1), Values::Scalar(0.9));
+        assert_eq!(value(&t, 2), Values::Scalar(0.5));
+
+        let interior = HorizonPoint::Interior {
+            interval: 1,
+            node: 1,
+        };
+        let e = transcribe(
+            &with_pins(src.clone(), vec![fix(p, interior, Some(0.9))]),
+            &time,
+            3,
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+        assert!(
+            e.to_string()
+                .contains("holds its value from the previous grid point inside an interval (A-15)"),
+            "{e}"
+        );
+        let e = transcribe(
+            &with_pins(
+                src.clone(),
+                vec![Pin::Free {
+                    target: p,
+                    at: HorizonPoint::Grid(1),
+                }],
+            ),
+            &time,
+            2,
+        )
+        .unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+        assert!(
+            e.to_string().contains("cannot be freed at single points"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn tying_two_copies_of_a_parameter_adds_one_zero_row() {
+        let src = decay();
+        let a = first_param(&src);
+        let m = with_pins(
+            src.clone(),
+            vec![Pin::Equal {
+                a: (PinTarget::Parameter(a), HorizonPoint::Grid(1)),
+                b: (PinTarget::Parameter(a), HorizonPoint::Grid(2)),
+                origin: origin("tie", None),
+            }],
+        );
+        let time = [0.0, 0.5, 1.0];
+        let base = transcribe(&src, &time, 2).unwrap();
+        let t = transcribe(&m, &time, 2).unwrap();
+        assert_eq!(t.model.constraints.len(), base.model.constraints.len() + 1);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        // Residual is a_1 - a_2: zero at the equal values 0.5, non-zero when they differ.
+        let x = vec![0.0; t.model.variables.len()];
+        let mut p = t.model.parameter_point().unwrap();
+        let tie = tie_row(&t);
+        assert_eq!(c.evaluate_constraints(&x, &p).unwrap()[tie], 0.0);
+        p[t.parameters[0][1].index()] = 0.75;
+        assert_eq!(c.evaluate_constraints(&x, &p).unwrap()[tie], 0.25);
+    }
+
+    #[test]
+    fn ties_need_a_position_on_one_side_and_take_it_for_the_other() {
+        let src = decay();
+        let (x, y) = {
+            let mut it = src.variables.iter();
+            (it.next().unwrap().0, it.next().unwrap().0)
+        };
+        let time = [0.0, 0.5, 1.0];
+        let tie = |a, b| Pin::Equal {
+            a,
+            b,
+            origin: origin("tie", None),
+        };
+        let both_all = with_pins(
+            src.clone(),
+            vec![tie(
+                (PinTarget::Variable(x), HorizonPoint::All),
+                (PinTarget::Variable(y), HorizonPoint::All),
+            )],
+        );
+        let e = transcribe(&both_all, &time, 2).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(
+            e.to_string()
+                .contains("a tie between 'x' and 'y' needs a position on at least one side"),
+            "{e}"
+        );
+
+        // x at grid 1 tied to y "everywhere" means y at grid 1: residual x_1 - y_1.
+        let one_all = with_pins(
+            src.clone(),
+            vec![tie(
+                (PinTarget::Variable(x), HorizonPoint::Grid(1)),
+                (PinTarget::Variable(y), HorizonPoint::All),
+            )],
+        );
+        let base = transcribe(&src, &time, 2).unwrap();
+        let t = transcribe(&one_all, &time, 2).unwrap();
+        assert_eq!(t.model.constraints.len(), base.model.constraints.len() + 1);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let mut v = vec![0.0; t.model.variables.len()];
+        v[t.variables[0][1].index()] = 4.0;
+        v[t.variables[1][1].index()] = 1.5;
+        let p = t.model.parameter_point().unwrap();
+        let r = c.evaluate_constraints(&v, &p).unwrap();
+        assert_eq!(r[tie_row(&t)], 2.5);
+    }
+
+    fn band_control() -> crate::model::ControlSpec {
+        crate::model::ControlSpec {
+            norm: 1,
+            sp: 0.0,
+            sphi: 0.5,
+            splo: f64::NEG_INFINITY,
+            wsp: 0.0,
+            wsphi: 1.0,
+            wsplo: 1.0,
+            tau: 0.0,
+            tr_init: 0,
+            tr_open: 0.0,
+            cost: 0.0,
+            weight_start: 0,
+            weight_slope: 0.0,
+            bias: 0.0,
+            tr_start: None,
+        }
+    }
+
+    fn controlled(spec: crate::model::ControlSpec) -> Transcription {
+        let mut src = decay();
+        let x = first_var(&src);
+        src.controls = vec![Control { var: x, spec }];
+        transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap()
+    }
+
+    fn labels(t: &Transcription) -> Vec<String> {
+        t.model
+            .objectives
+            .values()
+            .map(|o| o.origin.label.clone())
+            .collect()
+    }
+
+    /// With tau <= 0 the reference is the target itself at every point, and an infinite end of
+    /// the band stays infinite and produces no penalty terms.
+    #[test]
+    fn instant_references_equal_their_targets_and_infinite_ends_have_no_terms() {
+        let t = controlled(band_control());
+        assert_eq!(t.references[0][1], vec![0.5; 3]);
+        assert_eq!(t.references[0][2], vec![f64::NEG_INFINITY; 3]);
+        let l = labels(&t);
+        assert_eq!(l, vec!["x [1] band+ cost", "x [2] band+ cost"]);
+        // A zero weight removes the upper-side terms as well.
+        let mut spec = band_control();
+        spec.wsphi = 0.0;
+        assert!(labels(&controlled(spec)).is_empty());
+    }
+
+    /// TR_INIT > 0 starts the band around y(t_0) = 2 with half-width
+    /// tr_open * (sphi - splo) / 2 = 0.5 * 2 / 2 = 0.5, i.e. [1.5, 2.5].
+    #[test]
+    fn a_finite_band_opens_around_the_initial_value_with_tr_init() {
+        let mut spec = band_control();
+        spec.splo = -1.0;
+        spec.sphi = 1.0;
+        spec.tr_init = 2;
+        spec.tr_open = 0.5;
+        let t = controlled(spec);
+        assert_eq!(t.references[0][1][0], 2.0 + 0.5);
+        assert_eq!(t.references[0][2][0], 2.0 - 0.5);
+        assert_eq!(t.references[0][0][0], 2.0);
+    }
+
+    /// The linear cost term is cost * (y + bias) at every step: 2 * ((x_1 + 0.25) + (x_2 + 0.25)).
+    #[test]
+    fn control_cost_is_linear_in_the_biased_value_at_each_step() {
+        let mut spec = band_control();
+        spec.wsphi = 0.0;
+        spec.cost = 2.0;
+        spec.bias = 0.25;
+        let t = controlled(spec);
+        assert_eq!(labels(&t), vec!["x [1] cost", "x [2] cost"]);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let mut x = vec![0.0; t.model.variables.len()];
+        x[t.variables[0][1].index()] = 1.0;
+        x[t.variables[0][2].index()] = 3.0;
+        let p = t.model.parameter_point().unwrap();
+        assert_eq!(
+            c.evaluate_objective(&x, &p).unwrap(),
+            2.0 * ((1.0 + 0.25) + (3.0 + 0.25))
+        );
+    }
+
+    /// NODES = 3 with data at the grid points only (3 values for 5 nodes): one term per step,
+    /// weight 1 + slope * min(k, N - 2), N = 3 points: steps 1 and 2 give weights 2 and 2.
+    #[test]
+    fn grid_point_measurements_are_used_when_nodes_exceed_two() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 2.0, None, None);
+        let dx = b.deriv(x);
+        let xv = b.var(x);
+        let n = b.neg(xv);
+        b.equal(dx, n, origin("ode", None));
+        let mut spec = spec2();
+        spec.slope = 1.0;
+        b.set_estimate(x, spec, vec![0.0, 1.0, 2.0], vec![f64::NAN; 3]);
+        let t = transcribe(&b.finish(), &[0.0, 1.0, 2.0], 3).unwrap();
+        assert_eq!(labels(&t), vec!["x measurement [1]", "x measurement [2]"]);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let mut v = vec![0.0; t.model.variables.len()];
+        v[t.variables[0][1].index()] = 4.0;
+        v[t.variables[0][2].index()] = 5.0;
+        let p = t.model.parameter_point().unwrap();
+        // Weights 1 + 1*min(k, 1) = 2 for k = 1, 2: 2 (4-1)^2 + 2 (5-2)^2 = 18 + 18.
+        assert_eq!(c.evaluate_objective(&v, &p).unwrap(), 36.0);
+    }
+
+    #[test]
+    fn integer_flags_reach_every_copy_after_t0() {
+        // Variable: the copies at t_1, t_2 (the t_0 copy is fixed).
+        let mut src = decay();
+        let x = first_var(&src);
+        src.integers.push(PinTarget::Variable(x));
+        let t = transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap();
+        let want: Vec<PinTarget> = t.variables[0][1..]
+            .iter()
+            .map(|&v| PinTarget::Variable(v))
+            .collect();
+        assert_eq!(t.model.integers, want);
+        // Decision parameter: the copies at t_1, t_2 of its decision variable.
+        let mut src = decay();
+        let a = first_param(&src);
+        src.parameters[a].role = ParameterRole::Decision(decision(DecisionKind::Piecewise));
+        src.integers.push(PinTarget::Parameter(a));
+        let t = transcribe(&src, &[0.0, 0.5, 1.0], 2).unwrap();
+        let ids = t.decisions[0].as_ref().unwrap();
+        let want: Vec<PinTarget> = ids[1..].iter().map(|&v| PinTarget::Variable(v)).collect();
+        assert_eq!(t.model.integers, want);
+    }
+
+    #[test]
+    fn functions_and_two_argument_tables_are_mapped_to_every_node() {
+        let k = vec![-1.0, -1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 1.0];
+        let third = 1.0 / 3.0;
+        let ctrl = [-1.0, -third, third, 1.0];
+        let c: Vec<f64> = (0..16).map(|i| ctrl[i / 4] * ctrl[i % 4]).collect();
+        let table = crate::table::Table::bspline2(k.clone(), k, c, 3, 3).unwrap();
+        // y = exp(x) + z(x, 0.5) with z(x, y) = x y, so y = exp(x) + x / 2.
+        let mut b = ModelBuilder::new();
+        let t = b.add_table(table);
+        let x = b.variable("x", 0.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let (xv, yv) = (b.var(x), b.var(y));
+        let ex = b.call(crate::expr::Func::Exp, xv);
+        let half = b.num(0.5);
+        let z = b.table2(t, xv, half);
+        let rhs = b.add(ex, z);
+        b.equal(yv, rhs, origin("eq", None));
+        let src = b.finish();
+        let tr = transcribe(&src, &[0.0, 1.0], 2).unwrap();
+        assert_eq!(tr.model.tables.len(), 1);
+        let c = CompiledModel::new(tr.model.clone()).unwrap();
+        let mut v = vec![0.0; tr.model.variables.len()];
+        v[tr.variables[0][1].index()] = 0.4;
+        v[tr.variables[1][1].index()] = 0.4f64.exp() + 0.2;
+        let p = tr.model.parameter_point().unwrap();
+        let r = c.evaluate_constraints(&v, &p).unwrap();
+        assert!(r.iter().all(|e| e.abs() < 1e-13), "{r:?}");
+        let rep = replicate(&src, 2).unwrap();
+        assert_eq!(rep.model.tables.len(), 1);
+    }
+
+    #[test]
+    fn arx_models_need_two_nodes() {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.0, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        b.recurrence(crate::model::Recurrence {
+            output: y,
+            terms: vec![(0.5, 1, PinTarget::Variable(x))],
+            constant: 0.0,
+            origin: origin("arx_1", None),
+        });
+        let e = transcribe(&b.finish(), &[0.0, 1.0, 2.0], 3).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::UnsupportedFeature);
+        assert_eq!(e.diagnostics[0].feature.as_deref(), Some("obj.arx"));
+        assert_eq!(e.diagnostics[0].entity.as_deref(), Some("arx_1"));
+        assert!(e.to_string().contains("needs NODES=2, got NODES=3"), "{e}");
+    }
+
+    #[test]
+    fn fixing_to_the_current_value_and_freeing_a_variable_use_the_right_bounds() {
+        let mut src = decay();
+        let x = first_var(&src);
+        src.variables[x].lower = 0.0;
+        src.variables[x].upper = 10.0;
+        let time = [0.0, 0.5, 1.0];
+        let px = PinTarget::Variable(x);
+        // value None: fixed at the copy's own initial value (2.0).
+        let t = transcribe(
+            &with_pins(src.clone(), vec![fix(px, HorizonPoint::All, None)]),
+            &time,
+            2,
+        )
+        .unwrap();
+        for id in &t.variables[0] {
+            assert_eq!(bounds_of(&t, *id), (2.0, 2.0));
+        }
+        // Free: the initial point is fixed in the base model and gets the variable's bounds back.
+        let base = transcribe(&src, &time, 2).unwrap();
+        assert_eq!(bounds_of(&base, base.variables[0][0]), (2.0, 2.0));
+        let t = transcribe(
+            &with_pins(
+                src,
+                vec![Pin::Free {
+                    target: px,
+                    at: HorizonPoint::Grid(0),
+                }],
+            ),
+            &time,
+            2,
+        )
+        .unwrap();
+        assert_eq!(bounds_of(&t, t.variables[0][0]), (0.0, 10.0));
+    }
+
+    #[test]
+    fn a_tie_with_the_position_on_the_left_takes_it_for_the_right_side() {
+        let src = decay();
+        let (x, y) = {
+            let mut it = src.variables.iter();
+            (it.next().unwrap().0, it.next().unwrap().0)
+        };
+        let m = with_pins(
+            src,
+            vec![Pin::Equal {
+                a: (PinTarget::Variable(x), HorizonPoint::All),
+                b: (PinTarget::Variable(y), HorizonPoint::Grid(2)),
+                origin: origin("tie", None),
+            }],
+        );
+        let t = transcribe(&m, &[0.0, 0.5, 1.0], 2).unwrap();
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let mut v = vec![0.0; t.model.variables.len()];
+        v[t.variables[0][2].index()] = 7.0;
+        v[t.variables[1][2].index()] = 3.0;
+        let p = t.model.parameter_point().unwrap();
+        assert_eq!(c.evaluate_constraints(&v, &p).unwrap()[tie_row(&t)], 4.0);
+    }
+
+    /// norm 2: w (y - sp)^2 at every step: 3 (x_1 - 1)^2 + 3 (x_2 - 1)^2 with x = (4, 2).
+    #[test]
+    fn squared_set_point_error_and_warm_started_references() {
+        let mut spec = band_control();
+        spec.norm = 2;
+        spec.sp = 1.0;
+        spec.wsp = 3.0;
+        let t = controlled(spec);
+        assert_eq!(labels(&t), vec!["x [1] set point", "x [2] set point"]);
+        let c = CompiledModel::new(t.model.clone()).unwrap();
+        let mut x = vec![0.0; t.model.variables.len()];
+        x[t.variables[0][1].index()] = 4.0;
+        x[t.variables[0][2].index()] = 2.0;
+        let p = t.model.parameter_point().unwrap();
+        assert_eq!(c.evaluate_objective(&x, &p).unwrap(), 3.0 * 9.0 + 3.0 * 1.0);
+
+        // TR_INIT = 1 with a carried start: the references start there, not at y(t_0).
+        let mut spec = band_control();
+        spec.norm = 2;
+        spec.sp = 1.0;
+        spec.wsp = 3.0;
+        spec.tr_init = 1;
+        spec.tr_start = Some([0.25, 0.5, -0.5]);
+        let t = controlled(spec);
+        assert_eq!(t.references[0][0][0], 0.25);
+        assert_eq!(t.references[0][1][0], 0.5);
+        assert_eq!(t.references[0][2][0], -0.5);
     }
 }

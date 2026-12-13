@@ -159,3 +159,48 @@ impl fmt::Display for ModelError {
 }
 
 impl std::error::Error for ModelError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The names are the Python exception discriminators, so they are part of the contract.
+    #[test]
+    fn error_kind_names_are_the_stable_python_discriminators() {
+        for (k, s) in [
+            (ErrorKind::ParseError, "ParseError"),
+            (ErrorKind::UnknownName, "UnknownName"),
+            (ErrorKind::DuplicateName, "DuplicateName"),
+            (ErrorKind::UnsupportedFeature, "UnsupportedFeature"),
+            (ErrorKind::InvalidModel, "InvalidModel"),
+            (ErrorKind::DimensionMismatch, "DimensionMismatch"),
+            (ErrorKind::DomainEvaluationError, "DomainEvaluationError"),
+            (ErrorKind::InternalError, "InternalError"),
+        ] {
+            assert_eq!(k.as_str(), s);
+        }
+    }
+
+    #[test]
+    fn display_shows_entity_source_caret_and_hint() {
+        let d = Diagnostic::new(ErrorKind::ParseError, "unexpected '*'")
+            .entity("equation 1")
+            .at("1+*2", Some((2, 3)))
+            .remedy("check operators");
+        // Caret line: six spaces, then two spaces to reach byte 2, then one caret.
+        assert_eq!(
+            d.to_string(),
+            "ParseError: unexpected '*' [equation 1]\n  in: 1+*2\n        ^\n  hint: check operators"
+        );
+    }
+
+    #[test]
+    fn caret_offset_counts_characters_not_bytes_and_tolerates_bad_spans() {
+        // 'é' is two bytes: the span (3, 4) starts after two characters.
+        let d = Diagnostic::new(ErrorKind::ParseError, "m").at("é+*", Some((3, 4)));
+        assert!(d.to_string().ends_with("\n        ^"), "{d}");
+        // A span that is not on character boundaries gives offset 0 and a single caret.
+        let d = Diagnostic::new(ErrorKind::ParseError, "m").at("é+", Some((1, 2)));
+        assert!(d.to_string().ends_with("\n      ^"), "{d}");
+    }
+}
