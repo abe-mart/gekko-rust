@@ -1,6 +1,6 @@
 # Dynamic simulation by collocation (IMODE 4)
 
-Status: implemented in Phase 5 (`gekko_rs_core::transcribe`, `gekko_rs_gekko::lower::lower_dynamic`).
+Status: implemented in Phase 5 (`gekko_rs_core::transcribe`, `gekko_rs_gekko::lower::lower_dynamic_parts`).
 Spec refs: §9.2 (simultaneous methods), §9.4 (validation), §13 (IMODE 4).
 
 ## 1. Problem

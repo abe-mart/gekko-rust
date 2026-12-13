@@ -27,21 +27,6 @@ pub enum EntityClass {
     CV,
 }
 
-impl EntityClass {
-    /// Parse GEKKO's `type` attribute (`None` → Param/Var depending on container).
-    pub fn from_gekko(ty: Option<&str>, is_parameter: bool) -> Option<Self> {
-        Some(match (ty, is_parameter) {
-            (None, true) => EntityClass::Param,
-            (None, false) => EntityClass::Var,
-            (Some("FV"), true) => EntityClass::FV,
-            (Some("MV"), true) => EntityClass::MV,
-            (Some("SV"), false) => EntityClass::SV,
-            (Some("CV"), false) => EntityClass::CV,
-            _ => return None,
-        })
-    }
-}
-
 /// An entity value as stored in `GK_Value.value`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum RawValue {
@@ -217,4 +202,19 @@ pub struct RawWindow {
     pub prior: Vec<f64>,
     /// The CV's solution at every node.
     pub solution: Vec<f64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn option_values_have_a_numeric_view_only_for_numbers() {
+        assert_eq!(OptionValue::Int(3).as_f64(), Some(3.0));
+        assert_eq!(OptionValue::Float(0.25).as_f64(), Some(0.25));
+        assert_eq!(OptionValue::Bool(true).as_f64(), Some(1.0));
+        assert_eq!(OptionValue::Bool(false).as_f64(), Some(0.0));
+        assert_eq!(OptionValue::Str("1".into()).as_f64(), None);
+        assert_eq!(OptionValue::Array(vec![1.0]).as_f64(), None);
+    }
 }

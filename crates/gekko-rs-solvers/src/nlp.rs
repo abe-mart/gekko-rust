@@ -442,11 +442,6 @@ impl<'a, P: Nlp + ?Sized> RestorationNlp<'a, P> {
         Ok(w)
     }
 
-    /// The inner variables of `w`.
-    pub fn split<'w>(&self, w: &'w [f64]) -> &'w [f64] {
-        &w[..self.inner.n()]
-    }
-
     fn reg(&self, z: &[f64]) -> f64 {
         0.5 * self.zeta
             * z.iter()

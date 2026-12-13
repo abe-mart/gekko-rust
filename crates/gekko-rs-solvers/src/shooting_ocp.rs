@@ -3564,4 +3564,136 @@ mod tests {
         let ratio = d1 / d2;
         assert!((1.6..2.5).contains(&ratio), "{d1} {d2} ratio {ratio}");
     }
+
+    /// `x' = −x + u` (u a step decision), algebraic `y = x − x` (exactly 0), plus a term
+    /// `(y·y)^0.5` in the objective, or `(u·u)^0.5 ≤ 1` as a row (u = 0 at the start): the value
+    /// is 0 and the derivative infinite.
+    fn non_smooth(in_row: bool) -> Model {
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.2, None, None);
+        let y = b.variable("y", 0.0, None, None);
+        let u = b.parameter("u", 0.0, Some(-3.0), Some(3.0));
+        b.set_parameter_role(u, ParameterRole::Decision(spec(DecisionKind::Piecewise)));
+        let (dx, ex, ey, eu) = (b.deriv(x), b.var(x), b.var(y), b.param(u));
+        let nx = b.neg(ex);
+        let rhs = b.add(nx, eu);
+        b.equal(dx, rhs, origin("x", None));
+        let zero_x = b.sub(ex, ex);
+        b.equal(ey, zero_x, origin("y", None));
+        // The row sees the decision u (not part of the DAE residual); the objective term sees y.
+        let base = if in_row { eu } else { ey };
+        let yy = b.mul(base, base);
+        let half = b.num(0.5);
+        let root = b.pow(yy, half);
+        let one = b.num(1.0);
+        let e = b.sub(ex, one);
+        let e2 = b.mul(e, e);
+        if in_row {
+            b.less_equal(root, one, origin("row", None));
+            b.objective(e2, Sense::Minimize, origin("track", None));
+        } else {
+            let o = b.add(e2, root);
+            b.objective(o, Sense::Minimize, origin("track", None));
+        }
+        b.finish()
+    }
+
+    #[test]
+    fn infinite_objective_derivative_is_an_evaluation_error() {
+        let time = grid(3, 0.5);
+        let fx = fixture(&non_smooth(false), &time);
+        let e = solve_shooting(
+            &fx.d,
+            &fx.p,
+            &fx.x0,
+            &fx.dae,
+            &fx.lay,
+            iopts(Method::Radau),
+            Shooting::Multiple,
+            HessianMode::Structured,
+            &SolveOptions::default(),
+        )
+        .map(|_| ())
+        .expect_err("the derivative of (y y)^0.5 is infinite at y = 0");
+        assert!(e.to_string().contains("non-finite derivative"), "{e}");
+    }
+
+    #[test]
+    fn infinite_row_derivative_is_an_evaluation_error() {
+        let time = grid(3, 0.5);
+        let fx = fixture(&non_smooth(true), &time);
+        let e = solve_shooting(
+            &fx.d,
+            &fx.p,
+            &fx.x0,
+            &fx.dae,
+            &fx.lay,
+            iopts(Method::Radau),
+            Shooting::Multiple,
+            HessianMode::Structured,
+            &SolveOptions::default(),
+        )
+        .map(|_| ())
+        .expect_err("the derivative of the row is infinite at u = 0");
+        assert!(
+            e.to_string().contains("non-finite derivative") && e.to_string().contains("[row"),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn adaptive_hessian_in_a_direct_multiple_shooting_nlp_is_the_structured_one() {
+        // `solve_shooting` handles Adaptive itself; handed straight to the NLP with multiple
+        // shooting it is the partitioned BFGS (Structured), which starts from the sweep.
+        let time = grid(6, 0.25);
+        let fx = fixture(&cubic(true), &time);
+        let mk = |h| {
+            ShootingOcp::new(
+                &fx.d,
+                &fx.p,
+                &fx.x0,
+                &fx.dae,
+                &fx.lay,
+                iopts(Method::Radau),
+                Shooting::Multiple,
+                h,
+            )
+            .unwrap()
+        };
+        let adaptive = mk(HessianMode::Adaptive);
+        let structured = mk(HessianMode::Structured);
+        assert_eq!(adaptive.start, Start::Sweep);
+        assert_eq!(adaptive.hess_struct, structured.hess_struct);
+        assert_eq!(adaptive.hess_mode, HessianMode::Structured);
+    }
+
+    #[test]
+    fn time_limit_status_is_named_in_the_report_message() {
+        let time = grid(6, 0.25);
+        let fx = fixture(&cubic(true), &time);
+        let opts = SolveOptions {
+            max_time: -1.0,
+            ..SolveOptions::default()
+        };
+        let r = solve_shooting(
+            &fx.d,
+            &fx.p,
+            &fx.x0,
+            &fx.dae,
+            &fx.lay,
+            iopts(Method::Radau),
+            Shooting::Multiple,
+            HessianMode::Structured,
+            &opts,
+        )
+        .unwrap()
+        .report;
+        assert_eq!(r.status, SolveStatus::TimeLimit);
+        assert!(
+            r.message
+                .starts_with("TimeLimit at iteration 0 (primal infeasibility"),
+            "{}",
+            r.message
+        );
+    }
 }

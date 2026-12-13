@@ -749,9 +749,11 @@ impl PyCompiledModel {
         d.set_item("status", status)?;
         d.set_item("success", status == "converged")?;
         d.set_item("message", message)?;
+        // An objective that cannot be evaluated on the simulated trajectory is NaN, never a
+        // made-up 0 (the intermediates warning names the failing term).
         d.set_item(
             "objective",
-            compiled.evaluate_objective(&xo, p).unwrap_or(0.0),
+            compiled.evaluate_objective(&xo, p).unwrap_or(f64::NAN),
         )?;
         d.set_item(
             "constraints",

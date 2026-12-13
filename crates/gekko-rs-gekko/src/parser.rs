@@ -436,4 +436,32 @@ mod tests {
             assert_eq!(b.print(r2), once);
         }
     }
+
+    #[test]
+    fn objective_needs_a_sense_prefix() {
+        let d = parse_objective("x+1").unwrap_err();
+        assert_eq!(d.kind, ErrorKind::ParseError);
+        assert!(d
+            .message
+            .contains("objective must start with 'minimize ' or 'maximize '"));
+        assert_eq!(d.source.as_deref(), Some("x+1"));
+        assert_eq!(d.span, Some((0, 3)));
+        // the span is capped at the length of the prefix being looked for
+        let d = parse_objective("optimize something").unwrap_err();
+        assert_eq!(d.span, Some((0, 8)));
+    }
+
+    #[test]
+    fn objective_errors_are_reported_against_the_whole_string() {
+        let inner = parse_expression("(x+").unwrap_err();
+        let d = parse_objective("maximize (x+").unwrap_err();
+        assert_eq!(d.kind, ErrorKind::ParseError);
+        assert_eq!(d.source.as_deref(), Some("maximize (x+"));
+        // spans of the expression are shifted by the 9 bytes of "maximize "
+        let (a, b) = inner.span.expect("the expression error has a span");
+        assert_eq!(d.span, Some((a + 9, b + 9)));
+        let (s, ast, root, off) = parse_objective("maximize x+1").unwrap();
+        assert_eq!((s, off), (ObjSense::Maximize, 9));
+        assert_eq!(ast.print(root), "(x+1.0)");
+    }
 }

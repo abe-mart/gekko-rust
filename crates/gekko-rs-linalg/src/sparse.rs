@@ -1153,4 +1153,69 @@ mod tests {
         s.solve(&mut x, 0).unwrap();
         assert!(residual(&s, &x, &b) < 1e-12);
     }
+
+    #[test]
+    fn factor_rejects_wrong_value_count_and_non_finite_values() {
+        let c = vec![(0, 0), (1, 0), (1, 1)];
+        let mut s = SparseLdlt::analyze(2, &c).unwrap();
+        match s.factor(&[1.0, 2.0]).unwrap_err() {
+            LinalgError::Dimension(m) => assert!(m.contains("2 values for 3 entries"), "{m}"),
+            e => panic!("expected Dimension, got {e:?}"),
+        }
+        assert_eq!(
+            s.factor(&[1.0, f64::NAN, 1.0]).unwrap_err(),
+            LinalgError::NonFinite
+        );
+        assert_eq!(
+            s.factor(&[1.0, f64::INFINITY, 1.0]).unwrap_err(),
+            LinalgError::NonFinite
+        );
+    }
+
+    /// A = [[1e290, 1e300], [1e300, 1e290]] has finite entries and both diagonals exceed the
+    /// zero-pivot threshold (1e-14 * 1e300), but the Schur complement 1e290 - 1e300 * 1e300 / 1e290
+    /// = 1e290 - 1e310 overflows to -inf whichever variable is eliminated first.
+    #[test]
+    fn overflowing_pivot_update_is_reported_as_non_finite() {
+        let mut s = SparseLdlt::analyze(2, &[(0, 0), (1, 0), (1, 1)]).unwrap();
+        assert_eq!(
+            s.factor(&[1e290, 1e300, 1e290]).unwrap_err(),
+            LinalgError::NonFinite
+        );
+    }
+
+    #[test]
+    fn solve_reports_dimension_singular_and_non_finite_solution() {
+        let c = vec![(0, 0), (1, 0), (1, 1)];
+        let mut s = SparseLdlt::analyze(2, &c).unwrap();
+        s.factor(&[1.0, 0.0, 1.0]).unwrap();
+        match s.solve(&mut [0.0; 3], 0).unwrap_err() {
+            LinalgError::Dimension(m) => assert!(m.contains("rhs of length 3 for n = 2"), "{m}"),
+            e => panic!("expected Dimension, got {e:?}"),
+        }
+        // A = I: a NaN right-hand side propagates to a non-finite solution.
+        let mut b = [f64::NAN, 1.0];
+        assert_eq!(s.solve(&mut b, 0).unwrap_err(), LinalgError::NonFinite);
+        // All-zero matrix: zero pivots, so solving is refused.
+        let inr = s.factor(&[0.0, 0.0, 0.0]).unwrap();
+        assert_eq!(inr.zero, 2);
+        assert_eq!(
+            s.solve(&mut [1.0, 1.0], 0).unwrap_err(),
+            LinalgError::Singular { step: 0 }
+        );
+    }
+
+    #[test]
+    fn accessors_report_dimension_inertia_and_a_valid_inverse_permutation() {
+        let c = vec![(0, 0), (1, 0), (1, 1), (2, 1), (2, 2)];
+        let mut s = SparseLdlt::analyze(3, &c).unwrap();
+        assert_eq!(s.n(), 3);
+        // A = [[1,1,0],[1,-3,1],[0,1,2]]: leading pivot 1 > 0, then -3 - 1 < 0, then 2 + 1/4 > 0.
+        let inr = s.factor(&[1.0, 1.0, -3.0, 1.0, 2.0]).unwrap();
+        assert_eq!((inr.positive, inr.negative, inr.zero), (2, 1, 0));
+        assert_eq!(s.inertia(), inr);
+        let mut seen = s.inverse_permutation().to_vec();
+        seen.sort_unstable();
+        assert_eq!(seen, vec![0, 1, 2]);
+    }
 }

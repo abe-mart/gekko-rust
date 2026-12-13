@@ -215,7 +215,8 @@ pub fn smoothing_grid_spline(
         }
         if added == 0 {
             return Err(invalid(format!(
-                "the smoothing spline cannot reach sf = {s}: no knot interval left to split                  (sf is probably too small for the data)"
+                "the smoothing spline cannot reach sf = {s}: no knot interval left to split \
+                 (sf is probably too small for the data)"
             )));
         }
     }
@@ -637,5 +638,175 @@ mod tests {
         assert!(smoothing_grid_spline(&x, &x, &[0.0; 8], 1, 1, 0.0).is_err());
         assert!(smoothing_grid_spline(&x, &x, &[0.0; 9], 1, 1, -1.0).is_err());
         assert!(smoothing_grid_spline(&[0.0, 0.0, 1.0], &x, &[0.0; 9], 1, 1, 0.0).is_err());
+    }
+
+    /// Deterministic pseudo-noise in [-0.5, 0.5).
+    fn pseudo(i: usize, j: usize) -> f64 {
+        let v = ((i as f64) * 12.9898 + (j as f64) * 78.233).sin() * 43758.5453;
+        v - v.floor() - 0.5
+    }
+
+    /// Data on `[0,1] x [0,2]`: kind 0 sin(3a) cos(2b), 1 sin(4b) (independent of x), 2 sin(4a),
+    /// 3 a b, plus `noise` times the pseudo-noise.
+    fn data(mx: usize, my: usize, kind: u8, noise: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let (x, y) = (lin(0.0, 1.0, mx), lin(0.0, 2.0, my));
+        let z = (0..mx * my)
+            .map(|idx| {
+                let (i, j) = (idx / my, idx % my);
+                let (a, b) = (x[i], y[j]);
+                let base = match kind {
+                    0 => (3.0 * a).sin() * (2.0 * b).cos(),
+                    1 => (4.0 * b).sin(),
+                    2 => (4.0 * a).sin(),
+                    _ => a * b,
+                };
+                base + noise * pseudo(i, j)
+            })
+            .collect();
+        (x, y, z)
+    }
+
+    /// Sum of squared residuals of the returned surface at the data, evaluated independently
+    /// through the B-spline table.
+    fn residual_sum(g: &GridSpline, kx: usize, ky: usize, x: &[f64], y: &[f64], z: &[f64]) -> f64 {
+        let t = Table::bspline2(g.tx.clone(), g.ty.clone(), g.c.clone(), kx, ky).unwrap();
+        let mut sum = 0.0;
+        for (i, &a) in x.iter().enumerate() {
+            for (j, &b) in y.iter().enumerate() {
+                let r = t.eval2(a, b).v - z[i * y.len() + j];
+                sum += r * r;
+            }
+        }
+        sum
+    }
+
+    #[test]
+    fn degrees_outside_one_to_five_are_rejected() {
+        let x = lin(0.0, 1.0, 9);
+        for (kx, ky) in [(0, 1), (1, 6)] {
+            let e = smoothing_grid_spline(&x, &x, &[0.0; 81], kx, ky, 0.0).unwrap_err();
+            assert_eq!(e.kind(), ErrorKind::InvalidModel);
+            let bad = if kx == 0 { ("x", 0) } else { ("y", 6) };
+            assert!(
+                e.to_string().contains(&format!(
+                    "spline degree in {} must be 1 to 5, got {}",
+                    bad.0, bad.1
+                )),
+                "{e}"
+            );
+        }
+    }
+
+    /// A smoothing factor equal to the single-patch fit's own residual sum is met by the
+    /// polynomial, and one below the data's rounding noise ends as the interpolating spline.
+    #[test]
+    fn the_polynomial_fit_is_returned_when_it_already_meets_the_factor() {
+        let (x, y, z) = data(15, 11, 0, 0.0);
+        let g0 = smoothing_grid_spline(&x, &y, &z, 3, 3, 1e12).unwrap();
+        assert_eq!(g0.kind, GridFitKind::Polynomial);
+        assert!(g0.fp > 1e-3, "the data is not a cubic: fp = {}", g0.fp);
+        let g1 = smoothing_grid_spline(&x, &y, &z, 3, 3, g0.fp).unwrap();
+        assert_eq!(g1.kind, GridFitKind::Polynomial);
+        assert_eq!(g1.fp, g0.fp);
+        let check = residual_sum(&g1, 3, 3, &x, &y, &z);
+        assert!(
+            (check - g1.fp).abs() <= 1e-9 * g1.fp,
+            "{check} vs {}",
+            g1.fp
+        );
+    }
+
+    #[test]
+    fn a_factor_below_the_rounding_noise_gives_the_interpolating_spline() {
+        let (x, y, z) = data(3, 20, 1, 0.0);
+        let g = smoothing_grid_spline(&x, &y, &z, 2, 2, 1e-30).unwrap();
+        assert_eq!(g.kind, GridFitKind::Interpolating);
+        let check = residual_sum(&g, 2, 2, &x, &y, &z);
+        assert!(check < 1e-20, "{check}");
+    }
+
+    /// Least-squares ending: fp of the spline on the knots found is within 0.1 % of s.
+    #[test]
+    fn a_least_squares_fit_on_the_knots_found_meets_the_factor() {
+        let (x, y, z) = data(3, 20, 2, 1e-9);
+        let s = 10f64.powf(-17.5);
+        let g = smoothing_grid_spline(&x, &y, &z, 1, 3, s).unwrap();
+        assert_eq!(g.kind, GridFitKind::LeastSquares);
+        assert!((g.fp - s).abs() <= 1e-3 * s, "fp {} s {s}", g.fp);
+        let check = residual_sum(&g, 1, 3, &x, &y, &z);
+        assert!((check - g.fp).abs() <= 1e-3 * s, "{check} vs {}", g.fp);
+    }
+
+    /// Factors far below what the data can reach in floating point are reported, not returned
+    /// with a wrong fp (the search for p loses its bracket, or runs out of iterations).
+    #[test]
+    fn unreachable_factors_are_reported_as_errors() {
+        let (x, y, z) = data(3, 20, 0, 0.0);
+        let e = smoothing_grid_spline(&x, &y, &z, 1, 1, 10f64.powf(-22.5)).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(e.to_string().contains("could not reach sf"), "{e}");
+        let e = smoothing_grid_spline(&x, &y, &z, 1, 1, 1e-30).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(e.to_string().contains("within 20 iterations"), "{e}");
+    }
+
+    /// Current behaviour, recorded as a suspected defect in the coverage report: exact bilinear
+    /// data with s = 1e-30 on a 5 x 30 grid, degrees (1, 3), fails with a rank-deficiency
+    /// error although the interpolating spline exists (s = 0 succeeds).
+    #[test]
+    fn rank_deficient_collocation_is_reported() {
+        let (x, y, z) = data(5, 30, 3, 0.0);
+        assert!(smoothing_grid_spline(&x, &y, &z, 1, 3, 0.0).is_ok());
+        let e = smoothing_grid_spline(&x, &y, &z, 1, 3, 1e-30).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(e.to_string().contains("rank deficient"), "{e}");
+    }
+
+    /// The smoothing contract (FITPACK `fpgrre`): fp within 0.1 % of s, and the fp reported is
+    /// the residual sum of the returned surface at the data.
+    fn assert_meets_factor(
+        kx: usize,
+        ky: usize,
+        x: &[f64],
+        y: &[f64],
+        z: &[f64],
+        s: f64,
+    ) -> GridSpline {
+        let g = smoothing_grid_spline(x, y, z, kx, ky, s).unwrap();
+        assert!(
+            matches!(g.kind, GridFitKind::Smoothing { .. }),
+            "{:?}",
+            g.kind
+        );
+        assert!((g.fp - s).abs() <= 1e-3 * s, "fp {} vs s {s}", g.fp);
+        let check = residual_sum(&g, kx, ky, x, y, z);
+        assert!((check - g.fp).abs() <= 1e-3 * s, "{check} vs {}", g.fp);
+        g
+    }
+
+    /// z = sin(3a) cos(2b) + 1e-9 noise on 3 x 20 points, bilinear: the smoothing search needs the
+    /// parameter p to be shrunk below the bracket start.
+    #[test]
+    fn a_nearly_noise_free_surface_is_smoothed_to_the_factor() {
+        let (x, y, z) = data(3, 20, 0, 1e-9);
+        assert_meets_factor(1, 1, &x, &y, &z, 1e-6);
+    }
+
+    /// x has 4 points, bilinear: its knot set fills up (nmax = 4 + 1 + 1 = 6) before the factor
+    /// 1e-7 is reached, so further knots must go to the y axis.
+    #[test]
+    fn a_full_axis_hands_the_remaining_knots_to_the_other_axis() {
+        let (x, y, z) = data(4, 4, 1, 0.05);
+        let g = assert_meets_factor(1, 1, &x, &y, &z, 1e-7);
+        assert_eq!(g.tx.len(), 6, "x knots are at their maximum");
+    }
+
+    /// Noisy 3 x 20 data with a tiny factor: the search for p runs out of iterations and says so.
+    #[test]
+    fn a_tiny_factor_on_noisy_data_reports_the_iteration_limit() {
+        let (x, y, z) = data(3, 20, 2, 0.05);
+        let e = smoothing_grid_spline(&x, &y, &z, 1, 1, 1e-7).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        assert!(e.to_string().contains("within 20 iterations"), "{e}");
     }
 }

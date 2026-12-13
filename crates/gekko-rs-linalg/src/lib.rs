@@ -48,7 +48,7 @@ impl std::fmt::Display for LinalgError {
         match self {
             LinalgError::ProblemTooLarge { n, limit } => write!(
                 f,
-                "dense linear system of size {n} exceeds the interim limit {limit} (sparse solver arrives in Phase 4)"
+                "dense linear system of size {n} exceeds the interim limit {limit} (use the sparse linear solver)"
             ),
             LinalgError::Singular { step } => write!(f, "matrix is singular (pivot {step})"),
             LinalgError::NonFinite => write!(f, "matrix contains NaN or infinity"),
@@ -58,3 +58,28 @@ impl std::fmt::Display for LinalgError {
 }
 
 impl std::error::Error for LinalgError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn linalg_errors_display_their_documented_messages() {
+        assert_eq!(
+            LinalgError::ProblemTooLarge { n: 3000, limit: 2000 }.to_string(),
+            "dense linear system of size 3000 exceeds the interim limit 2000 (use the sparse linear solver)"
+        );
+        assert_eq!(
+            LinalgError::Singular { step: 4 }.to_string(),
+            "matrix is singular (pivot 4)"
+        );
+        assert_eq!(
+            LinalgError::NonFinite.to_string(),
+            "matrix contains NaN or infinity"
+        );
+        assert_eq!(
+            LinalgError::Dimension("rhs 2 vs 3".into()).to_string(),
+            "dimension mismatch: rhs 2 vs 3"
+        );
+    }
+}

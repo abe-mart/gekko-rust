@@ -385,4 +385,39 @@ mod tests {
             assert!(r <= 1e-14, "{r:e}");
         }
     }
+
+    /// The dense backend refuses more than `MAX_DENSE_N` unknowns, naming the size and limit
+    /// (checked before any factorization, so it is cheap).
+    #[test]
+    fn dense_backend_rejects_more_than_the_dense_limit() {
+        let e = Kkt::new(MAX_DENSE_N + 1, 0, &[], &[], LinearSolver::Dense)
+            .err()
+            .expect("dense limit");
+        assert!(
+            matches!(e, LinalgError::ProblemTooLarge { n, limit }
+                if n == MAX_DENSE_N + 1 && limit == MAX_DENSE_N),
+            "{e:?}"
+        );
+        // The limit itself, and any size with the sparse backend, is accepted.
+        assert!(Kkt::new(MAX_DENSE_N, 0, &[], &[], LinearSolver::Dense).is_ok());
+        assert!(Kkt::new(MAX_DENSE_N + 1, 0, &[], &[], LinearSolver::Sparse).is_ok());
+    }
+
+    /// The dense backend has no pivoting counters.
+    #[test]
+    fn dense_backend_has_no_pivot_stats() {
+        let mut k = Kkt::new(2, 0, &[], &[], LinearSolver::Dense).unwrap();
+        k.factor(&[], &[1.0, 1.0], &[], 0.0, 0.0).unwrap();
+        assert!(k.pivot_stats().is_none());
+    }
+
+    /// A non-finite right-hand side gives a non-finite solution (K = I here), reported as an
+    /// error instead of a step.
+    #[test]
+    fn non_finite_solution_is_an_error() {
+        let mut k = Kkt::new(2, 0, &[], &[], LinearSolver::Dense).unwrap();
+        k.factor(&[], &[1.0, 1.0], &[], 0.0, 0.0).unwrap();
+        let mut b = [f64::NAN, 1.0];
+        assert!(matches!(k.solve(&mut b), Err(LinalgError::NonFinite)));
+    }
 }

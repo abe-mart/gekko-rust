@@ -516,4 +516,63 @@ mod tests {
         let one = b.num(1.0);
         assert!(b.constrain(one, 1.0, 0.0, origin("c", None)).is_err());
     }
+
+    #[test]
+    fn objective_constants_are_recorded_with_their_origin() {
+        let mut b = ModelBuilder::new();
+        b.objective_constant(3.0, origin("const", None));
+        let m = b.finish();
+        assert_eq!(m.objective_constants.len(), 1);
+        assert_eq!(m.objective_constants[0].0, 3.0);
+        assert_eq!(m.objective_constants[0].1.label, "const");
+    }
+
+    #[test]
+    fn table_calls_with_constant_arguments_fold_to_the_table_value() {
+        let mut b = ModelBuilder::new();
+        let t = b.add_table(Table::piecewise_linear(vec![0.0, 1.0], vec![0.0, 2.0]).unwrap());
+        let h = b.num(0.5);
+        let e = b.table1(t, h);
+        // Analytic: the line y = 2x at 0.5.
+        assert_eq!(b.model().exprs.node(e), Node::Const(1.0));
+        // A non-finite table value is not folded: it must fail at evaluation instead.
+        let inf = b.num(f64::INFINITY);
+        let e = b.table1(t, inf);
+        assert!(matches!(b.model().exprs.node(e), Node::Table1(..)));
+
+        let k = vec![-1.0, -1.0, -1.0, -1.0, 1.0, 1.0, 1.0, 1.0];
+        let third = 1.0 / 3.0;
+        let ctrl = [-1.0, -third, third, 1.0];
+        let c: Vec<f64> = (0..16).map(|i| ctrl[i / 4] * ctrl[i % 4]).collect();
+        let t2 = b.add_table(Table::bspline2(k.clone(), k, c, 3, 3).unwrap());
+        let (x, y) = (b.num(0.3), b.num(-0.7));
+        let e = b.table2(t2, x, y);
+        // z = x y on [-1, 1]^2 (see the table tests): 0.3 * -0.7.
+        match b.model().exprs.node(e) {
+            Node::Const(v) => assert!((v + 0.21).abs() < 1e-14, "{v}"),
+            n => panic!("expected a folded constant, got {n:?}"),
+        }
+        let nan = b.num(f64::NAN);
+        let e = b.table2(t2, x, nan);
+        assert!(matches!(b.model().exprs.node(e), Node::Table2(..)));
+    }
+
+    #[test]
+    #[should_panic(expected = "takes 2 arguments")]
+    fn table1_on_a_two_argument_table_panics_with_the_arity() {
+        let mut b = ModelBuilder::new();
+        let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let t = b.add_table(Table::bspline2(k.clone(), k, vec![0.0; 16], 3, 3).unwrap());
+        let a = b.num(0.5);
+        b.table1(t, a);
+    }
+
+    #[test]
+    #[should_panic(expected = "takes 1 argument")]
+    fn table2_on_a_one_argument_table_panics_with_the_arity() {
+        let mut b = ModelBuilder::new();
+        let t = b.add_table(Table::piecewise_linear(vec![0.0, 1.0], vec![0.0, 1.0]).unwrap());
+        let a = b.num(0.5);
+        b.table2(t, a, a);
+    }
 }

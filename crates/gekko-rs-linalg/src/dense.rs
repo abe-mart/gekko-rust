@@ -575,4 +575,77 @@ mod tests {
         a.set(0, 0, f64::NAN);
         assert_eq!(DenseLu::factor(&a).unwrap_err(), LinalgError::NonFinite);
     }
+
+    #[test]
+    fn solve_rejects_a_right_hand_side_of_the_wrong_length() {
+        let mut a = DenseMatrix::zeros(3);
+        for k in 0..3 {
+            a.set(k, k, 2.0);
+        }
+        let lu = DenseLu::factor(&a).unwrap();
+        assert!(matches!(
+            lu.solve(&mut [0.0; 2]),
+            Err(LinalgError::Dimension(_))
+        ));
+        let ld = Ldlt::factor(&a).unwrap();
+        assert!(matches!(
+            ld.solve(&mut [0.0; 2]),
+            Err(LinalgError::Dimension(_))
+        ));
+    }
+
+    /// Column 0 has diagonal 0.9e-14 and off-diagonal 1.1e-14, all within the pivot tolerance
+    /// (1e-14 times the largest entry, 1) of zero. The leading 2x2 block [[0.9, 1.1], [1.1, 0]]e-14
+    /// has det = -1.21e-28, so both eigenvalues are of order 1e-14, numerically zero; the last
+    /// entry 1 is positive.
+    #[test]
+    fn near_tolerance_size_one_pivot_counts_as_zero() {
+        let mut a = DenseMatrix::zeros(3);
+        a.set(0, 0, 0.9e-14);
+        a.set(1, 0, 1.1e-14);
+        a.set(0, 1, 1.1e-14);
+        a.set(2, 2, 1.0);
+        let f = Ldlt::factor(&a).unwrap();
+        assert_eq!(
+            f.inertia(),
+            Inertia {
+                positive: 1,
+                negative: 0,
+                zero: 2
+            }
+        );
+    }
+
+    /// A 2x2 Bunch-Kaufman pivot [[a, l], [l, a]] with a = 0.693e-14 < alpha*l (alpha = 0.6404,
+    /// l = 1.1e-14) has |det| = 0.73e-28 <= tol^2 = 1e-28, so the block counts as two zeros.
+    #[test]
+    fn near_tolerance_two_by_two_pivot_counts_as_two_zeros() {
+        let (d, l) = (0.693e-14, 1.1e-14);
+        let mut m = DenseMatrix::zeros(3);
+        m.set(0, 0, d);
+        m.set(1, 1, d);
+        m.set(1, 0, l);
+        m.set(0, 1, l);
+        m.set(2, 2, 1.0);
+        let f = Ldlt::factor(&m).unwrap();
+        assert_eq!(
+            f.inertia(),
+            Inertia {
+                positive: 1,
+                negative: 0,
+                zero: 2
+            }
+        );
+    }
+
+    #[test]
+    fn fill_zero_clears_every_entry_and_keeps_the_dimension() {
+        let mut a = DenseMatrix::zeros(2);
+        a.set(0, 0, 1.0);
+        a.set(1, 0, -2.0);
+        a.add(1, 1, 3.0);
+        a.fill_zero();
+        assert_eq!(a.n(), 2);
+        assert_eq!(a.max_abs(), 0.0);
+    }
 }

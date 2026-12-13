@@ -75,8 +75,13 @@ def sensitivities(raw: dict, values: dict) -> tuple[list, list, list, list] | No
             p["lower"] = None
             p["upper"] = None
             p["integer"] = False
+    imode = int(float(raw["global_options"].get("IMODE", 3)))
     for v in raw2["variables"]:
         v["integer"] = False
+        if imode == 1 and v["class"] == "CV":
+            # IMODE 1: a CV is a plain variable (A-45). Its IMODE 3 set-point terms and slacks
+            # are not part of the solved model, so they must not enter its Jacobian or objective.
+            v["options"] = dict(v.get("options") or {}, STATUS=0)
     compiled = _native.compile_raw(raw2, "solve")
     names = list(compiled.variable_names)
     index = {n: k for k, n in enumerate(names)}

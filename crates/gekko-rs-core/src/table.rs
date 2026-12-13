@@ -661,4 +661,68 @@ mod tests {
         assert!(Table::bspline2(k.clone(), k.clone(), vec![0.0; 16], 0, 3).is_err());
         assert!(Table::bspline2(vec![1.0, 0.0], k, vec![0.0; 4], 1, 3).is_err());
     }
+
+    fn invalid_message(r: Result<Table, ModelError>) -> String {
+        let e = r.unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidModel);
+        e.to_string()
+    }
+
+    #[test]
+    fn bspline_rejects_bad_knots_empty_span_and_non_finite_coefficients() {
+        let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let nan_knots = vec![0.0, 0.0, 0.0, 0.0, f64::NAN, 1.0, 1.0, 1.0];
+        let m = invalid_message(Table::bspline2(nan_knots, k.clone(), vec![0.0; 16], 3, 3));
+        assert!(
+            m.contains("knots in x must be finite and non-decreasing"),
+            "{m}"
+        );
+        let decreasing = vec![0.0, 0.0, 0.0, 0.0, 1.0, 0.5, 1.0, 1.0];
+        let m = invalid_message(Table::bspline2(k.clone(), decreasing, vec![0.0; 16], 3, 3));
+        assert!(
+            m.contains("knots in y must be finite and non-decreasing"),
+            "{m}"
+        );
+        // t[n-k-1] = t[4] = 0 is not above t[3] = 0: the valid span is empty.
+        let m = invalid_message(Table::bspline2(
+            vec![0.0; 8],
+            k.clone(),
+            vec![0.0; 16],
+            3,
+            3,
+        ));
+        assert!(m.contains("span an empty interval"), "{m}");
+        let mut c = vec![0.0; 16];
+        c[5] = f64::INFINITY;
+        let m = invalid_message(Table::bspline2(k.clone(), k, c, 3, 3));
+        assert!(m.contains("coefficients must be finite"), "{m}");
+    }
+
+    /// Two points: the natural spline is the straight line through them (all second
+    /// derivatives zero), so value 2x, slope 2 and curvature 0 at x = 0.5 (value 1).
+    #[test]
+    fn two_point_cubic_tables_are_straight_lines() {
+        for t in [
+            Table::natural_cubic(vec![0.0, 1.0], vec![0.0, 2.0]).unwrap(),
+            Table::apmonitor_cubic(vec![0.0, 1.0], vec![0.0, 2.0]).unwrap(),
+        ] {
+            let (v, d1, d2) = t.eval1(0.5);
+            assert!((v - 1.0).abs() < 1e-14 && (d1 - 2.0).abs() < 1e-14 && d2.abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "eval1 on a two-argument table")]
+    fn eval1_on_a_two_argument_table_panics() {
+        let k = vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0];
+        let t = Table::bspline2(k.clone(), k, vec![0.0; 16], 3, 3).unwrap();
+        t.eval1(0.5);
+    }
+
+    #[test]
+    #[should_panic(expected = "eval2 on a one-argument table")]
+    fn eval2_on_a_one_argument_table_panics() {
+        let t = Table::piecewise_linear(vec![0.0, 1.0], vec![0.0, 1.0]).unwrap();
+        t.eval2(0.5, 0.5);
+    }
 }
