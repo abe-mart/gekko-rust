@@ -483,11 +483,17 @@ impl<'a> ShootingOcp<'a> {
         }
         let nw = w_vars.len();
         // Structural dependencies of the eliminated variables and continuity rows.
+        // Only inputs that a DAE equality reads can move the integrated values. In single
+        // shooting every later interval depends on the earlier inputs, so an unused one (such as
+        // an elastic slot) would make a dense column of the Jacobian and the Hessian for nothing.
+        let used = dae.inputs_used();
         let input_cols = |k: usize| -> Vec<usize> {
             let mut c: Vec<usize> = lay
                 .inputs
                 .iter()
-                .filter_map(|q| match q[k] {
+                .zip(&used)
+                .filter(|&(_, &u)| u)
+                .filter_map(|(q, _)| match q[k] {
                     InputSource::Variable(v) => col_of[v],
                     InputSource::Parameter(_) => None,
                 })
@@ -653,11 +659,24 @@ impl<'a> ShootingOcp<'a> {
                 Vec::new()
             }
         };
+        // The dense BFGS needs only the nonlinear columns, not the pairs: in single shooting the
+        // late intervals depend on every earlier decision, so the pair set is quadratic in the
+        // columns for each eliminated variable and building it dominated the setup.
+        let need_pairs = hess_mode != HessianMode::Bfgs;
         let mut pairs = std::collections::BTreeSet::new();
+        let mut nonlinear = vec![false; nw];
         let mut add = |a: &[usize], b: &[usize]| {
-            for &i in a {
-                for &j in b {
-                    pairs.insert((i.max(j), i.min(j)));
+            if a.is_empty() || b.is_empty() {
+                return;
+            }
+            for &c in a.iter().chain(b) {
+                nonlinear[c] = true;
+            }
+            if need_pairs {
+                for &i in a {
+                    for &j in b {
+                        pairs.insert((i.max(j), i.min(j)));
+                    }
                 }
             }
         };
@@ -668,8 +687,13 @@ impl<'a> ShootingOcp<'a> {
                 add(&a, &cols_of(hp.col_idx[q] as usize));
             }
         }
+        // The eliminated variables of one interval share their dependencies: add each set once.
+        let mut last: Option<&Vec<usize>> = None;
         for dep in &elim_dep {
-            add(dep, dep);
+            if last != Some(dep) {
+                add(dep, dep);
+                last = Some(dep);
+            }
         }
         if structured {
             // An interval's integration curvature lives on θ_k × θ_k.
@@ -679,9 +703,7 @@ impl<'a> ShootingOcp<'a> {
                 }
             }
         }
-        let mut nl_cols: Vec<usize> = pairs.iter().flat_map(|&(i, j)| [i, j]).collect();
-        nl_cols.sort_unstable();
-        nl_cols.dedup();
+        let nl_cols: Vec<usize> = (0..nw).filter(|&c| nonlinear[c]).collect();
         let hess_struct: Vec<(usize, usize)> = match hess_mode {
             HessianMode::FiniteDifference
             | HessianMode::Structured
@@ -707,7 +729,13 @@ impl<'a> ShootingOcp<'a> {
         }
         let mut color_of = vec![usize::MAX; nw];
         let mut colors: Vec<Vec<usize>> = Vec::new();
-        for &c in &nl_cols {
+        // Only the global finite-difference Hessian uses these groups.
+        let grouped: &[usize] = if hess_mode == HessianMode::FiniteDifference {
+            &nl_cols
+        } else {
+            &[]
+        };
+        for &c in grouped {
             // Columns sharing a row with c (distance-2 neighbours) cannot share its group.
             let mut used = std::collections::BTreeSet::new();
             for &r in &adj[c] {
@@ -3336,6 +3364,27 @@ mod tests {
         let o = b.add(a, e2);
         b.objective(o, Sense::Minimize, origin("cost", None));
         b.finish()
+    }
+
+    #[test]
+    fn inputs_no_equality_reads_are_not_integration_inputs() {
+        // free_input with a second free variable s that only an inequality reads (s ≥ x, as an
+        // elastic slot is read only by its product row): v drives x' = −x + v, s moves nothing.
+        let mut b = ModelBuilder::new();
+        let x = b.variable("x", 0.0, None, None);
+        let v = b.variable("v", 0.0, Some(-2.0), None);
+        let s_var = b.variable("s", 0.0, None, None);
+        let (dx, ex, ev, es) = (b.deriv(x), b.var(x), b.var(v), b.var(s_var));
+        let nx = b.neg(ex);
+        let rhs = b.add(nx, ev);
+        b.equal(dx, rhs, origin("x", None));
+        b.greater_equal(es, ex, origin("s ≥ x", None));
+        let e2 = b.mul(ex, ex);
+        b.objective(e2, Sense::Minimize, origin("cost", None));
+        let src = b.finish();
+        let dae = Dae::new(&src).unwrap();
+        assert_eq!(dae.residual.free, vec![1, 2]);
+        assert_eq!(dae.inputs_used(), vec![true, false]);
     }
 
     #[test]
