@@ -129,6 +129,22 @@ impl Dae {
         })
     }
 
+    /// Whether each input (block `P`: the parameters, then the free variables) enters a DAE
+    /// equality structurally. An input that does not (an elastic slot, a decision that only an
+    /// inequality or the objective reads) cannot change the integrated values.
+    pub fn inputs_used(&self) -> Vec<bool> {
+        let r = &self.residual;
+        let p0 = r.param_col(0);
+        let mut used = vec![false; r.n_params];
+        for (&row, &col) in self.rows.iter().zip(&self.cols) {
+            let (row, col) = (row as usize, col as usize);
+            if row < r.n_equations && col >= p0 {
+                used[col - p0] = true;
+            }
+        }
+        used
+    }
+
     /// A workspace for evaluations.
     pub fn workspace(&self) -> AdWorkspace {
         self.d.workspace()

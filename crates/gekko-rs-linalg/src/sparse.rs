@@ -39,6 +39,19 @@ const ZERO_PIVOT: f64 = 1e-14;
 /// Minimum-degree ordering of the symmetric pattern given by `coords` (either triangle; the
 /// diagonal is ignored). Returns `perm` with `perm[new] = old`.
 pub fn minimum_degree(n: usize, coords: &[(usize, usize)]) -> Vec<usize> {
+    if n <= BITSET_MD_MAX {
+        return minimum_degree_bitset(n, coords);
+    }
+    minimum_degree_sets(n, coords)
+}
+
+/// Largest order for which [`minimum_degree`] keeps the graph as an `n × n` bit matrix
+/// (`n² / 8` bytes: 32 MB at the limit).
+const BITSET_MD_MAX: usize = 16384;
+
+/// [`minimum_degree`] with ordered sets: memory proportional to the graph, but forming each
+/// clique costs `d²` set insertions, which dominates on dense patterns.
+fn minimum_degree_sets(n: usize, coords: &[(usize, usize)]) -> Vec<usize> {
     let mut adj: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); n];
     for &(i, j) in coords {
         if i != j {
@@ -68,6 +81,70 @@ pub fn minimum_degree(n: usize, coords: &[(usize, usize)]) -> Vec<usize> {
         }
         for &a in &nbrs {
             heap.push(Reverse((adj[a].len(), a)));
+        }
+    }
+    perm
+}
+
+/// [`minimum_degree`] on a bit matrix: the same graph, degrees and heap, so the same ordering as
+/// [`minimum_degree_sets`], but a clique is formed by `d` row unions of `n / 64` words instead of
+/// `d²` set insertions. Single-shooting KKT systems, whose Hessian block is dense, took seconds
+/// to order with sets.
+fn minimum_degree_bitset(n: usize, coords: &[(usize, usize)]) -> Vec<usize> {
+    let words = n.div_ceil(64);
+    let mut bits = vec![0u64; n * words];
+    let set = |bits: &mut [u64], i: usize, j: usize| bits[i * words + j / 64] |= 1 << (j % 64);
+    for &(i, j) in coords {
+        if i != j {
+            set(&mut bits, i, j);
+            set(&mut bits, j, i);
+        }
+    }
+    let row_degree = |bits: &[u64], i: usize| -> usize {
+        bits[i * words..(i + 1) * words]
+            .iter()
+            .map(|w| w.count_ones() as usize)
+            .sum()
+    };
+    let mut degree: Vec<usize> = (0..n).map(|v| row_degree(&bits, v)).collect();
+    let mut done = vec![false; n];
+    let mut heap: BinaryHeap<Reverse<(usize, usize)>> =
+        (0..n).map(|v| Reverse((degree[v], v))).collect();
+    let mut perm = Vec::with_capacity(n);
+    let mut nbr_row = vec![0u64; words];
+    while let Some(Reverse((deg, v))) = heap.pop() {
+        if done[v] || deg != degree[v] {
+            continue; // stale entry
+        }
+        done[v] = true;
+        perm.push(v);
+        nbr_row.copy_from_slice(&bits[v * words..(v + 1) * words]);
+        bits[v * words..(v + 1) * words]
+            .iter_mut()
+            .for_each(|w| *w = 0);
+        degree[v] = 0;
+        // Neighbours in increasing order (as the ordered sets give them).
+        let mut nbrs = Vec::new();
+        for (wi, &w) in nbr_row.iter().enumerate() {
+            let mut w = w;
+            while w != 0 {
+                nbrs.push(wi * 64 + w.trailing_zeros() as usize);
+                w &= w - 1;
+            }
+        }
+        // Each neighbour loses v and gains the other neighbours: row |= nbr_row, minus itself
+        // and v.
+        for &a in &nbrs {
+            let row = &mut bits[a * words..(a + 1) * words];
+            for (r, &m) in row.iter_mut().zip(&nbr_row) {
+                *r |= m;
+            }
+            row[a / 64] &= !(1 << (a % 64));
+            row[v / 64] &= !(1 << (v % 64));
+            degree[a] = row.iter().map(|w| w.count_ones() as usize).sum();
+        }
+        for &a in &nbrs {
+            heap.push(Reverse((degree[a], a)));
         }
     }
     perm
@@ -1014,6 +1091,38 @@ mod tests {
         let inr = s.factor(&[-1.0, -1.0, 1.0, 3.0, 1.0, 4.0]).unwrap();
         assert_eq!(inr.negative, 1);
         assert!(SparseLdlt::analyze(3, &[(0, 1)]).is_err());
+    }
+
+    #[test]
+    fn minimum_degree_bitset_equals_the_set_version() {
+        // Random sparse and dense-ish patterns, including the bitset's word boundaries.
+        let mut seed = 12345u64;
+        let mut rnd = |m: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % m
+        };
+        for &(n, edges) in &[
+            (1, 0),
+            (2, 1),
+            (63, 80),
+            (64, 200),
+            (65, 300),
+            (130, 2000),
+            (300, 900),
+        ] {
+            let mut c: Vec<(usize, usize)> = (0..n).map(|i| (i, i)).collect();
+            for _ in 0..edges {
+                let (i, j) = (rnd(n), rnd(n));
+                c.push((i.max(j), i.min(j)));
+            }
+            assert_eq!(
+                minimum_degree_bitset(n, &c),
+                minimum_degree_sets(n, &c),
+                "n = {n}"
+            );
+        }
     }
 
     #[test]
