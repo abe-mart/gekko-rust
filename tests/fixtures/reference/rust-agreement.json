@@ -1233,10 +1233,28 @@
   "file": "examples/distillation.py",
   "group": "corpus",
   "label": "examples/distillation.py#2cf979611ee6",
+  "local": {
+   "as_good_or_better": true,
+   "f_ref": 0.0,
+   "f_rust": -0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3985269353821845e-12
+  },
+  "remote": {
+   "as_good_or_better": true,
+   "f_ref": 0.0,
+   "f_rust": -0.0,
+   "obj_err": 0.0,
+   "rust_kkt": true,
+   "verdict": "match",
+   "x_err": 3.3985269353821845e-12
+  },
   "rust": {
-   "blocked": [
-    "expr.derivative"
-   ]
+   "iterations": 3,
+   "objective": -0.0,
+   "status": "converged"
   }
  },
  {

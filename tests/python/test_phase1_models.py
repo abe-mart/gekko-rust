@@ -322,11 +322,15 @@ def test_12_remote_true(no_apmonitor):
     no_apmonitor.assert_clean(m)
 
 
-def test_12_derivative_imode3(no_apmonitor):
+def test_12_derivative_imode3_is_zero(no_apmonitor):
+    # A-48: APMonitor sets time derivatives to zero in IMODE 1-3, so x.dt() == 1 is 0 = 1.
     m = GEKKO(remote=False)
     x = m.Var(value=1.0)
     m.Equation(x.dt() == 1)
-    _expect_reject(m, "expr.derivative")
+    c = compile_model(m)
+    close(c.evaluate_constraints()[0], -1.0)
+    close(c.evaluate_constraints(x=[5.0])[0], -1.0)
+    assert "expr.derivative" not in [d["feature"] for d in check(m)]
     no_apmonitor.assert_clean(m)
 
 
@@ -383,11 +387,12 @@ def test_check_reports_all_problems(no_apmonitor):
     y = m.SV(value=1.0)
     y.MEAS = 2.0
     m.Raw("x=1")
-    m.Equation(x.dt() == y)
+    m.Equation(x == y)
+    m._remote = True
     d = check(m)
     feats = {e["feature"] for e in d}
     assert len(d) >= 3
-    assert {"model.raw", "expr.derivative", "sv.meas"} <= feats
+    assert {"model.raw", "model.remote_true", "sv.meas"} <= feats
     no_apmonitor.assert_clean(m)
 
 

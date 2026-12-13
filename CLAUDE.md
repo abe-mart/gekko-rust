@@ -22,7 +22,7 @@ restoration and objective scaling ([filter-line-search.md](docs/numerical/filter
 and a dense or in-house sparse LDLᵀ (ADR-0007); the Phase 3 interim IPM is an oracle only
 (`algorithm="interim"`). Drop-in rate 197/210 KKT-verified, 270/291 over every IMODE
 ([drop-in.md](docs/compatibility/drop-in.md)). Against frozen APMonitor references
-([reference-agreement.md](docs/compatibility/reference-agreement.md)): 198/212 steady-state,
+([reference-agreement.md](docs/compatibility/reference-agreement.md)): 199/212 steady-state,
 22/22 IMODE 4 and 35/37 IMODE 6 models are as good or better (owner's rule: a better answer than
 APMonitor's is fine, only a worse one is a failure); recorded cycles agree call by call on most
 calls ([phase-7 report](docs/development/reports/phase-7.md)).

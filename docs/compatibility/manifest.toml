@@ -575,8 +575,9 @@ target_phase = 5
 tests = [
   "tests/python/test_dynamic.py::test_decay_with_mv_input_and_intermediate",
   "crates/gekko-rs-solvers/tests/collocation.rs::exponential_decay_converges_with_nodes",
+  "tests/python/test_option_coverage.py::test_steady_state_derivative_is_zero",
 ]
-limitations = "IMODE 4 only, first derivatives of variables (contracts §5); rejected in IMODE 1/3 (expr.derivative)"
+limitations = "First derivatives of variables (contracts §5); zero in IMODE 1-3, as APMonitor (A-48)"
 
 # ======================================================================
 # Connections (contracts §7)
