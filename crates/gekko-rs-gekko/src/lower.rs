@@ -1297,8 +1297,18 @@ fn lower_equations(lw: &mut Lowering, raw: &RawModel, s: &Setting) {
         let rhs = resolve(&pe.ast, pe.rhs, syms, b, src, &label, dynamic);
         match (lhs, rhs) {
             (Ok(l), Ok(r)) => {
-                let o = origin(label, Some(src));
+                let o = origin(label.clone(), Some(src));
                 // Strict inequalities are treated as non-strict (assumption A-1, ADR-0008).
+                let upper = matches!(pe.rel, Rel::Le | Rel::Lt);
+                if pe.rel != Rel::Eq && ELASTIC_IMODES.contains(&s.imode) {
+                    if let Some((prod, up)) = product_row(b.model(), l, r, upper) {
+                        let w = b.elastic_product(format!("{label}.elastic"), prod, up, o);
+                        if s.arrays {
+                            b.set_variable_values(w, Values::Trajectory(vec![0.0; s.n_pts]));
+                        }
+                        continue;
+                    }
+                }
                 match pe.rel {
                     Rel::Eq => b.equal(l, r, o),
                     Rel::Le | Rel::Lt => b.less_equal(l, r, o),
@@ -1311,6 +1321,67 @@ fn lower_equations(lw: &mut Lowering, raw: &RawModel, s: &Setting) {
             }
         }
     }
+}
+
+/// Modes where a product inequality `a · b ≤ 0` (or `≥ 0`) is solved in elastic form: the
+/// dynamic optimization and estimation modes, simultaneous or by shooting
+/// (docs/numerical/complementarity.md, "Product inequalities").
+const ELASTIC_IMODES: [i64; 4] = [5, 6, 8, 9];
+
+/// The inequality `l ≤ r` (`upper`) or `l ≥ r` as a product row: `Some((a · b, up))` when one
+/// side is 0 and the other is a product `a · b` (or its negation) whose factors both depend on
+/// something the solver moves (a variable, a derivative or a decision parameter) and on no
+/// integer variable or parameter. `up` says whether the product is bounded above by 0. At a
+/// point where both factors vanish the gradient of such a row is zero, so it has no bounded
+/// multiplier; the elastic form gives it one.
+fn product_row(m: &Model, l: ExprId, r: ExprId, upper: bool) -> Option<(ExprId, bool)> {
+    use gekko_rs_core::expr::{BinaryOp, Node, UnaryOp};
+    let is_zero = |e: ExprId| matches!(m.exprs.node(e), Node::Const(c) if c == 0.0);
+    // `side ≤ 0` (up) or `side ≥ 0`.
+    let (side, mut up) = if is_zero(r) {
+        (l, upper)
+    } else if is_zero(l) {
+        (r, !upper)
+    } else {
+        return None;
+    };
+    let mut prod = side;
+    if let Node::Unary(UnaryOp::Neg, inner) = m.exprs.node(side) {
+        prod = inner;
+        up = !up;
+    }
+    let Node::Binary(BinaryOp::Mul, a, b) = m.exprs.node(prod) else {
+        return None;
+    };
+    let integer = |t: PinTarget| m.integers.contains(&t);
+    let moves = |e: ExprId| {
+        let mark = m.exprs.reachable(&[e]);
+        let mut moved = false;
+        for (i, node) in m.exprs.nodes().iter().enumerate() {
+            if !mark[i] {
+                continue;
+            }
+            match *node {
+                Node::Var(v) | Node::Deriv(v) => {
+                    if integer(PinTarget::Variable(v)) {
+                        return false;
+                    }
+                    moved = true;
+                }
+                Node::Param(p) => {
+                    if integer(PinTarget::Parameter(p)) {
+                        return false;
+                    }
+                    if matches!(m.parameters[p].role, ParameterRole::Decision(_)) {
+                        moved = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        moved
+    };
+    (moves(a) && moves(b)).then_some((prod, up))
 }
 
 /// Sum objects.

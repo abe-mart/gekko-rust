@@ -83,8 +83,64 @@ mathematical programs with complementarity constraints", SIAM J. Optim. 15 (2005
 G. López-Calva, J. Nocedal, "Interior methods for mathematical programs with complementarity
 constraints", SIAM J. Optim. 17 (2006) (the penalty form and its update).
 
+## Product inequalities (elastic form)
+
+**Status:** implemented 2026-12-13 for IMODE 5, 6, 8 and 9. Code: `product_row` and
+`ELASTIC_IMODES` in gekko-rs-gekko's `lower.rs`, `ModelBuilder::elastic_product`,
+`Complementarity::elastic`, `filter::penalty_rounds` (shared by `filter::solve` and
+`shooting_ocp::solve_shooting`) and the penalty columns of `ShootingOcp`.
+
+A model can state a complementarity itself, as GEKKO's Energy_Dispatch example does with
+`store * recover <= 0`. Where both factors vanish (the storage idle) the row's gradient is zero,
+so no constraint qualification holds and the row has no bounded multiplier. An interior-point
+method then drives the multipliers up (to 5e4 on Energy_Dispatch #2858d03774f2), and the
+termination test, whose dual infeasibility is divided by the mean multiplier (W&B `s_d`), passes
+while the objective is still falling. Before this change the IMODE 9 `lobatto` BFGS solve stopped
+that way after 483 iterations at 1003.48739, 1.2e-5 relative above APMonitor (1003.4750075),
+although with `lobatto` its NLP is IMODE 6's.
+
+**Which rows.** In IMODE 5, 6, 8 and 9 an inequality whose one side is the literal 0 and whose
+other side is a product `a · b` (or its negation), where both factors depend on something the
+solver moves (a variable, a derivative or a decision parameter such as an MV) and neither
+depends on an integer variable or parameter. GEKKO's `if3`/`max3`/`min3` rows multiply an
+integer by an expression; branch and bound owns them, so they are left alone. Steady-state modes
+are not changed (see Limits).
+
+**Form.** `a · b ≤ 0` becomes `a · b − w ≤ 0`, `a · b ≥ 0` becomes `a · b + w ≥ 0`, with a slot
+`w ≥ 0` (named `equation k.elastic`, starting at 0) and the exact penalty `ρ Σ w` of the
+previous section (Anitescu's elastic mode). The row's multiplier is now bounded by ρ (the slot's
+stationarity gives `λ + z_w = ρ`), and the penalty loop (start, growth, the 1e-8 slot tolerance,
+`complementarity_failed`) is the same. Unlike the `w = a · b` slots, an elastic slot has the
+bound `w ≥ 0`: the row is an inequality, so the barrier keeps `w` at about `μ / (ρ − λ)` and the
+stall described above for a bounded equality slot does not arise.
+
+**Shooting.** No equality determines an elastic slot, so it is a free variable (A-47, shooting.md
+§8): a decision held over the step it ends, with its bound. The shooting NLP adds `ρ Σ w` over
+the slot columns to its scaled objective (linear, so the Hessians and the BFGS differences do not
+change), the recovered multipliers include it, and `solve_shooting` runs the penalty loop around
+each solve (around both solves of the adaptive default). The `w = a · b` slots (pwl, max2, …)
+are still rejected in IMODE 7–9.
+
+**Results** (Energy_Dispatch #2858d03774f2, NODES = 2, release build):
+
+| Mode | Before | After |
+|---|---|---|
+| IMODE 6 | 1003.47421718, 308 it. | 1003.47422408, 91 it. (0.2 s) |
+| IMODE 9 lobatto, default (BFGS) | 1003.48738714, 483 it. (4.5 s) | 1003.47422409, 65 it. (0.8 s) |
+| IMODE 9 lobatto, `hessian fd` | 1003.47545749, 564 it. (20 s) | 1003.47422447, 63 it. (4.1 s) |
+| IMODE 9 Radau, default | BFGS failed, retry 1003.86231844, 454 it. (122 s) | 1003.86231861, 91 it. (3.0 s), no retry |
+
+APMonitor: 1003.4750075. The other IMODE 6 references with product rows keep their verdicts
+(Energy_Dispatch #42627d00b1ad and #a4847b70160f match; gekko_examples #ec4ab8b59e11 and
+gekko_18examples #ea89e61e8762, `v * MV <= 0`, same objective, now 2158.12825 against 2158.12853).
+The penalty rounds can add iterations: Energy_Dispatch #42627d00b1ad goes from 103 to 130 in
+IMODE 6 (weights 1e2 to 1e4), and the IMODE 9 storage test from 121 to 155.
+
 ## Limits
 
+- Product inequalities are put in elastic form only in IMODE 5, 6, 8 and 9. In IMODE 1–3
+  the same degeneracy exists, but the steady-state reference comparison matches every variable
+  by name and a slot has no reference value; extending it is a separate change.
 - The penalized problem is nonconvex wherever L is: the answer is a local optimum. Tests
   record where a start leads (for example maximizing on [0, 6] from x = 1.5 stops at the local
   maximum x = 0).
@@ -106,4 +162,7 @@ constraints", SIAM J. Optim. 17 (2006) (the penalty form and its update).
 | min max(x − 1, 3 − x), starts 0.5 / 2 / 4.5 | x = 2, y = 1 | `test_max2_minimum_on_the_kink` |
 | min \|x − 1.5\| + 0.1 x and + 2 x on [−5, 5] | x = 1.5 (kink), x = −5 (bound) | `test_abs2_minimum_on_the_kink`, `test_abs2_slope_past_one_leaves_the_kink` |
 | IMODE 6, min Σ \|u − 0.3\|, no move cost | u = 0.3 on every interval | `test_abs2_in_dynamic_optimization` |
+| min −x − 2y, x · y ≤ 0 (unsigned) in elastic form, ≤ and ≥ forms | (0, 1), −2 | `elastic_product_reaches_the_better_quadrant` |
+| min x + y, x, y ≥ 0, x · y ≤ 0 (biactive optimum) | (0, 0), multipliers ≤ 1e3 | `elastic_product_at_a_biactive_point_has_bounded_multipliers` |
+| Energy_Dispatch #2858d03774f2, IMODE 9 lobatto (BFGS and fd) | IMODE 6's objective to 1e-7, ≤ APMonitor, < 150 it. | `test_product_inequalities_are_elastic_in_shooting` |
 | paths that cross several kinks (review R-22) | closed-form optima inside a segment, ≤ 20 iterations | `test_pwl_path_across_break_points_converges` |

@@ -377,18 +377,50 @@ impl ModelBuilder {
         let we = self.var(w);
         let ab = self.mul(a, b);
         self.equal(we, ab, origin.clone());
-        self.m
-            .complementarity
-            .push(Complementarity { slot: w, origin });
+        self.m.complementarity.push(Complementarity {
+            slot: w,
+            origin,
+            elastic: false,
+        });
         w
     }
 
-    /// Record an existing variable as a complementarity slot (its constraint `w = a · b` is
-    /// already in the model; used by transcription for the copies of a slot).
-    pub fn complementarity_slot(&mut self, slot: VariableId, origin: Origin) {
-        self.m
-            .complementarity
-            .push(Complementarity { slot, origin });
+    /// The product inequality `prod ≤ 0` (`upper = true`) or `prod ≥ 0`, where `prod` is the
+    /// product of two expressions that can both vanish, in elastic form: adds the slot `name`
+    /// (`w ≥ 0`, starting at 0) and the row `prod − w ≤ 0` (`prod + w ≥ 0`), and records it as
+    /// an elastic [`Complementarity`] so the solver's penalty drives `w` to zero.
+    pub fn elastic_product(
+        &mut self,
+        name: impl Into<String>,
+        prod: ExprId,
+        upper: bool,
+        origin: Origin,
+    ) -> VariableId {
+        let w = self.variable(name, 0.0, Some(0.0), None);
+        let we = self.var(w);
+        if upper {
+            self.less_equal(prod, we, origin.clone());
+        } else {
+            let e = self.add(prod, we);
+            let zero = self.num(0.0);
+            self.greater_equal(e, zero, origin.clone());
+        }
+        self.m.complementarity.push(Complementarity {
+            slot: w,
+            origin,
+            elastic: true,
+        });
+        w
+    }
+
+    /// Record an existing variable as a complementarity slot (its constraint is already in the
+    /// model; used by transcription for the copies of a slot).
+    pub fn complementarity_slot(&mut self, slot: VariableId, origin: Origin, elastic: bool) {
+        self.m.complementarity.push(Complementarity {
+            slot,
+            origin,
+            elastic,
+        });
     }
 
     /// `output = Σ input` over the copies of the model that [`crate::transcribe::replicate`] makes; in the

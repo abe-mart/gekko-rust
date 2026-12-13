@@ -669,7 +669,7 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
     // Complementarity slots at every node after t_0 (the t_0 copy is fixed, so not solved for).
     for c in &src.complementarity {
         for &v in &all_nodes[c.slot.index()][1..] {
-            b.complementarity_slot(v, c.origin.clone());
+            b.complementarity_slot(v, c.origin.clone(), c.elastic);
         }
     }
     let n_nodes = 1 + (np - 1) * m;
@@ -1070,7 +1070,7 @@ pub fn replicate(src: &Model, rows: usize) -> Result<Transcription, ModelError> 
     }
     for c in &src.complementarity {
         for &v in &vars[c.slot.index()] {
-            b.complementarity_slot(v, c.origin.clone());
+            b.complementarity_slot(v, c.origin.clone(), c.elastic);
         }
     }
     for e in &src.estimates {

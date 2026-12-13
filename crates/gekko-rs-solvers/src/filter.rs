@@ -87,7 +87,7 @@ const PENALTY_WEIGHT0: f64 = 10.0;
 const PENALTY_GROWTH: f64 = 10.0;
 /// Number of penalty weights tried.
 const PENALTY_ROUNDS: usize = 6;
-/// A complementarity slot `w = a · b` counts as zero at or below this value.
+/// A complementarity slot (`w = a · b`, or an elastic slot) counts as zero at or below this value.
 pub const PENALTY_SLOT_TOL: f64 = 1e-8;
 
 /// The filter: forbidden regions `{θ ≥ θⱼ and φ ≥ φⱼ}` plus `θ ≥ θ_max` (W&B eq. 18–21).
@@ -1047,6 +1047,28 @@ pub fn solve(
     p: &[f64],
     opts: &SolveOptions,
 ) -> Result<SolveReport, ModelError> {
+    penalty_rounds(
+        d,
+        x0,
+        p,
+        opts,
+        |r| r,
+        |x, o, rho| solve_once(d, x, p, o, rho),
+    )
+}
+
+/// The penalty loop of [`solve`] around `round(x, opts, ρ)`, which solves the model (or an NLP
+/// equivalent to it, such as the shooting NLP) from the `T` point `x` with penalty weight ρ and
+/// the remaining budget `opts`. Without complementarity slots it is one round with ρ = 0. The
+/// slots are judged on `report(r).x`; iterations, time and the log add up over the rounds.
+pub(crate) fn penalty_rounds<R>(
+    d: &DiffModel,
+    x0: Option<&[f64]>,
+    p: &[f64],
+    opts: &SolveOptions,
+    report: impl Fn(&mut R) -> &mut SolveReport,
+    mut round: impl FnMut(Option<&[f64]>, &SolveOptions, f64) -> Result<R, ModelError>,
+) -> Result<R, ModelError> {
     let slots: Vec<usize> = d
         .compiled()
         .model()
@@ -1055,7 +1077,7 @@ pub fn solve(
         .map(|c| c.slot.index())
         .collect();
     if slots.is_empty() {
-        return solve_once(d, x0, p, opts, 0.0);
+        return round(x0, opts, 0.0);
     }
     let start = Instant::now();
     // ρ starts at 10 × the scaled objective gradient at the start (at least 10, at most 1000).
@@ -1076,13 +1098,14 @@ pub fn solve(
     let mut rho = PENALTY_WEIGHT0 * g0;
     let mut x: Option<Vec<f64>> = x0.map(<[f64]>::to_vec);
     let (mut iterations, mut log) = (0, Vec::new());
-    for round in 0..PENALTY_ROUNDS {
+    for round_no in 0..PENALTY_ROUNDS {
         let left = SolveOptions {
             max_iter: opts.max_iter.saturating_sub(iterations),
             max_time: opts.max_time - start.elapsed().as_secs_f64(),
             ..opts.clone()
         };
-        let mut r = solve_once(d, x.as_deref(), p, &left, rho)?;
+        let mut out = round(x.as_deref(), &left, rho)?;
+        let r = report(&mut out);
         for mut rec in std::mem::take(&mut r.log) {
             rec.iter += iterations;
             log.push(rec);
@@ -1091,7 +1114,7 @@ pub fn solve(
         r.iterations = iterations;
         r.solve_time = start.elapsed().as_secs_f64();
         let worst = slots.iter().map(|&i| r.x[i].abs()).fold(0.0, f64::max);
-        let last = round + 1 == PENALTY_ROUNDS
+        let last = round_no + 1 == PENALTY_ROUNDS
             || iterations >= opts.max_iter
             || matches!(r.status, SolveStatus::TimeLimit);
         let met = r.status.is_success() && worst <= PENALTY_SLOT_TOL;
@@ -1105,12 +1128,12 @@ pub fn solve(
                     "a complementarity condition is not met ({worst:.3e} > {PENALTY_SLOT_TOL:.0e}) with penalty weight {rho:.0e}"
                 );
             }
-            return Ok(r);
+            return Ok(out);
         }
         // A converged round continues from its answer; a failed one (a weight too small can
         // leave the penalized problem unbounded) starts again from the original point.
         x = if r.status.is_success() {
-            Some(r.x)
+            Some(r.x.clone())
         } else {
             x0.map(<[f64]>::to_vec)
         };
