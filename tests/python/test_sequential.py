@@ -928,10 +928,49 @@ def test_imode9_free_variable_start_meets_the_guesses(no_apmonitor, ext):
     # The free variable's column starts where the variables it stands for meet their guesses
     # (shooting.md §8), so the start no longer depends on which variable the matching freed:
     # about 100 iterations with either Hessian where it was 250 and more, the IMODE 6
-    # objective.
+    # objective. ``store * recover <= 0`` is solved in elastic form (complementarity.md), whose
+    # penalty rounds (weights 1e2 to 1e4 here) bring the count to about 150 in IMODE 6 and 9.
     m6 = _storage(6)
     for hessian in ["fd", "bfgs"]:
         m9 = _storage(9, ["integrator lobatto", f"hessian {hessian}"])
-        assert m9._rust_result.iterations < 150, (hessian, m9._rust_result.iterations)
+        assert m9._rust_result.iterations < 200, (hessian, m9._rust_result.iterations)
         assert abs(m9.options.OBJFCNVAL - m6.options.OBJFCNVAL) < 1e-6 * abs(m6.options.OBJFCNVAL)
         no_apmonitor.assert_clean(m9)
+
+
+def _energy_storage_pair():
+    """Energy_Dispatch #2858d03774f2 as frozen before APMonitor solved it (IMODE 6): two
+    storages whose store and recover rates satisfy ``store * recover <= 0``."""
+    path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "fixtures/reference/local/imode6/examples_Energy_Dispatch_ipynb.json"
+    )
+    models = json.loads(path.read_text(encoding="utf-8"))["models"]
+    return next(e for e in models if e["label"].endswith("#2858d03774f2"))
+
+
+def _solve_raw(entry, imode, options):
+    raw = dict(entry["raw"], remote=False, solver_options=list(options))
+    raw["global_options"] = dict(raw["global_options"], IMODE=imode)
+    compiled = gekko_rust._native.compile_raw(raw, "solve")
+    r = compiled.solve(tol=1e-6, max_iter=1000, log=False)
+    return compiled, r
+
+
+def test_product_inequalities_are_elastic_in_shooting(no_apmonitor):
+    # ``store * recover <= 0`` has a zero gradient where both rates vanish, so its multiplier is
+    # unbounded there. Solved in elastic form (complementarity.md, "Product inequalities"), the
+    # lobatto IMODE 9 solve reaches IMODE 6's objective in under 150 iterations. Before, the
+    # BFGS stopped after 483 iterations at 1003.48739, 1.2e-5 above APMonitor (1003.4750075).
+    entry = _energy_storage_pair()
+    c6, r6 = _solve_raw(entry, 6, [])
+    assert r6["success"], r6["message"]
+    assert "penalty weight" in r6["message"]
+    for options in (["integrator lobatto"], ["integrator lobatto", "hessian fd"]):
+        c9, r9 = _solve_raw(entry, 9, ["shooting multiple"] + options)
+        assert r9["success"], (options, r9["message"])
+        assert r9["iterations"] < 150, (options, r9["iterations"])
+        assert abs(r9["objective"] - r6["objective"]) < 1e-7 * abs(r6["objective"]), options
+        assert r9["objective"] <= entry["objective"], (options, r9["objective"])
+        slots = [x for n, x in zip(c9.variable_names, r9["x"]) if ".elastic" in n]
+        assert slots and max(slots) <= 1e-8 and min(slots) >= 0.0

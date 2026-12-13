@@ -101,3 +101,81 @@ fn the_interim_method_refuses_complementarity() {
         .iter()
         .any(|d| d.kind == ErrorKind::UnsupportedFeature));
 }
+
+/// min −x − 2y over x, y ∈ [−1, 1] with the product inequality x · y ≤ 0 in elastic form
+/// (`ModelBuilder::elastic_product`). The factors are unsigned, so the feasible set is the
+/// second and fourth quadrants with the axes.
+fn elastic_disjunction(upper: bool) -> Model {
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.5, Some(-1.0), Some(1.0));
+    let y = b.variable("y", 0.5, Some(-1.0), Some(1.0));
+    let (xe, ye) = (b.var(x), b.var(y));
+    // x · y ≤ 0, or (−x) · y ≥ 0 for the lower form: the same set.
+    let prod = if upper {
+        b.mul(xe, ye)
+    } else {
+        let nx = b.neg(xe);
+        b.mul(nx, ye)
+    };
+    b.elastic_product("w", prod, upper, origin("x · y ≤ 0", None));
+    let two = b.num(2.0);
+    let ty = b.mul(two, ye);
+    let s = b.add(xe, ty);
+    let f = b.neg(s);
+    b.objective(f, Sense::Minimize, origin("objective", None));
+    b.finish()
+}
+
+#[test]
+fn elastic_product_reaches_the_better_quadrant() {
+    // −x − 2y on {x · y ≤ 0} ∩ [−1, 1]²: on y ≥ 0 ≥ x the best is (0, 1) with −2; on
+    // x ≥ 0 ≥ y it is (1, 0) with −1. Without the row it would be (1, 1) with −3.
+    for upper in [true, false] {
+        let r = run(elastic_disjunction(upper), &SolveOptions::default());
+        assert_eq!(r.status, SolveStatus::Converged, "{}", r.message);
+        assert!(r.x[0].abs() < 1e-6, "x = {}", r.x[0]);
+        assert!((r.x[1] - 1.0).abs() < 1e-6, "y = {}", r.x[1]);
+        assert!((r.objective + 2.0).abs() < 1e-6, "f = {}", r.objective);
+        assert!((0.0..=1e-8).contains(&r.x[2]), "slot {}", r.x[2]);
+        assert!(r.message.contains("penalty weight"), "{}", r.message);
+    }
+}
+
+#[test]
+fn elastic_product_at_a_biactive_point_has_bounded_multipliers() {
+    // min x + y with x, y ≥ 0 and x · y ≤ 0 has its optimum at (0, 0), where both factors vanish and the row's gradient is
+    // zero. The elastic row's multiplier is bounded by the penalty weight.
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.7, Some(0.0), None);
+    let y = b.variable("y", 0.4, Some(0.0), None);
+    let (xe, ye) = (b.var(x), b.var(y));
+    let prod = b.mul(xe, ye);
+    b.elastic_product("w", prod, true, origin("x · y ≤ 0", None));
+    let f = b.add(xe, ye);
+    b.objective(f, Sense::Minimize, origin("objective", None));
+    let r = run(b.finish(), &SolveOptions::default());
+    assert_eq!(r.status, SolveStatus::Converged, "{}", r.message);
+    assert!(r.x[0].abs() < 1e-6 && r.x[1].abs() < 1e-6, "{:?}", r.x);
+    assert!(r.lambda.iter().all(|l| l.abs() <= 1e3), "{:?}", r.lambda);
+}
+
+#[test]
+fn transcription_keeps_elastic_slots_elastic() {
+    let mut b = ModelBuilder::new();
+    let x = b.variable("x", 0.5, None, None);
+    let y = b.variable("y", 0.5, None, None);
+    b.set_variable_values(x, Values::Trajectory(vec![0.5; 3]));
+    b.set_variable_values(y, Values::Trajectory(vec![0.5; 3]));
+    let (xe, ye) = (b.var(x), b.var(y));
+    let prod = b.mul(xe, ye);
+    let w = b.elastic_product("w", prod, true, origin("x · y ≤ 0", None));
+    b.set_variable_values(w, Values::Trajectory(vec![0.0; 3]));
+    let f = b.add(xe, ye);
+    b.objective(f, Sense::Minimize, origin("objective", None));
+    let t = transcribe(&b.finish(), &[0.0, 0.5, 1.0], 2).unwrap();
+    assert_eq!(t.model.complementarity.len(), 2);
+    assert!(t.model.complementarity.iter().all(|c| c.elastic));
+    for c in &t.model.complementarity {
+        assert_eq!(t.model.variables[c.slot].lower, 0.0);
+    }
+}

@@ -186,6 +186,11 @@ pub struct EstimateSpec {
 /// constraint `w = a · b` (docs/numerical/complementarity.md). The
 /// solver drives every slot to zero with an exact penalty `ρ Σ w` whose weight it raises until
 /// the slots vanish; the reported objective leaves the penalty out.
+///
+/// An **elastic** slot (`elastic = true`) instead relaxes a product inequality `a · b ≤ 0` (or
+/// `≥ 0`) that the model states itself: the row becomes `a · b − w ≤ 0` (`a · b + w ≥ 0`) with
+/// `w ≥ 0` by its bound, and the same penalty drives `w` to zero (Anitescu's elastic mode,
+/// docs/numerical/complementarity.md). No equality determines an elastic slot.
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Complementarity {
@@ -193,6 +198,9 @@ pub struct Complementarity {
     pub slot: VariableId,
     /// Provenance (the object that asked for it).
     pub origin: Origin,
+    /// `w` relaxes a product inequality (`w ≥ 0`) rather than defining `w = a · b`.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub elastic: bool,
 }
 
 /// `output = Σ input` over every copy of the model that [`crate::transcribe::replicate`] makes (the data

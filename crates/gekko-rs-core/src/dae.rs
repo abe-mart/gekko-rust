@@ -75,14 +75,16 @@ fn unsupported(msg: impl Into<String>, feature: &str) -> ModelError {
 }
 
 /// Build the point residual of `src`. Fails when the model holds something a time-stepping
-/// method cannot integrate: complementarity conditions, more equalities than variables, or
+/// method cannot integrate: complementarity conditions other than elastic slots, more equalities than variables, or
 /// equalities that do not determine every derivative and leave an equation unmatched. With
 /// fewer equalities than variables, a maximum matching of equalities to derivatives and
 /// algebraic variables decides which algebraic variables are free ([`free_variables`]). Pins (`Model::pins`) never enter the point residual: they act on
 /// the copies of the transcription, which the shooting methods handle
 /// (docs/numerical/shooting-pins.md); lowering rejects the ones they cannot (interior nodes).
 pub fn dae_residual(src: &Model) -> Result<DaeResidual, ModelError> {
-    if !src.complementarity.is_empty() {
+    // Elastic slots (product inequalities) are free variables like any other (A-47); the slots
+    // of `w = a · b` conditions are not integrated.
+    if src.complementarity.iter().any(|c| !c.elastic) {
         return Err(unsupported(
             "complementarity conditions (pwl of a free input) cannot be integrated",
             "shooting.complementarity",

@@ -356,6 +356,12 @@ pub struct ShootingOcp<'a> {
     hess_pos: std::collections::HashMap<(usize, usize), usize>,
     pbfgs: PartBfgs,
     obj_scale: f64,
+    /// Columns of the complementarity slots (`Model::complementarity`, elastic only) and their
+    /// `T` variables: the penalty `ρ Σ w` is added to the scaled objective
+    /// (docs/numerical/complementarity.md).
+    penalty_cols: Vec<(usize, usize)>,
+    /// Weight ρ of the penalty; 0 leaves the objective alone.
+    penalty_weight: f64,
     /// Integrator work so far.
     pub stats: ShootingStats,
 }
@@ -758,7 +764,14 @@ impl<'a> ShootingOcp<'a> {
         } else {
             Default::default()
         };
+        let penalty_cols: Vec<(usize, usize)> = model
+            .complementarity
+            .iter()
+            .filter_map(|c| col_of[c.slot.index()].map(|col| (col, c.slot.index())))
+            .collect();
         Ok(Self {
+            penalty_cols,
+            penalty_weight: 0.0,
             d,
             p: p.to_vec(),
             dae,
@@ -823,6 +836,19 @@ impl<'a> ShootingOcp<'a> {
 
     fn nw(&self) -> usize {
         self.w_vars.len()
+    }
+
+    /// The complementarity penalty `ρ Σ w` at `z` (linear: nothing in the Hessian).
+    fn penalty(&self, z: &[f64]) -> f64 {
+        if self.penalty_weight == 0.0 {
+            return 0.0;
+        }
+        self.penalty_weight * self.penalty_cols.iter().map(|&(c, _)| z[c]).sum::<f64>()
+    }
+
+    /// Set the weight ρ of the complementarity penalty.
+    pub fn set_penalty_weight(&mut self, rho: f64) {
+        self.penalty_weight = rho;
     }
 
     fn n_cont(&self) -> usize {
@@ -1272,6 +1298,9 @@ impl<'a> ShootingOcp<'a> {
             for v in grad.iter_mut() {
                 *v *= self.obj_scale;
             }
+            for &(c, _) in &self.penalty_cols {
+                grad[c] += self.penalty_weight;
+            }
             self.buf_g = gt;
             // Jacobian.
             let mut cbuf = std::mem::take(&mut self.buf_c);
@@ -1340,7 +1369,7 @@ impl<'a> ShootingOcp<'a> {
             debug_assert_eq!(pos, vals.len());
             self.buf_c = cbuf;
             self.buf_jac = jbuf;
-            Ok(self.obj_scale * f)
+            Ok(self.obj_scale * f + self.penalty(z))
         })();
         self.cache = Some(e);
         result
@@ -1853,6 +1882,10 @@ impl<'a> ShootingOcp<'a> {
         self.d
             .objective_gradient(&xt, &self.p, &mut self.ws, &mut gt)
             .map_err(err)?;
+        // The penalty is part of the objective solved, in unscaled units.
+        for &(_, v) in &self.penalty_cols {
+            gt[v] += self.penalty_weight / self.obj_scale;
+        }
         let mut cbuf = vec![0.0; ncon];
         let mut jv = vec![0.0; self.buf_jac.len()];
         self.d
@@ -2085,7 +2118,7 @@ impl Nlp for ShootingOcp<'_> {
     fn objective(&mut self, z: &[f64]) -> Result<f64, ModelError> {
         let xt = self.point(z, false)?.xt.clone();
         let f = self.d.objective_value(&xt, &self.p, &mut self.ws)?;
-        Ok(self.obj_scale * f)
+        Ok(self.obj_scale * f + self.penalty(z))
     }
     fn gradient(&mut self, z: &[f64], grad: &mut [f64]) -> Result<f64, ModelError> {
         let mut g = vec![0.0; self.m()];
@@ -2185,7 +2218,35 @@ pub fn solve_shooting(
     hess_mode: HessianMode,
     opts: &SolveOptions,
 ) -> Result<ShootingSolve, ModelError> {
-    let once = |h| solve_once(d, p, x0, dae, lay, iopts, shooting, h, opts);
+    // The complementarity penalty loop (elastic slots, docs/numerical/complementarity.md)
+    // runs around each solve; integrator work adds up over its rounds.
+    let once = |h| {
+        let mut acc = ShootingStats::default();
+        let mut out = crate::filter::penalty_rounds(
+            d,
+            Some(x0),
+            p,
+            opts,
+            |s: &mut ShootingSolve| &mut s.report,
+            |x, o, rho| {
+                let s = solve_once(d, p, x.unwrap_or(x0), dae, lay, iopts, shooting, h, o, rho)?;
+                acc.steps += s.stats.steps;
+                acc.rejected += s.stats.rejected;
+                acc.integrations += s.stats.integrations;
+                acc.integrate_secs += s.stats.integrate_secs;
+                acc.hessian_secs += s.stats.hessian_secs;
+                acc.total_secs += s.stats.total_secs;
+                Ok(s)
+            },
+        )?;
+        out.stats.steps = acc.steps;
+        out.stats.rejected = acc.rejected;
+        out.stats.integrations = acc.integrations;
+        out.stats.integrate_secs = acc.integrate_secs;
+        out.stats.hessian_secs = acc.hessian_secs;
+        out.stats.total_secs = acc.total_secs;
+        Ok::<ShootingSolve, ModelError>(out)
+    };
     if hess_mode != HessianMode::Adaptive || shooting != Shooting::Multiple || lay.time.len() <= 2 {
         return once(hess_mode);
     }
@@ -2225,11 +2286,13 @@ fn solve_once(
     shooting: Shooting,
     hess_mode: HessianMode,
     opts: &SolveOptions,
+    penalty_weight: f64,
 ) -> Result<ShootingSolve, ModelError> {
     let started = Instant::now();
     let mut nlp = ShootingOcp::new(d, p, x0, dae, lay, iopts, shooting, hess_mode)?;
     let z0 = nlp.initial()?;
     nlp.scale_objective(&z0);
+    nlp.set_penalty_weight(penalty_weight);
     let rep: NlpReport = solve_nlp(&mut nlp, &z0, opts)?;
     nlp.stats.total_secs = started.elapsed().as_secs_f64();
     nlp.stats.n_cols = nlp.n();

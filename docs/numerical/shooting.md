@@ -255,6 +255,11 @@ The cost is the wasted first solve on failures:
 - fishing with lobatto: 1.1 s of 250 BFGS iterations before the 0.15 s retry;
 - Energy_Dispatch #3 with Radau: 15 s before about 100 s.
 
+Since the elastic form of product inequalities ([complementarity.md](complementarity.md),
+"Product inequalities"), Energy_Dispatch #3 converges with the BFGS under both integrators
+(lobatto: IMODE 6's objective in 65 iterations; Radau: 91 iterations, no retry), so the retry no
+longer fires there.
+
 `hessian bfgs` never retries; `hessian fd` always differences. Neither changes the answer of a
 run that converges.
 
@@ -306,7 +311,8 @@ The method, the integrator, its step count and rejected steps are written to the
 
 A variable that no equality determines makes the DAE `F(ẋ, x, z, p) = 0` non-square: a Param
 freed with `m.free(p)` (lowering makes it a variable at every node, A-20), or a `Var` that only
-bounds or inequalities limit (Energy_Dispatch's slacks `s_in`, `s_out`). The simultaneous modes
+bounds or inequalities limit (Energy_Dispatch's slacks `s_in`, `s_out`, and the elastic slots of
+product inequalities, complementarity.md). The simultaneous modes
 treat such a variable as a free column at every node; shooting needs to know which values the
 integration computes and which it is given.
 
