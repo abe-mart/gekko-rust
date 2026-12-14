@@ -337,10 +337,14 @@ def solve(
     options = solver_options(m)
     options["algorithm"] = algorithm
     p = compiled.parameter_values
+    # COLDSTART = 2 ran its interval solves inside compile_raw: their time counts against
+    # MAX_TIME and is reported in SOLVETIME (review S-11). Their iterations are per interval,
+    # each under MAX_ITER, and are not added to ITERATIONS (they would exceed MAX_ITER).
+    _cold_iters, cold_secs = getattr(compiled, "cold_start_used", (0, 0.0))
     report = compiled.solve(
         tol=options["tol"],
         max_iter=options["max_iter"],
-        max_time=options["max_time"],
+        max_time=max(options["max_time"] - cold_secs, 1e-9),
         log=True,
         algorithm=algorithm,
         linear_solver=linear_solver,
@@ -352,6 +356,7 @@ def solve(
             report, retry = retried
     res = RustSolveResult(report, compiled, p, options)
     res.retry = retry
+    res.solve_time += cold_secs
     if retry is not None:
         # ITERATIONS and SOLVETIME count every solve of the retry, not only the last.
         res.iterations += retry["extra_iterations"]
@@ -367,6 +372,19 @@ def solve(
         warnings.warn(
             "gekko_rust: an intermediate could not be evaluated at the solution and is set to "
             f"NaN: {res.intermediates_error}",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    if (
+        res.success
+        and res.minlp is not None
+        and (res.minlp["unresolved"] or res.minlp["stop"] in ("node_limit", "time_limit"))
+    ):
+        # Review S-10: the incumbent is written back, but the search did not finish.
+        warnings.warn(
+            "gekko_rust: branch and bound stopped before the search was exhaustive "
+            f"({res.minlp['stop']}, {res.minlp['unresolved']} unresolved node(s)); the integer "
+            "solution may not be optimal",
             RuntimeWarning,
             stacklevel=2,
         )
