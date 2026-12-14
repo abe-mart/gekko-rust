@@ -339,10 +339,10 @@ pub fn solve_minlp(
         // Its objective is not a bound, so its children keep the parent's.
         let converged = r.status.is_success();
         if !converged {
-            if matches!(
-                r.status,
-                SolveStatus::LocallyInfeasible | SolveStatus::RestorationFailed
-            ) {
+            // Only a converged restoration (locally infeasible) is evidence that the node has
+            // no feasible point; a restoration that failed is a numerical failure and leaves the
+            // node unresolved (review S-09).
+            if matches!(r.status, SolveStatus::LocallyInfeasible) {
                 continue;
             }
             if r.primal_infeasibility.is_nan() || r.primal_infeasibility > FEASIBLE {
@@ -367,9 +367,15 @@ pub fn solve_minlp(
                 // Integral: fix every integer variable at its whole number and solve once more.
                 let fixed: Vec<f64> = ints.iter().map(|&i| r.x[i].round()).collect();
                 let rf = solve_at(&fixed, &fixed, &r.x, &mut stats)?;
-                if rf.status.is_success() && !beaten(rf.objective, &best) {
-                    best = Some(rf);
-                    nodes_since_incumbent = 0;
+                if rf.status.is_success() {
+                    if !beaten(rf.objective, &best) {
+                        best = Some(rf);
+                        nodes_since_incumbent = 0;
+                    }
+                } else if !matches!(rf.status, SolveStatus::LocallyInfeasible) {
+                    // The integral point could not be checked: the node is not settled, so the
+                    // search can no longer claim to be exhaustive (review S-09).
+                    stats.unresolved += 1;
                 }
             }
             Some(k) => {
@@ -429,7 +435,15 @@ pub fn solve_minlp(
             for &i in &ints {
                 b.x[i] = b.x[i].round();
             }
-            b.message = format!("integer solution; {summary}");
+            // An incumbent from a search that stopped early or left nodes unresolved is still
+            // returned as a solution, but the message says so (review S-10).
+            let partial = stats.unresolved > 0
+                || matches!(stats.stop, MinlpStop::NodeLimit | MinlpStop::TimeLimit);
+            b.message = if partial {
+                format!("integer solution, search not exhaustive (may not be optimal); {summary}")
+            } else {
+                format!("integer solution; {summary}")
+            };
             b
         }
         None => {
