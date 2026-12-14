@@ -25,6 +25,7 @@ from __future__ import annotations
 import copy
 import math
 import os
+import warnings
 from typing import Any
 
 from . import _native
@@ -101,7 +102,21 @@ def sensitivities(raw: dict, values: dict) -> tuple[list, list, list, list] | No
     p_cols = [index[n] for n, _ in inputs]
     x_cols = [k for k in range(len(names)) if k not in set(p_cols)]
     jx, jp = dense[:, x_cols], dense[:, p_cols]
-    s = np.linalg.lstsq(jx, -jp, rcond=None)[0] if x_cols else np.zeros((0, len(p_cols)))
+    if x_cols:
+        s, _, rank, _ = np.linalg.lstsq(jx, -jp, rcond=None)
+        if jx.shape[0] != jx.shape[1] or rank < len(x_cols):
+            # Review S-17: the equations do not determine dx/dp (degrees of freedom left, or a
+            # singular Jacobian). The minimum-norm values are written, with a warning, instead
+            # of plausible-looking numbers without one.
+            warnings.warn(
+                "gekko_rust: SENSITIVITY: the equations do not determine the variables' "
+                f"sensitivities ({jx.shape[0]} equations, {len(x_cols)} variables, rank {rank}); "
+                "minimum-norm values are written",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+    else:
+        s = np.zeros((0, len(p_cols)))
     grad = np.asarray(compiled.evaluate_gradient(x))
     dfdp = grad[p_cols] + (grad[x_cols] @ s if x_cols else 0.0)
     pos = {names[c]: k for k, c in enumerate(x_cols)}

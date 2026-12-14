@@ -1009,7 +1009,8 @@ fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects)
             // no effect in steady state; A-43).
             check_bounds(p, diags);
             let (mut lower, mut upper) = (p.lower, p.upper);
-            if let Some(d) = opt(p, "DMAX").filter(|d| *d < 1e20) {
+            // "No limit" is |DMAX| ≥ 1e20, as in `dynamic_decision` (review S-20).
+            if let Some(d) = opt(p, "DMAX").filter(|d| d.abs() < 1e20) {
                 let d = d.abs();
                 lower = Some(lower.map_or(value - d, |l| l.max(value - d)));
                 upper = Some(upper.map_or(value + d, |u| u.min(value + d)));
@@ -2179,9 +2180,15 @@ impl LinearData {
                 .map(|l| {
                     l.split(',')
                         .map(|t| {
-                            t.trim().parse::<f64>().map_err(|_| {
-                                bad(format!("{name}{suffix}: '{}' is not a number", t.trim()))
-                            })
+                            // NaN is never data (review S-18); an infinite entry is left to the
+                            // object's own checks.
+                            t.trim()
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|v| !v.is_nan())
+                                .ok_or_else(|| {
+                                    bad(format!("{name}{suffix}: '{}' is not a number", t.trim()))
+                                })
                         })
                         .collect()
                 })
@@ -2605,8 +2612,12 @@ impl SplineKind {
             text.split(|c: char| c == ',' || c.is_whitespace())
                 .filter(|t| !t.is_empty())
                 .map(|t| {
+                    // Spline data must be finite (review S-18): Rust's parser accepts "nan"
+                    // and "inf".
                     t.parse::<f64>()
-                        .map_err(|_| bad(format!("{f}: '{t}' is not a number")))
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(|| bad(format!("{f}: '{t}' is not a finite number")))
                 })
                 .collect()
         };
@@ -2739,8 +2750,13 @@ impl StateSpace {
             let nums = |l: &str| -> Result<Vec<f64>, Diagnostic> {
                 l.split_whitespace()
                     .map(|t| {
+                        // State-space matrices must be finite (review S-18).
                         t.parse::<f64>()
-                            .map_err(|_| bad(format!("{name}{suffix}: '{t}' is not a number")))
+                            .ok()
+                            .filter(|v| v.is_finite())
+                            .ok_or_else(|| {
+                                bad(format!("{name}{suffix}: '{t}' is not a finite number"))
+                            })
                     })
                     .collect()
             };
@@ -5683,7 +5699,9 @@ mod tests {
             obj,
             "the data of axb object 'ax' were not captured (ax.txt is missing)"
         ));
-        let cases: [(&[(&str, &str)], &str); 10] = [
+        let cases: [(&[(&str, &str)], &str); 11] = [
+            // Review S-18: Rust's float parser accepts "nan"; data never does.
+            (&[("ax.a.txt", "1,nan")], "ax.a.txt: 'nan' is not a number"),
             (
                 &[("ax.txt", "weird,ax=b\n1\n2")],
                 "ax.txt: unknown storage 'weird'",
