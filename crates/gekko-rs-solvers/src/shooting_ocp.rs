@@ -1823,41 +1823,9 @@ impl<'a> ShootingOcp<'a> {
                 let g1 = grad_l(&grad, &vals, &self.jac_struct);
                 let g0 = grad_l(&gp, &vp, &self.jac_struct);
                 let y: Vec<f64> = g1.iter().zip(&g0).map(|(a, b)| a - b).collect();
-                let sy: f64 = s.iter().zip(&y).map(|(a, b)| a * b).sum();
-                let yy: f64 = y.iter().map(|v| v * v).sum();
-                let b = &mut self.bfgs.b;
-                if !self.bfgs.initialized && sy > 0.0 {
-                    let gam = yy / sy;
-                    b.iter_mut().for_each(|v| *v = 0.0);
-                    for i in 0..nb {
-                        b[i * nb + i] = gam;
-                    }
-                    self.bfgs.initialized = true;
-                }
-                let bs: Vec<f64> = (0..nb)
-                    .map(|i| (0..nb).map(|j| b[i * nb + j] * s[j]).sum())
-                    .collect();
-                let sbs: f64 = s.iter().zip(&bs).map(|(a, b)| a * b).sum();
-                if sbs > 0.0 {
-                    let theta = if sy >= 0.2 * sbs {
-                        1.0
-                    } else {
-                        0.8 * sbs / (sbs - sy)
-                    };
-                    let rr: Vec<f64> = y
-                        .iter()
-                        .zip(&bs)
-                        .map(|(yv, bv)| theta * yv + (1.0 - theta) * bv)
-                        .collect();
-                    let sr: f64 = s.iter().zip(&rr).map(|(a, b)| a * b).sum();
-                    if sr > 0.0 {
-                        for i in 0..nb {
-                            for j in 0..nb {
-                                b[i * nb + j] += -bs[i] * bs[j] / sbs + rr[i] * rr[j] / sr;
-                            }
-                        }
-                    }
-                }
+                // One implementation of the damped update for the dense and the partitioned
+                // BFGS (review S-14).
+                damped_bfgs(&mut self.bfgs.b, nb, &s, &y, &mut self.bfgs.initialized);
             }
         }
         self.bfgs.prev = Some((w, grad, vals));
