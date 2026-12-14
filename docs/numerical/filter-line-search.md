@@ -205,7 +205,9 @@ steps at rounding level, and the solve ended `line_search_failed`. Regression te
 `test_cycling.py::test_square_simulation_stops_when_feasible` (the frozen call).
 
 **Acceptable level (review R-07; IPOPT's "Solved To Acceptable Level").** An iterate is
-acceptable when E₀ ≤ 100 tol (IPOPT's default ratio `acceptable_tol` / `tol` = 1e-6 / 1e-8), the
+acceptable when E₀ ≤ max(1e-6, tol) (IPOPT's absolute default `acceptable_tol` = 1e-6; a multiple
+of tol, such as 100 tol, stopped `test_bspline.py` early while it was slowly leaving a saddle
+point at RTOL = 1e-6), the
 unscaled primal infeasibility ≤ 1e-2 (`acceptable_constr_viol_tol`) and the unscaled
 complementarity ≤ 1e-2 (`acceptable_compl_inf_tol`). The method stops with `acceptable` after 15
 acceptable iterations in a row (`acceptable_iter`), and a run that later ends in

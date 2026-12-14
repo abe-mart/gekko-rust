@@ -78,7 +78,7 @@ pub enum SolveStatus {
     /// Scaled optimality error ≤ tol.
     Converged,
     /// Solved to an acceptable level (filter method; IPOPT's "Solved To Acceptable Level",
-    /// review R-07): scaled error ≤ 100 tol, primal infeasibility and complementarity ≤ 1e-2,
+    /// review R-07): scaled error ≤ max(1e-6, tol), primal infeasibility and complementarity ≤ 1e-2,
     /// for 15 iterations in a row, or at the last such iterate after a later failure.
     Acceptable,
     /// `max_iter` reached.

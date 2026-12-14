@@ -60,12 +60,15 @@ objective, a linear term with no Hessian contribution, and solves:
 
 1. ρ starts at 10 × the inf-norm of the scaled objective gradient at the start, clamped to
    [10, 1000] (the objective scaling bounds that gradient by 100).
-2. After a converged solve, if every |w| ≤ 1e-8 the answer is returned (the message names the
-   final ρ). Otherwise ρ grows tenfold and the next solve starts from this answer.
+2. After a converged solve, if every |w| ≤ 5e-9 (half the 1e-8 slot tolerance) the answer is
+   returned (the message names the final ρ). Otherwise ρ grows tenfold and the next solve starts
+   from this answer. The margin matters at a biactive point, where w sits near μ / ρ: at ρ = 10
+   and the final μ = 1e-7 of tol = 1e-6 that is exactly 1e-8, and a test at 1e-8 itself was
+   decided by the last bit (min2 at p = 15 stopped 2.6e-4 from 15 or went on to 8e-5).
 3. A failed solve (a weight that is too small can leave the penalized problem unbounded) is
    restarted from the original point with ρ tenfold.
 4. After 6 weights, or when the iteration or time budget (shared by all rounds) runs out, a
-   converged answer whose slots are still above tolerance is reported as
+   converged answer whose slots are still above the 1e-8 tolerance is reported as
    `complementarity_failed`, never as a success.
 
 The reported objective and multipliers are those of the model; the penalty is left out. At an

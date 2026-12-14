@@ -49,9 +49,11 @@ const KAPPA_SOC: f64 = 0.99;
 const KAPPA_RESTO: f64 = 0.9;
 /// Relative primal step below which a rejected step at a feasible point is taken anyway.
 const STALL_STEP: f64 = 1e-12;
-// Acceptable level (IPOPT `acceptable_tol` = 100 × `tol` by its defaults 1e-6 / 1e-8,
-// `acceptable_iter`, `acceptable_constr_viol_tol`, `acceptable_compl_inf_tol`; review R-07).
-const ACCEPTABLE_TOL_FACTOR: f64 = 100.0;
+// Acceptable level (IPOPT `acceptable_tol`, `acceptable_iter`, `acceptable_constr_viol_tol`,
+// `acceptable_compl_inf_tol` at their defaults; review R-07). `acceptable_tol` is an absolute
+// 1e-6, not a multiple of `tol`: with GEKKO's RTOL = 1e-6 a multiple stopped slow escapes from
+// saddle points (test_bspline) early. It is never below `tol`.
+const ACCEPTABLE_TOL: f64 = 1e-6;
 const ACCEPTABLE_ITER: usize = 15;
 const ACCEPTABLE_CONSTR_VIOL: f64 = 1e-2;
 const ACCEPTABLE_COMPL: f64 = 1e-2;
@@ -98,6 +100,12 @@ const PENALTY_GROWTH: f64 = 10.0;
 const PENALTY_ROUNDS: usize = 6;
 /// A complementarity slot (`w = a · b`, or an elastic slot) counts as zero at or below this value.
 pub const PENALTY_SLOT_TOL: f64 = 1e-8;
+/// A round stops the loop early only when every slot is at or below this fraction of
+/// [`PENALTY_SLOT_TOL`]. At a biactive point the barrier keeps a slot near μ / ρ, which is
+/// exactly 1e-8 at ρ = 10 and the final μ = 1e-7 of the default tol = 1e-6, so a test at the
+/// tolerance itself was decided by rounding (min2 at p = 15 stopped at 2.6e-4 from 15 or went
+/// on to 8e-5, depending on the last bit).
+const PENALTY_SLOT_STOP: f64 = 0.5;
 
 /// The filter: forbidden regions `{θ ≥ θⱼ and φ ≥ φⱼ}` plus `θ ≥ θ_max` (W&B eq. 18–21).
 #[derive(Clone, Debug)]
@@ -550,7 +558,7 @@ fn run(
         }
         // ---- acceptable level (IPOPT; review R-07), not inside restoration ----
         if !resto {
-            let ok = e0 <= ACCEPTABLE_TOL_FACTOR * opts.tol
+            let ok = e0 <= ACCEPTABLE_TOL.max(opts.tol)
                 && inf_pr <= ACCEPTABLE_CONSTR_VIOL
                 && c0 / os <= ACCEPTABLE_COMPL;
             if ok {
@@ -1230,10 +1238,11 @@ pub(crate) fn penalty_rounds<R>(
         let last = round_no + 1 == PENALTY_ROUNDS
             || iterations >= opts.max_iter
             || matches!(r.status, SolveStatus::TimeLimit);
-        let met = r.status.is_success() && worst <= PENALTY_SLOT_TOL;
+        let met = r.status.is_success() && worst <= PENALTY_SLOT_STOP * PENALTY_SLOT_TOL;
+        let met_at_last = last && r.status.is_success() && worst <= PENALTY_SLOT_TOL;
         if met || last {
             r.log = log;
-            if met {
+            if met || met_at_last {
                 r.message = format!("{} (penalty weight {rho:.0e})", r.message);
             } else if r.status.is_success() {
                 r.status = SolveStatus::ComplementarityFailed;
