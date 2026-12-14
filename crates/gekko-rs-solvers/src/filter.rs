@@ -20,7 +20,7 @@ use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::ModelError;
 use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError, SparseLdlt};
 
-use crate::kkt::{Kkt, BACKWARD_ERROR_MAX};
+use crate::kkt::{Kkt, RESIDUAL_RATIO_MAX, RESIDUAL_RATIO_SINGULAR};
 
 use crate::ipm::{IterationRecord, LinearSolver, SolveOptions, SolveReport, SolveStatus};
 use crate::nlp::{ModelNlp, Nlp, RestorationNlp, RESTORATION_RHO};
@@ -49,6 +49,15 @@ const KAPPA_SOC: f64 = 0.99;
 const KAPPA_RESTO: f64 = 0.9;
 /// Relative primal step below which a rejected step at a feasible point is taken anyway.
 const STALL_STEP: f64 = 1e-12;
+// Acceptable level (IPOPT `acceptable_tol` = 100 × `tol` by its defaults 1e-6 / 1e-8,
+// `acceptable_iter`, `acceptable_constr_viol_tol`, `acceptable_compl_inf_tol`; review R-07).
+const ACCEPTABLE_TOL_FACTOR: f64 = 100.0;
+const ACCEPTABLE_ITER: usize = 15;
+const ACCEPTABLE_CONSTR_VIOL: f64 = 1e-2;
+const ACCEPTABLE_COMPL: f64 = 1e-2;
+/// Largest constraint violation at which a tiny step is taken without a line search (IPOPT
+/// `DetectTinyStep`).
+const TINY_STEP_MAX_VIOLATION: f64 = 1e-4;
 // Soft restoration (IPOPT options `soft_resto_pderror_reduction_factor`, `max_soft_resto_iters`,
 // documented defaults): before the restoration phase, try the fraction-to-boundary step if it
 // reduces the primal-dual error of the barrier problem.
@@ -160,6 +169,9 @@ enum Exit {
     Returned,
     LocallyInfeasible,
     RestorationFailed,
+    /// Stopped at an acceptable point (R-07): the acceptable test held for `ACCEPTABLE_ITER`
+    /// iterations in a row, or a later failure went back to the last acceptable iterate.
+    Acceptable,
 }
 
 /// Restoration mode: when to hand the point back to the original problem (W&B §3.3).
@@ -186,6 +198,7 @@ struct Ctx {
     restorations: usize,
 }
 
+#[derive(Clone)]
 struct Out {
     z: Vec<f64>,
     lambda: Vec<f64>,
@@ -196,6 +209,30 @@ struct Out {
     scaled_error: f64,
     inf_du: f64,
     compl: f64,
+    /// The last iterate that passed the acceptable test (top-level runs only).
+    acceptable: Option<Box<Out>>,
+}
+
+impl Out {
+    /// IPOPT's `RestoreAcceptablePoint` (review R-07): a run that fails after passing an
+    /// acceptable point ends there, as "solved to an acceptable level".
+    fn or_acceptable(mut self) -> Out {
+        let failed = matches!(
+            self.exit,
+            Exit::LineSearchFailed
+                | Exit::RegularizationFailed
+                | Exit::Diverged
+                | Exit::LinearSolverFailed(_)
+                | Exit::RestorationFailed
+        );
+        match self.acceptable.take() {
+            Some(mut a) if failed => {
+                a.exit = Exit::Acceptable;
+                *a
+            }
+            _ => self,
+        }
+    }
 }
 
 struct Ev {
@@ -420,6 +457,7 @@ fn run(
                 scaled_error: f64::INFINITY,
                 inf_du: f64::INFINITY,
                 compl: f64::INFINITY,
+                acceptable: None,
             });
         }
     };
@@ -430,6 +468,9 @@ fn run(
     let mut force_ls = false;
     let mut soft = 0usize;
     let mut dc_streak = 0usize;
+    let mut tiny_last = false;
+    let mut acc_count = 0usize;
+    let mut acc_point: Option<Box<Out>> = None;
     let dbg = std::env::var_os("GKDBG").is_some();
 
     loop {
@@ -488,6 +529,7 @@ fn run(
                     scaled_error: e0,
                     inf_du,
                     compl: c0,
+                    acceptable: acc_point.clone(),
                 }
             };
         }
@@ -506,6 +548,23 @@ fn run(
         if e0 <= opts.tol {
             return Ok(out!(Exit::Converged));
         }
+        // ---- acceptable level (IPOPT; review R-07), not inside restoration ----
+        if !resto {
+            let ok = e0 <= ACCEPTABLE_TOL_FACTOR * opts.tol
+                && inf_pr <= ACCEPTABLE_CONSTR_VIOL
+                && c0 / os <= ACCEPTABLE_COMPL;
+            if ok {
+                acc_count += 1;
+                acc_point = None;
+                let snap = out!(Exit::Acceptable);
+                if acc_count >= ACCEPTABLE_ITER {
+                    return Ok(snap);
+                }
+                acc_point = Some(Box::new(snap));
+            } else {
+                acc_count = 0;
+            }
+        }
         if ctx.iter >= opts.max_iter {
             return Ok(out!(Exit::MaxIterations));
         }
@@ -520,9 +579,14 @@ fn run(
         // The barrier parameter may go as low as the tolerance in scaled units, so that the
         // unscaled complementarity can reach `tol`.
         let mu_min = opts.tol * os.min(1.0) / 10.0;
-        while err(mu) <= KAPPA_EPS * mu && mu > mu_min {
+        // After a tiny step μ goes down once even if the barrier problem is not solved yet
+        // (IPOPT's `tiny_step_flag` in its monotone update; review S-03): the step is at the
+        // rounding level, so the barrier problem cannot be solved any better.
+        while (err(mu) <= KAPPA_EPS * mu || tiny_last) && mu > mu_min {
             mu = mu_min.max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
+            tiny_last = false;
         }
+        tiny_last = false;
         if mu != mu_old {
             filter.entries.clear();
             watchdog = None;
@@ -607,6 +671,7 @@ fn run(
             0.0
         };
         let mut attempt = 0;
+        let mut pretended = false;
         let mut sol: Vec<f64> = Vec::new();
         let factored = loop {
             let t0 = std::time::Instant::now();
@@ -625,9 +690,11 @@ fn run(
                 Err(err) => return Ok(out!(Exit::LinearSolverFailed(err.to_string()))),
             };
             // A factorization with the right inertia must also solve accurately: without
-            // pivoting the sparse LDLᵀ can meet tiny pivots and return a poor step silently. A
-            // backward error above BACKWARD_ERROR_MAX after refinement is handled like a
-            // singular matrix (IPOPT's `residual_ratio_singular` rule; review R-02).
+            // pivoting the sparse LDLᵀ can meet tiny pivots and return a poor step silently.
+            // As in IPOPT (`PDFullSpaceSolver`; review R-02, S-01): a residual ratio above
+            // RESIDUAL_RATIO_MAX after refinement is accepted if below RESIDUAL_RATIO_SINGULAR,
+            // and otherwise the matrix is treated as singular, once per iteration; if that did
+            // not help, the step is taken as it is.
             let mut singular = inr.zero > 0;
             if inr.positive == n && inr.negative == m && inr.zero == 0 {
                 sol = rhs_z
@@ -636,15 +703,22 @@ fn run(
                     .chain(e.g.iter().map(|v| -v))
                     .collect();
                 match kkt.solve(&mut sol) {
-                    Ok(be) if be <= BACKWARD_ERROR_MAX => {
+                    Ok(ratio)
+                        if ratio <= RESIDUAL_RATIO_MAX
+                            || ratio < RESIDUAL_RATIO_SINGULAR
+                            || pretended =>
+                    {
                         if dbg {
-                            eprintln!("solve backward error {be:.2e}");
+                            eprintln!("solve residual ratio {ratio:.2e}");
                         }
                         break true;
                     }
                     other => {
                         if dbg {
                             eprintln!("solve rejected: {other:?}");
+                        }
+                        if other.is_ok() {
+                            pretended = true;
                         }
                         singular = true;
                     }
@@ -756,10 +830,14 @@ fn run(
                 GAMMA_THETA
             };
         // Tiny step (IPOPT's `tiny_step_tol`): take it without a line search.
+        let theta_inf_ok = inf_pr <= TINY_STEP_MAX_VIOLATION;
         let rel_step = (0..n)
             .map(|k| dz[k].abs() / (1.0 + z[k].abs()))
             .fold(0.0, f64::max);
-        let tiny = rel_step <= 10.0 * f64::EPSILON;
+        // IPOPT's `DetectTinyStep` also requires a small constraint violation: a tiny step
+        // at an infeasible point may sit at a local minimizer of the infeasibility, where the
+        // line search and restoration must decide (review S-03).
+        let tiny = rel_step <= 10.0 * f64::EPSILON && theta_inf_ok;
         let mut alpha = a_max;
         let mut trials = 0;
         let full: Vec<f64> = z.iter().zip(dz).map(|(a, b)| a + alpha * b).collect();
@@ -776,6 +854,7 @@ fn run(
         };
         let tiny = tiny && full_ev.is_some();
         let watchdog_step = watchdog_wanted && full_ev.is_some();
+        let mut soc_step: Option<Vec<f64>> = None;
         let accepted: Option<(Vec<f64>, bool, Ev)> = if tiny {
             full_ev.take().map(|ev| (full.clone(), true, ev))
         } else if watchdog_step {
@@ -815,8 +894,10 @@ fn run(
                                 .copied()
                                 .chain(c_soc.iter().map(|v| -v))
                                 .collect();
-                            if kkt.solve(&mut s2).is_err() {
-                                break;
+                            // An inaccurate correction is not tried (review S-04).
+                            match kkt.solve(&mut s2) {
+                                Ok(ratio) if ratio < RESIDUAL_RATIO_SINGULAR => {}
+                                _ => break,
                             }
                             let dsoc = &s2[..n];
                             let a_soc = ftb(dsoc);
@@ -830,6 +911,7 @@ fn run(
                             if let Some(ftype) = accept(alpha, ths, phs, &filter) {
                                 if let Ok(ev) = eval(nlp, &zs) {
                                     alpha = a_soc;
+                                    soc_step = Some(s2);
                                     break 'ls Some((zs, ftype, ev));
                                 }
                                 break;
@@ -1001,6 +1083,36 @@ fn run(
         }
 
         // ---- update (W&B eq. 14) ----
+        // After an accepted second-order correction every component moves along the SOC
+        // solution, as in IPOPT's `TrySecondOrderCorrection` (review R-06): λ by its λ part,
+        // the bound multipliers by the step their complementarity gives for the SOC primal step,
+        // with a fraction-to-boundary dual step length of their own.
+        let (dl, dvl, dvu, a_du) = match &soc_step {
+            None => (dl.to_vec(), dvl, dvu, a_du),
+            Some(s2) => {
+                let (ds, dls) = s2.split_at(n);
+                let mut dvl_s = vec![0.0; n];
+                let mut dvu_s = vec![0.0; n];
+                let mut a: f64 = 1.0;
+                for k in 0..n {
+                    if has_lo[k] {
+                        let s = z[k] - lo[k];
+                        dvl_s[k] = mu / s - vl[k] - vl[k] / s * ds[k];
+                        if dvl_s[k] < 0.0 {
+                            a = a.min(-tau * vl[k] / dvl_s[k]);
+                        }
+                    }
+                    if has_hi[k] {
+                        let s = hi[k] - z[k];
+                        dvu_s[k] = mu / s - vu[k] + vu[k] / s * ds[k];
+                        if dvu_s[k] < 0.0 {
+                            a = a.min(-tau * vu[k] / dvu_s[k]);
+                        }
+                    }
+                }
+                (dls.to_vec(), dvl_s, dvu_s, a)
+            }
+        };
         z = zt;
         for r in 0..m {
             lambda[r] += alpha * dl[r];
@@ -1018,6 +1130,7 @@ fn run(
             }
         }
         last = (alpha, a_du, trials, dw);
+        tiny_last = tiny;
         ctx.iter += 1;
         local_iter += 1;
         e = et;
@@ -1196,9 +1309,10 @@ pub fn solve_nlp(
         vu,
         mu: MU0,
     };
-    let o = run(nlp, st, opts, &mut ctx, None)?;
+    let o = run(nlp, st, opts, &mut ctx, None)?.or_acceptable();
     let status = match o.exit {
         Exit::Converged => SolveStatus::Converged,
+        Exit::Acceptable => SolveStatus::Acceptable,
         Exit::MaxIterations => SolveStatus::MaxIterations,
         Exit::TimeLimit => SolveStatus::TimeLimit,
         Exit::LineSearchFailed => SolveStatus::LineSearchFailed,
@@ -1306,10 +1420,11 @@ fn solve_once(
         vu,
         mu: MU0,
     };
-    let o = run(&mut nlp, st, opts, &mut ctx, None)?;
+    let o = run(&mut nlp, st, opts, &mut ctx, None)?.or_acceptable();
     let iter = ctx.iter;
     let status = match o.exit {
         Exit::Converged => SolveStatus::Converged,
+        Exit::Acceptable => SolveStatus::Acceptable,
         Exit::MaxIterations => SolveStatus::MaxIterations,
         Exit::TimeLimit => SolveStatus::TimeLimit,
         Exit::LineSearchFailed => SolveStatus::LineSearchFailed,
@@ -1348,6 +1463,10 @@ fn solve_once(
         SolveStatus::Converged => {
             format!("converged in {iter} iterations ({resto} restoration phases)")
         }
+        SolveStatus::Acceptable => format!(
+            "solved to an acceptable level in {iter} iterations ({resto} restoration phases; scaled error {:.3e})",
+            o.scaled_error
+        ),
         SolveStatus::MaxIterations => format!("maximum iterations ({iter}) reached"),
         SolveStatus::TimeLimit => "time limit reached".into(),
         SolveStatus::LineSearchFailed => format!(

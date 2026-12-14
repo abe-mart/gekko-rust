@@ -71,11 +71,16 @@ impl Default for SolveOptions {
     }
 }
 
-/// How the solve ended. Only [`SolveStatus::Converged`] is a success.
+/// How the solve ended. [`SolveStatus::Converged`] and [`SolveStatus::Acceptable`] are
+/// successes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SolveStatus {
     /// Scaled optimality error ≤ tol.
     Converged,
+    /// Solved to an acceptable level (filter method; IPOPT's "Solved To Acceptable Level",
+    /// review R-07): scaled error ≤ 100 tol, primal infeasibility and complementarity ≤ 1e-2,
+    /// for 15 iterations in a row, or at the last such iterate after a later failure.
+    Acceptable,
     /// `max_iter` reached.
     MaxIterations,
     /// `max_time` reached.
@@ -100,9 +105,9 @@ pub enum SolveStatus {
 }
 
 impl SolveStatus {
-    /// True for [`SolveStatus::Converged`].
+    /// True for [`SolveStatus::Converged`] and [`SolveStatus::Acceptable`].
     pub fn is_success(&self) -> bool {
-        matches!(self, SolveStatus::Converged)
+        matches!(self, SolveStatus::Converged | SolveStatus::Acceptable)
     }
 }
 
@@ -949,6 +954,7 @@ fn finish(
     }
     let message = match &status {
         SolveStatus::Converged => format!("converged in {iter} iterations"),
+        SolveStatus::Acceptable => format!("solved to an acceptable level in {iter} iterations"),
         SolveStatus::MaxIterations => format!("maximum iterations ({iter}) reached"),
         SolveStatus::TimeLimit => "time limit reached".into(),
         SolveStatus::LineSearchFailed => format!(

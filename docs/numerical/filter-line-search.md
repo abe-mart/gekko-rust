@@ -55,6 +55,17 @@ Bunch–Kaufman's pivot order and destroyed the band structure the dense code ex
 Both deviations come from `Global_Optimization.ipynb`, where all failures but one ended in
 `regularization_failed` before them.
 
+**Solve accuracy (review R-02, S-01; IPOPT `PDFullSpaceSolver`).** Every solve with a factorization
+of the right inertia is checked by IPOPT's residual ratio
+`‖b − K x‖∞ / (min(‖x‖∞, 1e6 ‖b‖∞) + ‖b‖∞)` against the unscaled `K`, after at least one step of
+iterative refinement (`min_refinement_steps` = 1, at most 10, stopping when the ratio no longer
+drops). The ratio has no `‖K‖` factor: the earlier normwise backward error divided by `‖K‖∞`, which
+the barrier terms (1e8–1e12 near convergence) made so large that a residual the size of `b` passed.
+A ratio ≤ 1e-10 (`residual_ratio_max`) is accurate; up to 1e-5 (`residual_ratio_singular`) the step
+is accepted as it is; above that the matrix is treated as singular once per iteration (δc, then δw
+as above), and if that does not help the step is taken as it is. A second-order correction whose
+solve has a ratio above 1e-5 is not tried (S-04).
+
 ## 4. Filter line search (W&B §2.3–2.4)
 
 θ(z) = ‖g(z)‖₁, φ_μ(z) = f(z) − μ Σ ln(bound distances). θ_max = 1e4 max(1, θ₀),
@@ -75,10 +86,16 @@ evaluated (domain error) is treated as rejected.
 
 **Second-order correction (W&B §2.4):** when the first trial is rejected and θ_t ≥ θ, up to four
 corrections reuse the factorization, each tested with the same rules and the original α; the
-loop stops when θ does not drop by κ_soc = 0.99.
+loop stops when θ does not drop by κ_soc = 0.99. After an accepted correction every component
+moves along the correction's solution, as in IPOPT's `TrySecondOrderCorrection` (review R-06): λ by
+its λ part with the primal step length, and the bound multipliers by the step their
+complementarity gives for the corrected primal step, with their own fraction-to-boundary length.
 
-**Tiny steps:** if |dzᵢ| ≤ 10 ε (1 + |zᵢ|) for all i, the step is taken without a line search
-(as IPOPT's `tiny_step_tol`).
+**Tiny steps:** if |dzᵢ| ≤ 10 ε (1 + |zᵢ|) for all i and the primal infeasibility is at most 1e-4,
+the step is taken without a line search, and μ is decreased once at the next iteration even if the
+barrier problem is not solved to κ_ε μ (IPOPT's `DetectTinyStep` and the `tiny_step_flag` of its
+monotone μ update; review S-03). At a larger infeasibility the point may be a local minimizer of the
+infeasibility, so the line search and the restoration phase decide.
 
 **Roundoff stall (deviation 4).** When the line search fails (α < α_min) at a point with
 primal infeasibility ≤ tol and the step satisfies max |dzᵢ| / (1 + |zᵢ|) ≤ 1e-12, the full step is
@@ -187,9 +204,19 @@ call 5: the point was feasible to 2e-10 after two iterations, but a dual infeasi
 steps at rounding level, and the solve ended `line_search_failed`. Regression test:
 `test_cycling.py::test_square_simulation_stops_when_feasible` (the frozen call).
 
+**Acceptable level (review R-07; IPOPT's "Solved To Acceptable Level").** An iterate is
+acceptable when E₀ ≤ 100 tol (IPOPT's default ratio `acceptable_tol` / `tol` = 1e-6 / 1e-8), the
+unscaled primal infeasibility ≤ 1e-2 (`acceptable_constr_viol_tol`) and the unscaled
+complementarity ≤ 1e-2 (`acceptable_compl_inf_tol`). The method stops with `acceptable` after 15
+acceptable iterations in a row (`acceptable_iter`), and a run that later ends in
+`line_search_failed`, `restoration_failed`, `regularization_failed`, `diverged` or
+`linear_solver_failed` returns the last acceptable iterate instead, also as `acceptable` (IPOPT's
+`RestoreAcceptablePoint`). Iterations inside the restoration phase are never acceptable.
+
 | Status | Meaning | Success |
 |---|---|---|
 | `converged` | E₀ ≤ tol, or a square system whose line search fails once it is feasible | yes |
+| `acceptable` | the acceptable test above held for 15 iterations, or at the last acceptable iterate before a failure | yes |
 | `max_iterations`, `time_limit` | limits | no |
 | `locally_infeasible` | restoration converged to an infeasible point (§5) | no |
 | `restoration_failed` | restoration could not make progress | no |
