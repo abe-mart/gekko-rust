@@ -104,19 +104,20 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 |---|---|---|
 | match | 21 | 18 |
 | reference objective lower | 2 | 2 |
+| rust fails, reference solves | 1 | 1 |
 | rust objective lower | 1 | 2 |
-| same objective, other point | 13 | 12 |
+| same objective, other point | 12 | 11 |
 | **total** | 37 | 34 |
 
-**Against `local` IMODE 6 references:** 34/37 agree; **35/37 are as good or better**.
+**Against `local` IMODE 6 references:** 33/37 agree; **34/37 are as good or better**.
 
-**Against `remote` IMODE 6 references:** 30/34 agree; **32/34 are as good or better**.
+**Against `remote` IMODE 6 references:** 29/34 agree; **31/34 are as good or better**.
 
 | Model | Grid | Rust status (iterations) | Rust objective | local verdict | local objective | local x err | remote verdict | remote objective | remote x err |
 |---|---|---|---|---|---|---|---|---|---|
 | e2e/benchmark2_test.py#00c154e60634 | 101 pts, NODES 4, CV_TYPE 1 | converged (24) | 0.120031 | same objective, other point | 0.12003 | 1.7e-01 (p1[72]) | same objective, other point | 0.12003 | 1.7e-01 (p1[72]) |
 | docs/gekko_examples.ipynb#091da6ea59bd | 501 pts, NODES 3, CV_TYPE 1 | converged (18) | -106906 | match | -106906 | 2.5e-06 (p1[347]) | match | -106906 | 2.5e-06 (p1[347]) |
-| examples/Energy_Dispatch.ipynb#2858d03774f2 | 101 pts, NODES 2, CV_TYPE 1 | converged (91) | 1003.47 | same objective, other point | 1003.48 | 2.5e-04 (p4[48]) | same objective, other point | 1003.48 | 2.5e-04 (p4[48]) |
+| examples/Energy_Dispatch.ipynb#2858d03774f2 | 101 pts, NODES 2, CV_TYPE 1 | converged (90) | 1003.47 | same objective, other point | 1003.48 | 2.5e-04 (p4[48]) | same objective, other point | 1003.48 | 2.5e-04 (p4[48]) |
 | e2e/benchmark4_test.py#3b3005c26ece | 101 pts, NODES 2, CV_TYPE 1 | converged (11) | 0.177965 | match | 0.177955 | 9.2e-06 (v2[76]) | match | 0.177955 | 9.2e-06 (v2[76]) |
 | examples/Energy_Dispatch.ipynb#3eb45e96670a | 101 pts, NODES 2, CV_TYPE 1 | converged (51) | 356.267 | match | 356.265 | 7.6e-06 (p3[26]) | match | 356.265 | 2.0e-06 (p3[26]) |
 | examples/Energy_Dispatch.ipynb#42627d00b1ad | 101 pts, NODES 2, CV_TYPE 1 | converged (128) | 210818 | match | 210818 | 3.8e-07 (p2[59]) | rust objective lower | 221804 | 2.8e+00 (p2[50]) |
@@ -132,7 +133,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | examples/stochastic_mpc.py#8984901e6761 | 41 pts, NODES 2, CV_TYPE 2 | converged (28) | 1.11447e+06 | match | 1.11447e+06 | 4.7e-08 (p1[11]) | match | 1.11447e+06 | 4.7e-08 (p1[11]) |
 | examples/gekko_18examples.ipynb#8bb09f977e60 | 501 pts, NODES 3, CV_TYPE 1 | converged (18) | -106906 | match | -106906 | 2.5e-06 (p1[347]) | match | -106906 | 2.5e-06 (p1[347]) |
 | examples/Energy_Dispatch.ipynb#942643c797c9 | 101 pts, NODES 2, CV_TYPE 1 | converged (32) | 76.2079 | reference objective lower | 76.2068 | 2.0e-05 (p2[50]) | reference objective lower | 76.2068 | 2.0e-05 (p2[50]) |
-| examples/benchmark_Bryson_Denham.ipynb#9a21f55bb849 | 101 pts, NODES 2, CV_TYPE 1 | converged (180) | 4.00796 | same objective, other point | 4.00796 | 2.8e-03 (v3[68]) | same objective, other point | 4.00796 | 2.8e-03 (v3[68]) |
+| examples/benchmark_Bryson_Denham.ipynb#9a21f55bb849 | 101 pts, NODES 2, CV_TYPE 1 | max_iterations (250) | 240.528 | rust fails, reference solves |  |  | rust fails, reference solves |  |  |
 | docs/gekko_examples.ipynb#a3ee8b55311d | 101 pts, NODES 2, CV_TYPE 1 | converged (14) | 0.161705 | same objective, other point | 0.1617 | 2.0e-01 (v3[51]) | same objective, other point | 0.1617 | 2.0e-01 (v3[51]) |
 | examples/Energy_Dispatch.ipynb#a4847b70160f | 101 pts, NODES 3, CV_TYPE 1 | converged (17) | 2045.22 | match | 2045.22 | 3.1e-09 (v2[52]) | match | 2045.22 | 3.1e-09 (v2[52]) |
 | e2e/benchmark3_test.py#ad0496343dd4 | 101 pts, NODES 2, CV_TYPE 1 | converged (16) | -0.570855 | same objective, other point | -0.570855 | 4.7e-04 (v3[96]) | same objective, other point | -0.570855 | 4.7e-04 (v3[96]) |
@@ -146,7 +147,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | examples/gekko_18examples.ipynb#e996d6040aed | 41 pts, NODES 2, CV_TYPE 2 | converged (14) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
 | examples/gekko_18examples.ipynb#ea89e61e8762 | 501 pts, NODES 2, CV_TYPE 1 | converged (28) | 2158.13 | same objective, other point | 2158.13 | 1.4e-02 (p3[101]) | same objective, other point | 2158.13 | 1.4e-02 (p3[101]) |
 | docs/gekko_examples.ipynb#ec4ab8b59e11 | 501 pts, NODES 2, CV_TYPE 1 | converged (28) | 2158.13 | same objective, other point | 2158.13 | 1.4e-02 (p3[101]) | same objective, other point | 2158.13 | 1.4e-02 (p3[101]) |
-| examples/mpc_nonlinear.py#edf3485c60b6 | 9 pts, NODES 2, CV_TYPE 1 | converged (22) | 8.83007e-06 | match | -4.55271e-07 | 1.5e-11 (p1[3]) | match | -4.55271e-07 | 1.5e-11 (p1[3]) |
+| examples/mpc_nonlinear.py#edf3485c60b6 | 9 pts, NODES 2, CV_TYPE 1 | converged (23) | 8.69152e-06 | match | -4.55271e-07 | 1.6e-11 (p1[3]) | match | -4.55271e-07 | 1.6e-11 (p1[3]) |
 | examples/exam_2016_2.py#efa29e8c3181 | 101 pts, NODES 3, CV_TYPE 1 | converged (16) | 35.687 | same objective, other point | 35.6871 | 1.1e-01 (v1[56]) | same objective, other point | 35.6871 | 1.1e-01 (v1[56]) |
 | examples/mpc_example.py#f10098ac66ee | 50 pts, NODES 2, CV_TYPE 1 | converged (31) | 70.8252 | match | 70.8252 | 9.6e-05 (v3[13]) | match | 70.8252 | 9.4e-05 (v3[13]) |
 | examples/hw_pendulum.py#f7245cd13800 | 71 pts, NODES 2, CV_TYPE 1 | converged (1) | 0.00167546 | match | 0.00167546 | 4.5e-12 (v1[22]) | match | 0.00167546 | 4.5e-12 (v1[22]) |
@@ -365,7 +366,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | corpus | examples/test_function.py#6aa8bcf814e1 | match | 2.35152 | IPOPT (v3.14) | match | 2.35152 | IPOPT (v3.14.20) | 2.35152 | 3.0e-08 | 3.0e-08 |
 | corpus | examples/test_hs071.py#56ae7aea5c37 | match | 17.014 | IPOPT (v3.14) | match | 17.014 | IPOPT (v3.14.20) | 17.014 | 2.0e-08 | 1.7e-08 |
 | corpus | examples/test_if3.py#2e23608d32f6 | match | 0 | APOPT (v1.0) | match | 0 | APOPT (v1.0) | -0 | 0.0e+00 | 0.0e+00 |
-| corpus | examples/test_matrix.py#2f544669a376 | match | 5 | IPOPT (v3.14) | match | 5 | IPOPT (v3.14.20) | 5 | 3.0e-16 | 2.4e-12 |
+| corpus | examples/test_matrix.py#2f544669a376 | match | 5 | IPOPT (v3.14) | match | 5 | IPOPT (v3.14.20) | 5 | 0.0e+00 | 2.4e-12 |
 | corpus | examples/test_mixer.py#b95c44383f18 | blocked: model.compounds, obj.unknown | | | | | | | | |
 | corpus | examples/test_pwl.py#f3133ed828c0 | reference point fails KKT (rust lower) | 5.5 | APOPT (v1.0) | reference point fails KKT (rust lower) | 5.5 | APOPT (v1.0) | -0 | 8.5e-01 | 0.0e+00 |
 | corpus | examples/test_sigmoid.py#63ccff8f08b9 | match | 0 | IPOPT (v3.14) | match | 0 | IPOPT (v3.14.20) | 0 | 0.0e+00 | 6.1e-12 |
