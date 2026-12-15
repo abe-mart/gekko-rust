@@ -34,11 +34,14 @@ primal and bound-multiplier steps, λ ← λ + α dλ, κ_Σ = 1e10 safeguard, a
 optimality error E₀ ≤ tol (s_max = 100) as the only success test.
 
 The sparse least-squares system [I, Jᵀ; J, −1e-10] for λ₀ (and for the later λ resets) is analyzed
-once per run with the KKT matrix's elimination order: its pattern is a subset of the KKT pattern,
-and it is quasi-definite, so any order is stable. Ordering its own pattern with minimum degree took
-22 s of a 37 s solve on a transcribed chain model with n + m = 128 400 (without the Hessian block,
-eliminating the identity rows first builds large constraint cliques); with the KKT order the solve
-takes 15 s to the same objective (review O-10).
+once per run, first with the KKT matrix's elimination order (its pattern is a subset of the KKT
+pattern). Ordering its own pattern with minimum degree took 22 s of a 37 s solve on a transcribed
+chain model with n + m = 128 400; with the KKT order the solve takes 11–15 s to the same objective
+(review O-10). The matrix is quasi-definite, but in floating point the KKT order can eliminate a
+constraint row before the variables it couples and meet a pivot of about −1e-10: on
+benchmark_jennings_test (IMODE 6) the estimate was then rejected, λ₀ fell back to 0 and the solve
+took 91 iterations instead of 23. So an estimate that fails or exceeds 1e3 with the KKT order is
+recomputed with the pattern's own minimum-degree order, which is kept for the rest of the run.
 
 ## 3. Inertia correction (W&B §3.1) and KKT scaling
 

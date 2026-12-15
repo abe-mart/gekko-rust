@@ -356,10 +356,20 @@ fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
 }
 
 /// The sparse factorization of the least-squares multiplier system, analyzed on first use.
+///
+/// It is first analyzed with the KKT matrix's elimination order (`shared`). The matrix is
+/// quasi-definite, so that order is stable in exact arithmetic, but with the −LS_REG = −1e-10
+/// constraint diagonal a constraint row eliminated before the variables it couples meets a pivot
+/// of about −1e-10: measured on benchmark_jennings_test (IMODE 6) the estimate was rejected,
+/// λ₀ fell back to 0 and the solve took 91 iterations instead of 23. So an estimate that fails
+/// with the shared order is recomputed with the pattern's own minimum-degree order, which is then
+/// kept for the run (the same factorization as before review O-10).
 struct LsFactor {
     /// Elimination order to analyze with (the KKT's), or `None` to order the pattern itself.
     order: Option<Vec<usize>>,
     f: Option<SparseLdlt>,
+    /// `f` was analyzed with the KKT's order.
+    shared: bool,
 }
 
 impl LsFactor {
@@ -367,6 +377,7 @@ impl LsFactor {
         Self {
             order: order.map(<[usize]>::to_vec),
             f: None,
+            shared: false,
         }
     }
 
@@ -374,15 +385,45 @@ impl LsFactor {
     fn analyzed(&mut self, dim: usize, coords: &[(usize, usize)]) -> Option<&mut SparseLdlt> {
         if self.f.is_none() {
             let f = match self.order.take() {
-                // The matrix is quasi-definite (I and −LS_REG on the diagonal), so every
-                // order is stable and the KKT's serves.
-                Some(p) if p.len() == dim => SparseLdlt::analyze_ordered(dim, coords, p),
-                _ => SparseLdlt::analyze(dim, coords),
+                Some(p) if p.len() == dim => {
+                    self.shared = true;
+                    SparseLdlt::analyze_ordered(dim, coords, p)
+                }
+                _ => {
+                    self.shared = false;
+                    SparseLdlt::analyze(dim, coords)
+                }
             };
             self.f = Some(f.ok()?);
         }
         self.f.as_mut()
     }
+
+    /// Drop a shared-order analysis (or a failed attempt at one) so that the next call orders
+    /// the pattern itself. Returns whether there was one.
+    fn unshare(&mut self) -> bool {
+        if self.shared {
+            self.f = None;
+            self.shared = false;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Solve the least-squares system with `f`: `None` if the factor has zero pivots (review O-07:
+/// such a factor is only good for its inertia, and its solve gave wrong but bounded multipliers
+/// that passed the LAMBDA_MAX filter) or the residual is not small.
+fn ls_solve(f: &mut SparseLdlt, vals: &[f64], b: &[f64]) -> Option<Vec<f64>> {
+    if f.factor(vals).ok()?.zero > 0 {
+        return None;
+    }
+    let mut x = b.to_vec();
+    f.solve(&mut x, 3).ok()?;
+    let inf = |v: &[f64]| v.iter().fold(0.0f64, |a, x| a.max(x.abs()));
+    let r: Vec<f64> = b.iter().zip(f.mul(&x)).map(|(a, c)| a - c).collect();
+    (inf(&r) <= 1e-8 * (inf(b) + inf(&x))).then_some(x)
 }
 
 /// Least-squares constraint multipliers (W&B §3.6, eq. 36).
@@ -425,18 +466,21 @@ fn ls_multipliers(
             .chain(e.jac.iter().copied())
             .chain(std::iter::repeat(-LS_REG).take(m))
             .collect();
-        let f = ls.analyzed(n + m, &coords)?;
-        // A factor with zero pivots is only good for its inertia (review O-07): without this
-        // check its solve gave wrong but bounded multipliers that passed the LAMBDA_MAX filter.
-        if f.factor(&vals).ok()?.zero > 0 {
-            return None;
-        }
-        let b = rhs.clone();
-        f.solve(&mut rhs, 3).ok()?;
-        let inf = |v: &[f64]| v.iter().fold(0.0f64, |a, x| a.max(x.abs()));
-        let r: Vec<f64> = b.iter().zip(f.mul(&rhs)).map(|(a, c)| a - c).collect();
-        if inf(&r) > 1e-8 * (inf(&b) + inf(&rhs)) {
-            return None;
+        loop {
+            let x = match ls.analyzed(n + m, &coords) {
+                Some(f) => ls_solve(f, &vals, &rhs),
+                None => None,
+            };
+            // With the shared order, an estimate that would be discarded (failed, or above
+            // LAMBDA_MAX) is retried with the pattern's own order (see `LsFactor`).
+            let usable = x
+                .as_ref()
+                .is_some_and(|x| x[n..].iter().all(|v| v.abs() <= LAMBDA_MAX));
+            if !usable && ls.unshare() {
+                continue;
+            }
+            rhs = x?;
+            break;
         }
     }
     let lam = rhs.split_off(n);
