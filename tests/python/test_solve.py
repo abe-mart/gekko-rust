@@ -294,8 +294,12 @@ def test_restoration_solves_where_interim_stalls(no_apmonitor, ext, capsys):
     out = capsys.readouterr().out
     assert "filter method" in out
     assert m.options.APPSTATUS == 1
-    assert math.isclose(m.options.OBJFCNVAL, 951.0, rel_tol=1e-7)
-    assert [round(v.value[0], 5) for v in x] == [7.0, 0.0, 0.0]
+    # APMonitor ends at (7, 0, 0), f = 951; the adaptive barrier update reaches the better local
+    # minimum (0, 0, 8), f = 936 (review N-14). Either is a local minimum.
+    point = [round(v.value[0], 5) for v in x]
+    assert (
+        math.isclose(m.options.OBJFCNVAL, 951.0, rel_tol=1e-7) and point == [7.0, 0.0, 0.0]
+    ) or (math.isclose(m.options.OBJFCNVAL, 936.0, rel_tol=1e-7) and point == [0.0, 0.0, 8.0])
     assert all("restoration" in r for r in m._rust_result.log)
     no_apmonitor.assert_clean(m)
     m2 = _m()

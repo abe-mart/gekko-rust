@@ -31,6 +31,21 @@ pub struct SolveOptions {
     pub algorithm: Algorithm,
     /// KKT factorization of the filter method (default: dense up to n + m = 50, else sparse).
     pub linear_solver: LinearSolver,
+    /// Barrier parameter update of the filter method (default: adaptive, as APMonitor's IPOPT).
+    pub mu_strategy: MuStrategy,
+}
+
+/// Barrier parameter update of the filter method (IPOPT option `mu_strategy`;
+/// `docs/numerical/filter-line-search.md` §2.1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MuStrategy {
+    /// IPOPT's adaptive strategy (Nocedal, Wächter & Waltz 2009): μ from the quality-function
+    /// oracle each iteration, with the objective/constraint filter switching to the monotone
+    /// rule when progress stalls. APMonitor runs IPOPT with this strategy (review N-14).
+    #[default]
+    Adaptive,
+    /// Fiacco–McCormick monotone decrease (W&B 2006 eq. 7).
+    Monotone,
 }
 
 /// KKT factorization backend of the filter method (ADR-0007).
@@ -67,6 +82,7 @@ impl Default for SolveOptions {
             log: true,
             algorithm: Algorithm::Filter,
             linear_solver: LinearSolver::Auto,
+            mu_strategy: MuStrategy::Adaptive,
         }
     }
 }

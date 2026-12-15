@@ -710,3 +710,31 @@ def test_sensitivity_rejected_in_dynamic_modes(no_apmonitor, ext):
         gekko_rust.solve(m, disp=False)
     assert "opt.sensitivity" in [d["feature"] for d in ei.value.diagnostics]
     no_apmonitor.assert_clean(m)
+
+
+def test_imode6_bryson_denham_converges_like_apmonitor(no_apmonitor, ext):
+    # examples/benchmark_Bryson_Denham.ipynb: APMonitor's IPOPT (adaptive μ) reaches 4.00795716
+    # in 21 iterations. The monotone barrier update needed 180 iterations and two restorations,
+    # and stopped at MAX_ITER once κ_d was added (review N-14).
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 1, 101)
+    x1 = m.Var(0, ub=1 / 9)
+    x2 = m.Var(1)
+    u = m.Var(-6)
+    x3 = m.Var(0)
+    p = np.zeros(101)
+    p[-1] = 1
+    final = m.Param(p)
+    m.Equation(x1.dt() == x2)
+    m.Equation(x2.dt() == u)
+    m.Equation(x3.dt() == u**2)
+    m.Minimize(final * 1e5 * x1**2)
+    m.Minimize(final * 1e5 * (x2 + 1) ** 2)
+    m.Minimize(final * 0.5 * x3)
+    m.options.IMODE = 6
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert m.options.OBJFCNVAL == pytest.approx(4.00795716, abs=1e-5)
+    assert m._rust_result.iterations <= 60
+    no_apmonitor.assert_clean(m)

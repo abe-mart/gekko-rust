@@ -22,7 +22,7 @@ use gekko_rs_solvers::shooting::{simulate_shooting, solve_bvp, Shooting, Shootin
 use gekko_rs_solvers::shooting_ocp::{
     solve_shooting, HessianMode, InputSource, OcpLayout, ShootingOcp,
 };
-use gekko_rs_solvers::{Algorithm, LinearSolver, SolveOptions, SolveStatus};
+use gekko_rs_solvers::{Algorithm, LinearSolver, MuStrategy, SolveOptions, SolveStatus};
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -1228,8 +1228,9 @@ impl PyCompiledModel {
     /// `lambda`, `z_lower`, `z_upper`, `intermediates`, `iterations`, the final primal/dual
     /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
     /// stored initial point is used unless `x` is given. Never raises on a solver failure: the
-    /// caller decides (the GEKKO adapter raises when `debug >= 1`).
-    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true, algorithm="filter", linear_solver="auto"))]
+    /// caller decides (the GEKKO adapter raises when `debug >= 1`). `mu_strategy` is `"adaptive"`
+    /// (IPOPT's adaptive barrier update, as APMonitor runs it) or `"monotone"`.
+    #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true, algorithm="filter", linear_solver="auto", mu_strategy="adaptive"))]
     #[allow(clippy::too_many_arguments)]
     fn solve<'py>(
         &self,
@@ -1242,6 +1243,7 @@ impl PyCompiledModel {
         log: bool,
         algorithm: &str,
         linear_solver: &str,
+        mu_strategy: &str,
     ) -> PyResult<Bound<'py, PyDict>> {
         guarded(|| {
             let (x, p) = self.point(x, p);
@@ -1277,6 +1279,15 @@ impl PyCompiledModel {
                     )))
                 }
             };
+            let mu_strategy = match mu_strategy {
+                "adaptive" => MuStrategy::Adaptive,
+                "monotone" => MuStrategy::Monotone,
+                other => {
+                    return Err(PyValueError::new_err(format!(
+                        "mu_strategy must be 'adaptive' or 'monotone', got {other:?}"
+                    )))
+                }
+            };
             if let Some(plan) = &self.shooting {
                 return self.shoot(py, plan, &x, &p, tol, max_time);
             }
@@ -1287,6 +1298,7 @@ impl PyCompiledModel {
                 log,
                 algorithm,
                 linear_solver,
+                mu_strategy,
             };
             let mut stats = None;
             let mut costates: Vec<Vec<f64>> = Vec::new();

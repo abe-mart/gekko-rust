@@ -30,7 +30,7 @@ pub mod shooting;
 pub mod shooting_ocp;
 
 pub use ipm::{
-    solve, solve_from, Algorithm, IterationRecord, LinearSolver, SolveOptions, SolveReport,
-    SolveStatus,
+    solve, solve_from, Algorithm, IterationRecord, LinearSolver, MuStrategy, SolveOptions,
+    SolveReport, SolveStatus,
 };
 pub use nlp::{ModelNlp, Nlp, RestorationNlp};

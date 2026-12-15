@@ -22,7 +22,9 @@ use gekko_rs_linalg::{DenseMatrix, Ldlt, LinalgError, SparseLdlt};
 
 use crate::kkt::{Kkt, RESIDUAL_RATIO_MAX, RESIDUAL_RATIO_SINGULAR};
 
-use crate::ipm::{IterationRecord, LinearSolver, SolveOptions, SolveReport, SolveStatus};
+use crate::ipm::{
+    IterationRecord, LinearSolver, MuStrategy, SolveOptions, SolveReport, SolveStatus,
+};
 use crate::nlp::{ModelNlp, Nlp, RestorationNlp, RESTORATION_RHO};
 
 // Barrier and step (W&B 2006 §3, same values as the interim method).
@@ -45,6 +47,29 @@ const KAPPA_D: f64 = 1e-5;
 /// the reference value is rejected (IPOPT `obj_max_inc`, `FilterLSAcceptor`): the filter would
 /// otherwise accept h-type steps that blow the objective up while θ falls (review N-02).
 const OBJ_MAX_INC: f64 = 5.0;
+// Adaptive barrier update (IPOPT `mu_strategy adaptive` with its defaults: `mu_oracle
+// quality-function`, `fixed_mu_oracle average_compl`, `adaptive_mu_globalization
+// obj-constr-filter`; Nocedal, Wächter & Waltz, SIAM J. Optim. 19 (2009) 1674–1693; review N-14).
+/// μ never exceeds this multiple of the average complementarity at the first iterate (`mu_max_fact`).
+const MU_MAX_FACT: f64 = 1e3;
+/// Floor of μ in the free mode (`mu_min`), lowered further for a tight tolerance.
+const MU_MIN_FREE: f64 = 1e-11;
+/// Complementarity tolerance of IPOPT (`compl_inf_tol`), which also bounds `mu_min`.
+const COMPL_INF_TOL: f64 = 1e-4;
+/// Range of the centering parameter σ = μ / (average complementarity) (`sigma_min`, `sigma_max`).
+const SIGMA_MIN: f64 = 1e-6;
+const SIGMA_MAX: f64 = 100.0;
+/// Golden-section search for σ (`quality_function_max_section_steps`,
+/// `quality_function_section_sigma_tol`).
+const QF_SECTION_STEPS: usize = 8;
+const QF_SIGMA_TOL: f64 = 1e-2;
+/// Margin of the objective/constraint filter that decides whether the free mode makes progress
+/// (`filter_margin_fact`, `filter_max_margin`).
+const MU_FILTER_MARGIN_FACT: f64 = 1e-5;
+const MU_FILTER_MAX_MARGIN: f64 = 1.0;
+/// μ on entering the monotone mode, relative to the average complementarity
+/// (`adaptive_mu_monotone_init_factor`).
+const MU_MONOTONE_INIT: f64 = 0.8;
 // Filter line search (W&B §2.3 and Table 1 of §4).
 const GAMMA_THETA: f64 = 1e-5;
 const GAMMA_PHI: f64 = 1e-8;
@@ -440,6 +465,207 @@ fn push_inside(z: &mut [f64], lo: &[f64], hi: &[f64]) {
     }
 }
 
+/// The affine-scaling and centering directions at one iterate, from which IPOPT's
+/// quality-function oracle picks the centering parameter σ (`QualityFunctionMuOracle`). The
+/// direction for μ = σ · (average complementarity) is `aff + σ · cen`, in every component.
+struct QualityFunction<'a> {
+    z: &'a [f64],
+    lo: &'a [f64],
+    hi: &'a [f64],
+    vl: &'a [f64],
+    vu: &'a [f64],
+    tau: f64,
+    /// ‖∇L‖² / n and ‖c‖² / m at the iterate (2-norm squared, per element).
+    dual2: f64,
+    primal2: f64,
+    nb: usize,
+    dz: [Vec<f64>; 2],
+    dvl: [Vec<f64>; 2],
+    dvu: [Vec<f64>; 2],
+}
+
+impl QualityFunction<'_> {
+    /// The quality function at σ: the linearised dual and primal infeasibility left after the
+    /// fraction-to-boundary step, plus the complementarity actually reached (all 2-norm squared,
+    /// per element), as in IPOPT's `CalculateQualityFunction` without centrality or balancing term.
+    fn eval(&self, sigma: f64) -> f64 {
+        let n = self.z.len();
+        let (mut ap, mut ad) = (1.0f64, 1.0f64);
+        let comb = |d: &[Vec<f64>; 2], k: usize| d[0][k] + sigma * d[1][k];
+        for k in 0..n {
+            let dz = comb(&self.dz, k);
+            if self.lo[k].is_finite() {
+                if dz < 0.0 {
+                    ap = ap.min(-self.tau * (self.z[k] - self.lo[k]) / dz);
+                }
+                let dv = comb(&self.dvl, k);
+                if dv < 0.0 {
+                    ad = ad.min(-self.tau * self.vl[k] / dv);
+                }
+            }
+            if self.hi[k].is_finite() {
+                if dz > 0.0 {
+                    ap = ap.min(self.tau * (self.hi[k] - self.z[k]) / dz);
+                }
+                let dv = comb(&self.dvu, k);
+                if dv < 0.0 {
+                    ad = ad.min(-self.tau * self.vu[k] / dv);
+                }
+            }
+        }
+        let mut compl = 0.0;
+        for k in 0..n {
+            let dz = comb(&self.dz, k);
+            if self.lo[k].is_finite() {
+                let c = (self.z[k] - self.lo[k] + ap * dz) * (self.vl[k] + ad * comb(&self.dvl, k));
+                compl += c * c;
+            }
+            if self.hi[k].is_finite() {
+                let c = (self.hi[k] - self.z[k] - ap * dz) * (self.vu[k] + ad * comb(&self.dvu, k));
+                compl += c * c;
+            }
+        }
+        (1.0 - ad).powi(2) * self.dual2
+            + (1.0 - ap).powi(2) * self.primal2
+            + compl / self.nb.max(1) as f64
+    }
+
+    /// σ minimising the quality function, by IPOPT's rule: compare σ = 1 with σ just below 1 to
+    /// pick the side, then a golden-section search on `[sigma_lo, sigma_up]` of that side.
+    fn sigma(&self, avg: f64, mu_min: f64, mu_max: f64) -> f64 {
+        let q1 = self.eval(1.0);
+        let s1m = 1.0 - QF_SIGMA_TOL.max(1e-4);
+        let q1m = self.eval(s1m);
+        if q1m > q1 {
+            let up = SIGMA_MAX.min(mu_max / avg);
+            if 1.0 >= up {
+                up
+            } else {
+                self.golden(up, None, 1.0, Some(q1))
+            }
+        } else {
+            let lo = SIGMA_MIN.max(mu_min / avg);
+            let up = lo.max(s1m).min(mu_max / avg);
+            if lo >= up {
+                lo
+            } else {
+                self.golden(up, Some(q1m), lo, None)
+            }
+        }
+    }
+
+    /// IPOPT's `PerformGoldenSection` (linear σ scale, `quality_function_section_qf_tol` = 0).
+    /// An end point whose value is not known yet is passed as `None`.
+    fn golden(&self, up_in: f64, q_up: Option<f64>, lo_in: f64, q_lo: Option<f64>) -> f64 {
+        let g = (3.0 - 5.0f64.sqrt()) / 2.0;
+        let (mut lo, mut up) = (lo_in, up_in);
+        let mut m1 = lo + g * (up - lo);
+        let mut m2 = lo + (1.0 - g) * (up - lo);
+        let mut q1 = self.eval(m1);
+        let mut q2 = self.eval(m2);
+        let mut steps = 0;
+        while up - lo >= QF_SIGMA_TOL * up && steps < QF_SECTION_STEPS {
+            steps += 1;
+            if q1 > q2 {
+                lo = m1;
+                m1 = m2;
+                q1 = q2;
+                m2 = lo + (1.0 - g) * (up - lo);
+                q2 = self.eval(m2);
+            } else {
+                up = m2;
+                m2 = m1;
+                q2 = q1;
+                m1 = lo + g * (up - lo);
+                q1 = self.eval(m1);
+            }
+        }
+        let (mut sigma, q) = if q1 < q2 { (m1, q1) } else { (m2, q2) };
+        // An end of the original interval that was never moved may be better than the middle.
+        if up == up_in {
+            if q_up.unwrap_or_else(|| self.eval(up)) < q {
+                sigma = up;
+            }
+        } else if lo == lo_in && q_lo.unwrap_or_else(|| self.eval(lo)) < q {
+            sigma = lo;
+        }
+        sigma
+    }
+}
+
+/// Affine-scaling and centering directions for the quality-function oracle, from the factored
+/// KKT matrix of the current iterate (two extra solves). `None` if a solve fails.
+#[allow(clippy::too_many_arguments)]
+fn quality_function_mu<'a>(
+    kkt: &Kkt,
+    e: &Ev,
+    dual: &[f64],
+    z: &'a [f64],
+    lo: &'a [f64],
+    hi: &'a [f64],
+    vl: &'a [f64],
+    vu: &'a [f64],
+    jt_l: &[f64],
+    tau: f64,
+    nb: usize,
+    avg: f64,
+) -> Option<QualityFunction<'a>> {
+    let n = z.len();
+    let m = e.g.len();
+    // Affine step: the Newton step for μ = 0.
+    let mut aff: Vec<f64> = (0..n)
+        .map(|k| -(e.grad[k] + jt_l[k]))
+        .chain(e.g.iter().map(|v| -v))
+        .collect();
+    kkt.solve(&mut aff).ok()?;
+    // Centering step: the part of the right-hand side proportional to μ, at μ = avg.
+    let mut cen: Vec<f64> = (0..n)
+        .map(|k| {
+            let mut c = -damping(lo[k], hi[k], avg);
+            if lo[k].is_finite() {
+                c += avg / (z[k] - lo[k]);
+            }
+            if hi[k].is_finite() {
+                c -= avg / (hi[k] - z[k]);
+            }
+            c
+        })
+        .chain(std::iter::repeat(0.0).take(m))
+        .collect();
+    kkt.solve(&mut cen).ok()?;
+    aff.truncate(n);
+    cen.truncate(n);
+    let mut dvl = [vec![0.0; n], vec![0.0; n]];
+    let mut dvu = [vec![0.0; n], vec![0.0; n]];
+    for k in 0..n {
+        if lo[k].is_finite() {
+            let s = z[k] - lo[k];
+            dvl[0][k] = -vl[k] - vl[k] / s * aff[k];
+            dvl[1][k] = avg / s - vl[k] / s * cen[k];
+        }
+        if hi[k].is_finite() {
+            let s = hi[k] - z[k];
+            dvu[0][k] = -vu[k] + vu[k] / s * aff[k];
+            dvu[1][k] = avg / s + vu[k] / s * cen[k];
+        }
+    }
+    let sq = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
+    Some(QualityFunction {
+        z,
+        lo,
+        hi,
+        vl,
+        vu,
+        tau,
+        dual2: sq(dual) / n.max(1) as f64,
+        primal2: if m > 0 { sq(&e.g) / m as f64 } else { 0.0 },
+        nb,
+        dz: [aff, cen],
+        dvl,
+        dvu,
+    })
+}
+
 /// One run of Algorithm A on `nlp`. With a `hook` the run is a restoration phase: it returns
 /// [`Exit::Returned`] as soon as the inner point is acceptable, and a failed line search ends it
 /// instead of starting another restoration.
@@ -521,6 +747,14 @@ fn run(
     let mut acc_count = 0usize;
     let mut acc_point: Option<Box<Out>> = None;
     let dbg = std::env::var_os("GKDBG").is_some();
+    // Adaptive barrier update (IPOPT `AdaptiveMuUpdate`; review N-14). The restoration phase keeps
+    // the monotone rule (deviation, filter-line-search.md §2.1), and so does a problem without
+    // bounds, where μ plays no part.
+    let adaptive = !resto && nb > 0 && opts.mu_strategy == MuStrategy::Adaptive;
+    let mut free = adaptive;
+    let mut mu_max = f64::INFINITY;
+    // Objective/constraint filter of the free mode: (f, θ) of the iterates that made progress.
+    let mut mu_filter: Vec<(f64, f64)> = Vec::new();
 
     loop {
         // ---- optimality measures (W&B eq. 5) ----
@@ -630,20 +864,64 @@ fn run(
         if inf_norm(&z) > DIVERGE {
             return Ok(out!(Exit::Diverged));
         }
-        // ---- barrier update (monotone, W&B eq. 7); the filter is reset when μ changes ----
+        // ---- barrier update; the filter is reset when μ changes ----
         let mu_old = mu;
         // The barrier parameter may go as low as the tolerance in scaled units, so that the
         // unscaled complementarity can reach `tol`.
         let mu_min = opts.tol * os.min(1.0) / 10.0;
-        // After a tiny step μ goes down once even if the barrier problem is not solved yet
-        // (IPOPT's `tiny_step_flag` in its monotone update; review S-03): the step is at the
-        // rounding level, so the barrier problem cannot be solved any better.
-        while (err(mu) <= KAPPA_EPS * mu || tiny_last) && mu > mu_min {
-            mu = mu_min.max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
-            tiny_last = false;
-        }
+        // Overall error of the scaled problem (IPOPT's `curr_nlp_error`).
+        let nlp_err = (inf_du / s_d).max(inf_pr).max(c0 / s_c);
+        let tiny_flag = tiny_last;
         tiny_last = false;
-        if mu != mu_old {
+        let mu_min_free = MU_MIN_FREE.min(0.5 * opts.tol.min(COMPL_INF_TOL * os));
+        let mut avg_compl = 0.0;
+        if adaptive {
+            for k in 0..n {
+                if has_lo[k] {
+                    avg_compl += (z[k] - lo[k]) * vl[k];
+                }
+                if has_hi[k] {
+                    avg_compl += (hi[k] - z[k]) * vu[k];
+                }
+            }
+            avg_compl /= nb as f64;
+            if mu_max.is_infinite() {
+                mu_max = MU_MAX_FACT * avg_compl;
+            }
+            // Sufficient progress: (f, θ) is acceptable to the free mode's filter, with a margin.
+            let theta_now = one_norm(&e.g);
+            let margin = MU_FILTER_MARGIN_FACT * MU_FILTER_MAX_MARGIN.min(nlp_err);
+            let progress = !tiny_flag
+                && mu_filter
+                    .iter()
+                    .all(|&(f, t)| e.f + margin < f || theta_now + margin < t);
+            if progress {
+                // Free mode (again): μ comes from the oracle once the KKT matrix is factored.
+                free = true;
+                mu_filter.push((e.f, theta_now));
+            } else if free {
+                // No progress: monotone mode from μ = 0.8 × average complementarity.
+                free = false;
+                mu = (MU_MONOTONE_INIT * avg_compl).max(mu_min_free).min(mu_max);
+            } else if err(mu) <= KAPPA_EPS * mu || tiny_flag {
+                // Monotone mode: one decrease per iteration once the barrier problem is solved.
+                mu = mu_min.max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
+            }
+        } else {
+            // After a tiny step μ goes down once even if the barrier problem is not solved yet
+            // (IPOPT's `tiny_step_flag` in its monotone update; review S-03): the step is at the
+            // rounding level, so the barrier problem cannot be solved any better.
+            let mut tiny = tiny_flag;
+            while (err(mu) <= KAPPA_EPS * mu || tiny) && mu > mu_min {
+                mu = mu_min.max((KAPPA_MU * mu).min(mu.powf(THETA_MU)));
+                tiny = false;
+            }
+        }
+        if free {
+            // The free mode resets the line search every iteration (IPOPT calls
+            // `linesearch_->Reset()` after each oracle update) but keeps a running watchdog.
+            filter.entries.clear();
+        } else if mu != mu_old {
             filter.entries.clear();
             watchdog = None;
         }
@@ -681,7 +959,11 @@ fn run(
                 watchdog = Some(wd);
             }
         }
-        let tau = TAU_MIN.max(1.0 - mu);
+        let tau = if free {
+            TAU_MIN.max(1.0 - nlp_err)
+        } else {
+            TAU_MIN.max(1.0 - mu)
+        };
 
         // ---- primal-dual system ----
         // A Hessian that cannot be evaluated here (finite first but infinite second derivatives,
@@ -701,19 +983,22 @@ fn run(
                 s
             })
             .collect();
-        let grad_phi: Vec<f64> = (0..n)
-            .map(|k| {
-                let mut gk = e.grad[k] + damping(lo[k], hi[k], mu);
-                if has_lo[k] {
-                    gk -= mu / (z[k] - lo[k]);
-                }
-                if has_hi[k] {
-                    gk += mu / (hi[k] - z[k]);
-                }
-                gk
-            })
-            .collect();
-        let rhs_z: Vec<f64> = (0..n).map(|k| -(grad_phi[k] + jt_l[k])).collect();
+        let grad_phi_at = |mu: f64| -> Vec<f64> {
+            (0..n)
+                .map(|k| {
+                    let mut gk = e.grad[k] + damping(lo[k], hi[k], mu);
+                    if has_lo[k] {
+                        gk -= mu / (z[k] - lo[k]);
+                    }
+                    if has_hi[k] {
+                        gk += mu / (hi[k] - z[k]);
+                    }
+                    gk
+                })
+                .collect()
+        };
+        let mut grad_phi = grad_phi_at(mu);
+        let mut rhs_z: Vec<f64> = (0..n).map(|k| -(grad_phi[k] + jt_l[k])).collect();
         // ---- inertia correction (W&B §3.1) ----
         // A Jacobian that needed δc on DEGENERATE_ITERS iterations in a row is treated as
         // degenerate: later iterations start with δc > 0 instead of spending a factorization on
@@ -816,6 +1101,41 @@ fn run(
             delta_w_last = dw;
         }
         dc_streak = if dc > 0.0 { dc_streak + 1 } else { 0 };
+        // ---- free mode: μ from the quality-function oracle (IPOPT `QualityFunctionMuOracle`) ----
+        if free {
+            match quality_function_mu(
+                &kkt, &e, &dual, &z, &lo, &hi, &vl, &vu, &jt_l, tau, nb, avg_compl,
+            ) {
+                Some(q) => {
+                    let sigma = q.sigma(avg_compl, mu_min_free, mu_max);
+                    mu = (sigma * avg_compl).max(mu_min_free).min(mu_max);
+                    if dbg {
+                        eprintln!(
+                            "mu oracle: avg compl {avg_compl:.3e} sigma {sigma:.3e} q(sigma) {:.3e} q(1) {:.3e} q(1e-6) {:.3e} tau {tau}",
+                            q.eval(sigma),
+                            q.eval(1.0),
+                            q.eval(1e-6)
+                        );
+                    }
+                }
+                None => {
+                    // The oracle's solves failed: continue in the monotone mode.
+                    free = false;
+                    mu = (MU_MONOTONE_INIT * avg_compl).max(mu_min_free).min(mu_max);
+                    watchdog = None;
+                }
+            }
+            grad_phi = grad_phi_at(mu);
+            rhs_z = (0..n).map(|k| -(grad_phi[k] + jt_l[k])).collect();
+            sol = rhs_z
+                .iter()
+                .copied()
+                .chain(e.g.iter().map(|v| -v))
+                .collect();
+            if let Err(err) = kkt.solve(&mut sol) {
+                return Ok(out!(Exit::LinearSolverFailed(err.to_string())));
+            }
+        }
         let (dz, dl) = sol.split_at(n);
         let dvl: Vec<f64> = (0..n)
             .map(|k| {
@@ -1040,8 +1360,10 @@ fn run(
                     }
                 }
                 if let Ok(et) = eval(nlp, &zt) {
-                    let now = pd_error(nlp, &e, &z, &lambda, &vl, &vu, &lo, &hi, mu);
-                    let then = pd_error(nlp, &et, &zt, &lt, &vlt, &vut, &lo, &hi, mu);
+                    // The free mode measures the error with μ = 0 (IPOPT `TrySoftRestoStep`).
+                    let mu_pd = if free { 0.0 } else { mu };
+                    let now = pd_error(nlp, &e, &z, &lambda, &vl, &vu, &lo, &hi, mu_pd);
+                    let then = pd_error(nlp, &et, &zt, &lt, &vlt, &vut, &lo, &hi, mu_pd);
                     if then.is_finite() && then <= SOFT_RESTO_FACTOR * now {
                         z = zt;
                         lambda = lt;
@@ -1596,6 +1918,36 @@ mod tests {
         // |φ_ref| ≤ 10 uses basval 1: a rise of 2e6 (log10 6.3 > 6) is rejected, 1e5 is not.
         assert_eq!(r(1.0).accept(1.0, 0.1, 1.0 + 2e6, &filter), None);
         assert_eq!(r(1.0).accept(1.0, 0.1, 1.0 + 1e5, &filter), Some(false));
+    }
+
+    #[test]
+    fn quality_function_sigma_is_near_the_grid_minimum() {
+        // Two bounded variables, one moving toward its bound in the affine step: the oracle's
+        // σ must reach (to the section tolerance) the minimum of q over a fine grid.
+        let z = [1.0, 2.0];
+        let lo = [0.0, f64::NEG_INFINITY];
+        let hi = [f64::INFINITY, 3.0];
+        let (vl, vu) = ([0.5, 0.0], [0.0, 2.0]);
+        let q = QualityFunction {
+            z: &z,
+            lo: &lo,
+            hi: &hi,
+            vl: &vl,
+            vu: &vu,
+            tau: 0.99,
+            dual2: 0.3,
+            primal2: 0.2,
+            nb: 2,
+            dz: [vec![-0.9, 0.8], vec![0.4, -0.3]],
+            dvl: [vec![-0.4, 0.0], vec![0.2, 0.0]],
+            dvu: [vec![0.0, -1.5], vec![0.0, 0.9]],
+        };
+        let avg = 0.5 * (1.0 * 0.5 + 1.0 * 2.0);
+        let sigma = q.sigma(avg, 1e-11, 1e3 * avg);
+        let best = (1..=10_000)
+            .map(|i| q.eval(i as f64 * 1e-4))
+            .fold(f64::INFINITY, f64::min);
+        assert!(q.eval(sigma) <= best * 1.02 + 1e-12, "σ = {sigma}");
     }
 
     #[test]
