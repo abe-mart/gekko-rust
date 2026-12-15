@@ -220,9 +220,10 @@ def test_imode6_cv_reference_trajectory(no_apmonitor, ext):
 
 
 def test_imode6_cv_weight_start(no_apmonitor, ext):
-    # CV_WGT_START = 4: errors before step 4 are free. x' = u, |u| <= 1, h = 0.25 reaches x = 1 at
-    # t_4, so every penalized point can sit on SP = 1 and the objective is 0 (it is 0.875 * 4 = 3.5
-    # with WSP = 4 and no start, test_imode6_cv_squared_error).
+    # CV_WGT_START = 4: APMonitor counts time points from 1, so the weights start at grid point
+    # 3 (0-based; review N-04, 2026-12-15). x' = u, |u| <= 1, h = 0.25 reaches x = 1 at t_4, so
+    # only x_3 = 0.75 misses SP = 1: objective 4 * 0.25**2 = 0.25, as APMonitor's (gekko 1.3.3
+    # executable, IPOPT) 0.25 on this model. The earlier expected value 0 counted from 0.
     m = GEKKO(remote=False)
     m.time = np.linspace(0, 2, 9)
     u = m.MV(value=0, lb=-1, ub=1)
@@ -241,7 +242,67 @@ def test_imode6_cv_weight_start(no_apmonitor, ext):
     # flat, so at the default tolerance the barrier leaves x_4 about 5e-4 short (as in
     # test_imode6_mv_reaches_target).
     assert list(x.value)[4:] == pytest.approx([1.0] * 5, abs=1e-3)
-    assert m.options.OBJFCNVAL == pytest.approx(0.0, abs=1e-5)
+    assert m.options.OBJFCNVAL == pytest.approx(0.25, abs=1e-4)
+    no_apmonitor.assert_clean(m)
+
+
+# Non-uniform grid of the 2026-12-15 MPC fuzz (seed 0): first step 0.625.
+NONUNIFORM_TIME = [
+    0.0,
+    0.625,
+    0.9,
+    0.95,
+    1.4,
+    1.625,
+    1.825,
+    1.95,
+    2.3,
+    2.6,
+    3.075,
+    3.125,
+    3.25,
+    3.275,
+    3.425,
+    3.75,
+    3.875,
+    3.975,
+    4.525,
+    4.85,
+    5.0,
+]
+
+
+@pytest.mark.parametrize(
+    "option, value, u0, y0, sp, apm_objective",
+    [
+        ("DMAX", 0.5, 0.0, 0.0, 3.0, 1860.8614),
+        ("DMAXHI", 0.5, 0.0, 0.0, 3.0, 1860.8614),
+        ("DMAXLO", -0.5, 5.0, 5.0, 0.5, 5244.3953),
+    ],
+)
+def test_imode6_move_limit_scales_with_step_length(
+    no_apmonitor, ext, option, value, u0, y0, sp, apm_objective
+):
+    # APMonitor limits the move at step k to DMAX * h_k / h_1 (review N-03, 2026-12-15): on this
+    # grid the first moves are 0.5, 0.22 (= 0.5 * 0.275 / 0.625) and 0.04. Objectives are those
+    # of the gekko 1.3.3 APMonitor executable (IPOPT) on the same model; a limit of DMAX at every
+    # step gave 1133.20, 1144.94 and 3629.14.
+    m = GEKKO(remote=False)
+    m.time = np.array(NONUNIFORM_TIME)
+    u = m.MV(value=u0, lb=0, ub=5)
+    u.STATUS = 1
+    setattr(u, option, value)
+    y = m.CV(value=y0)
+    y.STATUS = 1
+    y.SP = sp
+    m.Equation(3 * y.dt() == -y + u)
+    m.options.IMODE = 6
+    m.options.CV_TYPE = 2
+    gekko_rust.solve(m, disp=False)
+    h = np.diff(NONUNIFORM_TIME)
+    moves = np.abs(np.diff(u.value))
+    assert np.all(moves <= abs(value) * h / h[0] + 1e-6)
+    assert m.options.OBJFCNVAL == pytest.approx(apm_objective, rel=1e-6)
     no_apmonitor.assert_clean(m)
 
 

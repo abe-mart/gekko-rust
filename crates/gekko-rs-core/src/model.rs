@@ -133,7 +133,8 @@ pub struct ControlSpec {
     pub tr_open: f64,
     /// Linear objective weight `cost · y_k` (COST).
     pub cost: f64,
-    /// First grid step `k` whose error is penalized (CV_WGT_START; steps before it are free).
+    /// CV_WGT_START as given: APMonitor counts time points from 1, so the first penalized grid
+    /// step is `max(1, weight_start − 1)` (review N-04).
     pub weight_start: usize,
     /// CV_WGT_SLOPE `s`: `s · min(k, N − 2)` is added to `wsp`, `wsphi` and `wsplo` at grid
     /// step `k` of an `N`-point horizon; the interior nodes of step `k` use `k − 1`

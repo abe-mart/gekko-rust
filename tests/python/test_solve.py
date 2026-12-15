@@ -506,3 +506,21 @@ def test_unsupported_connections_raise_before_solving(no_apmonitor, ext, form):
         d.get("feature") == feature for d in getattr(e.value, "diagnostics", [])
     )
     no_apmonitor.assert_clean(m)
+
+
+def test_unused_one_sided_variable_does_not_diverge(no_apmonitor, ext):
+    # Review N-01 (2026-12-15): a declared but unused variable with only a lower bound was pushed
+    # to infinity by the barrier and the solve ended "diverged". APMonitor (IPOPT, with its
+    # linear damping term for one-sided bounds) solves it and leaves w at 8.8e4.
+    m = _m()
+    a = m.Var(-1.2)
+    b = m.Var(1)
+    w = m.Var(1, lb=0)
+    m.Minimize(100 * (b - a**2) ** 2 + (1 - a) ** 2)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert a.value[0] == pytest.approx(1.0, abs=1e-6)
+    assert b.value[0] == pytest.approx(1.0, abs=1e-6)
+    assert 0 < w.value[0] < 1e7
+    no_apmonitor.assert_clean(m)

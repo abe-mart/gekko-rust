@@ -343,11 +343,16 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
             };
             let delta = b.sub(a, prev_e);
             let label = format!("{} move [{k}]", p.name);
-            if spec.max_up.is_finite() || spec.max_down.is_finite() {
+            // APMonitor limits the move at step k to DMAX · h_k / h_1 (measured against the
+            // gekko 1.3.3 executable on non-uniform grids; review N-03, contracts A-18): DMAX is
+            // a rate per first-step length. On a uniform grid the factor is 1.
+            let scale = (time[k] - time[k - 1]) / (time[1] - time[0]);
+            let (max_up, max_down) = (spec.max_up * scale, spec.max_down * scale);
+            if max_up.is_finite() || max_down.is_finite() {
                 b.constrain(
                     delta,
-                    -spec.max_down,
-                    spec.max_up,
+                    -max_down,
+                    max_up,
                     origin(format!("{label} limit"), Some("DMAX")),
                 )?;
             }
@@ -363,9 +368,9 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                     // optimal slack; the bound keeps a lightly weighted slack from drifting while
                     // the barrier parameter is large (Energy_Dispatch.ipynb #42627d).
                     let cap = (p.upper - p.lower)
-                        .min(spec.max_up.max(spec.max_down))
+                        .min(max_up.max(max_down))
                         .is_finite()
-                        .then(|| (p.upper - p.lower).min(spec.max_up.max(spec.max_down)));
+                        .then(|| (p.upper - p.lower).min(max_up.max(max_down)));
                     let up = b.variable(format!("{}+[{k}]", p.name), 0.0, Some(0.0), cap);
                     let dn = b.variable(format!("{}-[{k}]", p.name), 0.0, Some(0.0), cap);
                     let (ue, de) = (b.var(up), b.var(dn));
@@ -1449,7 +1454,10 @@ fn control_terms(
     // node of steps k ≥ max(1, CV_WGT_START), with the reference trajectory at the same nodes
     // (mpc_closedloop.py, NODES = 3: 108.885 this way, 54.20 at the grid points only).
     let m = nc.len();
-    let points: Vec<(usize, usize)> = (s.weight_start.max(1)..grid.len())
+    // APMonitor numbers time points from 1: CV_WGT_START = s weighs the grid points k ≥ s − 1
+    // (0-based), so 1 and 2 both weigh every step (measured against the gekko 1.3.3 executable;
+    // review N-04).
+    let points: Vec<(usize, usize)> = (s.weight_start.saturating_sub(1).max(1)..grid.len())
         .flat_map(|k| (0..m).map(move |j| (k, j)))
         .collect();
     for (k, j) in points {

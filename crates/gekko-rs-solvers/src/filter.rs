@@ -36,6 +36,15 @@ const KAPPA_2: f64 = 1e-2;
 const KAPPA_SIGMA: f64 = 1e10;
 const S_MAX: f64 = 100.0;
 const DIVERGE: f64 = 1e20;
+/// Weight of the linear damping term for variables with only one finite bound (IPOPT
+/// `kappa_d`, W&B 2006 §3.7). Without it the barrier pushes a variable that the objective and
+/// constraints leave flat (an unused variable with `lb` only, say) toward infinity until the
+/// iterates diverge (review N-01, 2026-12-15).
+const KAPPA_D: f64 = 1e-5;
+/// A trial point whose barrier objective rises by more than this many orders of magnitude above
+/// the reference value is rejected (IPOPT `obj_max_inc`, `FilterLSAcceptor`): the filter would
+/// otherwise accept h-type steps that blow the objective up while θ falls (review N-02).
+const OBJ_MAX_INC: f64 = 5.0;
 // Filter line search (W&B §2.3 and Table 1 of §4).
 const GAMMA_THETA: f64 = 1e-5;
 const GAMMA_PHI: f64 = 1e-8;
@@ -142,6 +151,9 @@ impl Ref {
         if !ph.is_finite() || !th.is_finite() || !filter.acceptable(th, ph) {
             return None;
         }
+        if objective_blows_up(self.phi, ph) {
+            return None;
+        }
         if self.theta <= self.theta_min && self.switching(alpha) {
             (ph <= self.phi + ETA_PHI * alpha * self.dphi).then_some(true)
         } else {
@@ -149,6 +161,20 @@ impl Ref {
                 .then_some(false)
         }
     }
+}
+
+/// IPOPT's `obj_max_inc` test (review N-02): `ph` exceeds `phi` by more than
+/// `OBJ_MAX_INC + max(1, log10|phi|)` orders of magnitude.
+fn objective_blows_up(phi: f64, ph: f64) -> bool {
+    if ph <= phi {
+        return false;
+    }
+    let basval = if phi.abs() > 10.0 {
+        phi.abs().log10()
+    } else {
+        1.0
+    };
+    (ph - phi).log10() > OBJ_MAX_INC + basval
 }
 
 /// Saved iterate while the watchdog takes unchecked full steps.
@@ -292,7 +318,7 @@ fn pd_error(
     let jt_l = jt_mul(nlp, &e.jac, lambda);
     let mut err = one_norm(&e.g);
     for k in 0..z.len() {
-        err += (e.grad[k] + jt_l[k] - vl[k] + vu[k]).abs();
+        err += (e.grad[k] + damping(lo[k], hi[k], mu) + jt_l[k] - vl[k] + vu[k]).abs();
         if lo[k].is_finite() {
             err += ((z[k] - lo[k]) * vl[k] - mu).abs();
         }
@@ -311,6 +337,16 @@ fn jt_mul(nlp: &dyn Nlp, jac: &[f64], y: &[f64]) -> Vec<f64> {
     out
 }
 
+/// Gradient of the linear damping term `κ_d μ (z − lo)` (lower bound only) or
+/// `κ_d μ (hi − z)` (upper bound only) for one variable (IPOPT; review N-01).
+fn damping(lo: f64, hi: f64, mu: f64) -> f64 {
+    match (lo.is_finite(), hi.is_finite()) {
+        (true, false) => KAPPA_D * mu,
+        (false, true) => -KAPPA_D * mu,
+        _ => 0.0,
+    }
+}
+
 fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
     let mut v = f;
     for k in 0..lo.len() {
@@ -319,6 +355,11 @@ fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
         }
         if hi[k].is_finite() {
             v -= mu * (hi[k] - z[k]).ln();
+        }
+        match (lo[k].is_finite(), hi[k].is_finite()) {
+            (true, false) => v += KAPPA_D * mu * (z[k] - lo[k]),
+            (false, true) => v += KAPPA_D * mu * (hi[k] - z[k]),
+            _ => {}
         }
     }
     if v.is_nan() {
@@ -505,7 +546,14 @@ fn run(
         let lsum: f64 = lambda.iter().map(|v| v.abs()).sum();
         let s_d = S_MAX.max((lsum + vsum) / ((m + nb).max(1) as f64)) / S_MAX;
         let s_c = S_MAX.max(vsum / (nb.max(1) as f64)) / S_MAX;
-        let err = |mu: f64| (inf_du / s_d).max(inf_pr).max(compl(mu) / s_c);
+        // The barrier problem's error includes the damping term's gradient (IPOPT's
+        // `curr_grad_lag_with_damping_x`); termination below uses the undamped `inf_du`.
+        let inf_du_mu = |mu: f64| {
+            (0..n)
+                .map(|k| (dual[k] + damping(lo[k], hi[k], mu)).abs())
+                .fold(0.0f64, f64::max)
+        };
+        let err = |mu: f64| (inf_du_mu(mu) / s_d).max(inf_pr).max(compl(mu) / s_c);
         // Termination is judged on the unscaled problem (objective scaling only shapes the path):
         // the dual quantities scale with the objective.
         let os = nlp.objective_scale();
@@ -655,7 +703,7 @@ fn run(
             .collect();
         let grad_phi: Vec<f64> = (0..n)
             .map(|k| {
-                let mut gk = e.grad[k];
+                let mut gk = e.grad[k] + damping(lo[k], hi[k], mu);
                 if has_lo[k] {
                     gk -= mu / (z[k] - lo[k]);
                 }
@@ -855,7 +903,17 @@ fn run(
         // line search (tiny step, watchdog) only if its derivatives evaluate.
         let watchdog_wanted =
             !tiny && (watchdog.is_some() || (shortened >= WATCHDOG_TRIGGER && !force_ls));
-        let mut full_ev = if tiny || (watchdog_wanted && trial(nlp, &full).is_some()) {
+        // A watchdog step skips the filter but not the `obj_max_inc` test: NLP fuzz seed 17 took
+        // an unchecked full step from φ = 1.2e3 to 1.1e10 and then diverged (review N-02).
+        let watchdog_ok = |nlp: &mut dyn Nlp| {
+            trial(nlp, &full).is_some_and(|(ft, _)| {
+                !objective_blows_up(
+                    barrier(&z, e.f, &lo, &hi, mu),
+                    barrier(&full, ft, &lo, &hi, mu),
+                )
+            })
+        };
+        let mut full_ev = if tiny || (watchdog_wanted && watchdog_ok(nlp)) {
             eval(nlp, &full).ok()
         } else {
             None
@@ -1510,4 +1568,48 @@ fn solve_once(
         log: ctx.log,
         message,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn huge_objective_increase_is_rejected() {
+        // Review N-02 (NLP fuzz seed 17): from φ = 274 the filter took h-type steps to 9.9e5,
+        // 5.7e18 and 2.8e34 while θ fell. IPOPT's obj_max_inc = 5 rejects a rise of more than
+        // 5 + log10|φ_ref| orders of magnitude (5 + 1 when |φ_ref| ≤ 10).
+        let filter = Filter {
+            entries: Vec::new(),
+            theta_max: 1e10,
+        };
+        let r = |phi: f64| Ref {
+            theta: 0.6,
+            phi,
+            dphi: -1.0,
+            theta_min: 1e-4,
+        };
+        // log10(9.9e5 − 274) = 6.0 < 5 + log10(274) = 7.4: θ falls enough, h-type step.
+        assert_eq!(r(274.0).accept(1.0, 0.28, 9.9e5, &filter), Some(false));
+        // log10(5.7e18 − 9.9e5) = 18.8 > 5 + 6.0: rejected however much θ falls.
+        assert_eq!(r(9.9e5).accept(1.0, 0.14, 5.7e18, &filter), None);
+        // |φ_ref| ≤ 10 uses basval 1: a rise of 2e6 (log10 6.3 > 6) is rejected, 1e5 is not.
+        assert_eq!(r(1.0).accept(1.0, 0.1, 1.0 + 2e6, &filter), None);
+        assert_eq!(r(1.0).accept(1.0, 0.1, 1.0 + 1e5, &filter), Some(false));
+    }
+
+    #[test]
+    fn damping_enters_barrier_and_its_gradient() {
+        // κ_d μ (z − lo) for lower-only, κ_d μ (hi − z) for upper-only, nothing for two-sided.
+        let mu = 0.1;
+        let lo = [0.0, f64::NEG_INFINITY, 0.0];
+        let hi = [f64::INFINITY, 0.0, 1.0];
+        let z = [2.0, -3.0, 0.5];
+        let expect = -mu * (2.0f64.ln() + 3.0f64.ln() + 0.5f64.ln() + 0.5f64.ln())
+            + KAPPA_D * mu * (2.0 + 3.0);
+        assert!((barrier(&z, 0.0, &lo, &hi, mu) - expect).abs() < 1e-15);
+        assert_eq!(damping(lo[0], hi[0], mu), KAPPA_D * mu);
+        assert_eq!(damping(lo[1], hi[1], mu), -KAPPA_D * mu);
+        assert_eq!(damping(lo[2], hi[2], mu), 0.0);
+    }
 }

@@ -68,11 +68,18 @@ solve has a ratio above 1e-5 is not tried (S-04).
 
 ## 4. Filter line search (W&B §2.3–2.4)
 
-θ(z) = ‖g(z)‖₁, φ_μ(z) = f(z) − μ Σ ln(bound distances). θ_max = 1e4 max(1, θ₀),
+θ(z) = ‖g(z)‖₁, φ_μ(z) = f(z) − μ Σ ln(bound distances) + κ_d μ Σ (distance to the one finite
+bound of a one-sided variable), κ_d = 1e-5 (W&B §3.7, IPOPT `kappa_d`; its gradient also enters
+the step and the barrier error, but not the termination test). Without the damping term a
+variable that the model leaves flat (an unused variable with `lb` only) doubled every iteration
+until the run ended `diverged` (review N-01, 2026-12-15). θ_max = 1e4 max(1, θ₀),
 θ_min = 1e-4 max(1, θ₀). The filter holds pairs (θⱼ, φⱼ); a point is acceptable if θ < θ_max
 and, for every pair, θ < θⱼ or φ < φⱼ. The filter is emptied whenever μ changes.
 
-Backtracking from α = α_max by halving. A trial point that is acceptable to the filter is
+Backtracking from α = α_max by halving. A trial point whose barrier objective rises above the
+reference by more than 10^(obj_max_inc + max(1, log10|φ|)) with obj_max_inc = 5 is rejected
+first (IPOPT `obj_max_inc`; review N-02: without it h-type steps took the objective from 274 to
+2.8e34 while θ fell, and the run diverged). A trial point that is acceptable to the filter is
 accepted
 
 - as an **f-type** step if θ ≤ θ_min and the switching condition α(−∇φᵀd)^{s_φ} > δ θ^{s_θ}
