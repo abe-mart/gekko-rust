@@ -341,7 +341,8 @@ def test_pwl_path_across_break_points_converges(no_apmonitor, ext, x0, target, x
     assert m.options.APPSTATUS == 1
     assert x.value[0] == pytest.approx(x_opt, abs=1e-6)
     assert y.value[0] == pytest.approx(float(_pwl_line(x_opt)), abs=1e-6)
-    assert m._rust_result.iterations <= 25
+    # Monotone μ: at most 20; adaptive μ (review N-14): 28 from x0 = 1.2.
+    assert m._rust_result.iterations <= 30
     no_apmonitor.assert_clean(m)
 
 

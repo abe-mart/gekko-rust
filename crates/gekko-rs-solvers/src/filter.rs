@@ -47,8 +47,8 @@ const KAPPA_D: f64 = 1e-5;
 /// the reference value is rejected (IPOPT `obj_max_inc`, `FilterLSAcceptor`): the filter would
 /// otherwise accept h-type steps that blow the objective up while θ falls (review N-02).
 const OBJ_MAX_INC: f64 = 5.0;
-// Adaptive barrier update (IPOPT `mu_strategy adaptive` with its defaults: `mu_oracle
-// quality-function`, `fixed_mu_oracle average_compl`, `adaptive_mu_globalization
+// Adaptive barrier update (IPOPT `mu_strategy adaptive` with `mu_oracle probing` or
+// `quality-function`, `fixed_mu_oracle average_compl`, `adaptive_mu_globalization
 // obj-constr-filter`; Nocedal, Wächter & Waltz, SIAM J. Optim. 19 (2009) 1674–1693; review N-14).
 /// μ never exceeds this multiple of the average complementarity at the first iterate (`mu_max_fact`).
 const MU_MAX_FACT: f64 = 1e3;
@@ -465,8 +465,9 @@ fn push_inside(z: &mut [f64], lo: &[f64], hi: &[f64]) {
     }
 }
 
-/// The affine-scaling and centering directions at one iterate, from which IPOPT's
-/// quality-function oracle picks the centering parameter σ (`QualityFunctionMuOracle`). The
+/// The affine-scaling and centering directions at one iterate, from which IPOPT's probing
+/// (`ProbingMuOracle`) or quality-function oracle (`QualityFunctionMuOracle`) picks the
+/// centering parameter σ. The
 /// direction for μ = σ · (average complementarity) is `aff + σ · cen`, in every component.
 struct QualityFunction<'a> {
     z: &'a [f64],
@@ -528,6 +529,44 @@ impl QualityFunction<'_> {
         (1.0 - ad).powi(2) * self.dual2
             + (1.0 - ap).powi(2) * self.primal2
             + compl / self.nb.max(1) as f64
+    }
+
+    /// Mehrotra's probing rule (IPOPT `ProbingMuOracle`): σ = (μ_aff / ξ̄)³, μ_aff the average
+    /// complementarity after the largest affine step that keeps the bounds (τ = 1).
+    fn probing_sigma(&self, avg: f64) -> f64 {
+        let n = self.z.len();
+        let (mut ap, mut ad) = (1.0f64, 1.0f64);
+        for k in 0..n {
+            let dz = self.dz[0][k];
+            if self.lo[k].is_finite() {
+                if dz < 0.0 {
+                    ap = ap.min(-(self.z[k] - self.lo[k]) / dz);
+                }
+                if self.dvl[0][k] < 0.0 {
+                    ad = ad.min(-self.vl[k] / self.dvl[0][k]);
+                }
+            }
+            if self.hi[k].is_finite() {
+                if dz > 0.0 {
+                    ap = ap.min((self.hi[k] - self.z[k]) / dz);
+                }
+                if self.dvu[0][k] < 0.0 {
+                    ad = ad.min(-self.vu[k] / self.dvu[0][k]);
+                }
+            }
+        }
+        let mut sum = 0.0;
+        for k in 0..n {
+            let dz = self.dz[0][k];
+            if self.lo[k].is_finite() {
+                sum += (self.z[k] - self.lo[k] + ap * dz) * (self.vl[k] + ad * self.dvl[0][k]);
+            }
+            if self.hi[k].is_finite() {
+                sum += (self.hi[k] - self.z[k] - ap * dz) * (self.vu[k] + ad * self.dvu[0][k]);
+            }
+        }
+        let mu_aff = sum / self.nb.max(1) as f64;
+        (mu_aff / avg).powi(3).min(SIGMA_MAX)
     }
 
     /// σ minimising the quality function, by IPOPT's rule: compare σ = 1 with σ just below 1 to
@@ -593,7 +632,7 @@ impl QualityFunction<'_> {
     }
 }
 
-/// Affine-scaling and centering directions for the quality-function oracle, from the factored
+/// Affine-scaling and centering directions for the μ oracles, from the factored
 /// KKT matrix of the current iterate (two extra solves). `None` if a solve fails.
 #[allow(clippy::too_many_arguments)]
 fn quality_function_mu<'a>(
@@ -750,7 +789,7 @@ fn run(
     // Adaptive barrier update (IPOPT `AdaptiveMuUpdate`; review N-14). The restoration phase keeps
     // the monotone rule (deviation, filter-line-search.md §2.1), and so does a problem without
     // bounds, where μ plays no part.
-    let adaptive = !resto && nb > 0 && opts.mu_strategy == MuStrategy::Adaptive;
+    let adaptive = !resto && nb > 0 && opts.mu_strategy != MuStrategy::Monotone;
     let mut free = adaptive;
     let mut mu_max = f64::INFINITY;
     // Objective/constraint filter of the free mode: (f, θ) of the iterates that made progress.
@@ -1101,20 +1140,21 @@ fn run(
             delta_w_last = dw;
         }
         dc_streak = if dc > 0.0 { dc_streak + 1 } else { 0 };
-        // ---- free mode: μ from the quality-function oracle (IPOPT `QualityFunctionMuOracle`) ----
+        // ---- free mode: μ from the oracle (IPOPT `ProbingMuOracle` / `QualityFunctionMuOracle`) ----
         if free {
             match quality_function_mu(
                 &kkt, &e, &dual, &z, &lo, &hi, &vl, &vu, &jt_l, tau, nb, avg_compl,
             ) {
                 Some(q) => {
-                    let sigma = q.sigma(avg_compl, mu_min_free, mu_max);
+                    let sigma = if opts.mu_strategy == MuStrategy::AdaptiveQualityFunction {
+                        q.sigma(avg_compl, mu_min_free, mu_max)
+                    } else {
+                        q.probing_sigma(avg_compl)
+                    };
                     mu = (sigma * avg_compl).max(mu_min_free).min(mu_max);
                     if dbg {
                         eprintln!(
-                            "mu oracle: avg compl {avg_compl:.3e} sigma {sigma:.3e} q(sigma) {:.3e} q(1) {:.3e} q(1e-6) {:.3e} tau {tau}",
-                            q.eval(sigma),
-                            q.eval(1.0),
-                            q.eval(1e-6)
+                            "mu oracle: avg compl {avg_compl:.3e} sigma {sigma:.3e} tau {tau}"
                         );
                     }
                 }
@@ -1948,6 +1988,31 @@ mod tests {
             .map(|i| q.eval(i as f64 * 1e-4))
             .fold(f64::INFINITY, f64::min);
         assert!(q.eval(sigma) <= best * 1.02 + 1e-12, "σ = {sigma}");
+    }
+
+    #[test]
+    fn probing_sigma_vanishes_when_the_affine_step_closes_the_gap() {
+        // The affine step reaches the bound and drives the multiplier to zero: μ_aff = 0, σ = 0.
+        let (z, lo, hi, vl, vu) = ([1.0], [0.0], [f64::INFINITY], [2.0], [0.0]);
+        let mut q = QualityFunction {
+            z: &z,
+            lo: &lo,
+            hi: &hi,
+            vl: &vl,
+            vu: &vu,
+            tau: 0.99,
+            dual2: 0.0,
+            primal2: 0.0,
+            nb: 1,
+            dz: [vec![-1.0], vec![0.0]],
+            dvl: [vec![-2.0], vec![0.0]],
+            dvu: [vec![0.0], vec![0.0]],
+        };
+        assert_eq!(q.probing_sigma(2.0), 0.0);
+        // Half the gap left in both factors: μ_aff = ξ̄ / 4, σ = 1/64.
+        q.dz[0][0] = -0.5;
+        q.dvl[0][0] = -1.0;
+        assert!((q.probing_sigma(2.0) - 1.0 / 64.0).abs() < 1e-15);
     }
 
     #[test]

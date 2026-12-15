@@ -1229,7 +1229,8 @@ impl PyCompiledModel {
     /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
     /// stored initial point is used unless `x` is given. Never raises on a solver failure: the
     /// caller decides (the GEKKO adapter raises when `debug >= 1`). `mu_strategy` is `"adaptive"`
-    /// (IPOPT's adaptive barrier update, as APMonitor runs it) or `"monotone"`.
+    /// (IPOPT's adaptive barrier update with the probing oracle), `"adaptive-quality-function"`
+    /// (the same with IPOPT's quality-function oracle) or `"monotone"`.
     #[pyo3(signature = (x=None, p=None, tol=1e-6, max_iter=250, max_time=1e20, log=true, algorithm="filter", linear_solver="auto", mu_strategy="adaptive"))]
     #[allow(clippy::too_many_arguments)]
     fn solve<'py>(
@@ -1281,10 +1282,11 @@ impl PyCompiledModel {
             };
             let mu_strategy = match mu_strategy {
                 "adaptive" => MuStrategy::Adaptive,
+                "adaptive-quality-function" => MuStrategy::AdaptiveQualityFunction,
                 "monotone" => MuStrategy::Monotone,
                 other => {
                     return Err(PyValueError::new_err(format!(
-                        "mu_strategy must be 'adaptive' or 'monotone', got {other:?}"
+                        "mu_strategy must be 'adaptive', 'adaptive-quality-function' or 'monotone', got {other:?}"
                     )))
                 }
             };

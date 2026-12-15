@@ -34,22 +34,27 @@ optimality error E₀ ≤ tol (s_max = 100) as the only success test. The barrie
 
 ### 2.1 Barrier parameter update
 
-The default is IPOPT's adaptive strategy (`mu_strategy adaptive` with IPOPT 3.14's defaults
-`mu_oracle quality-function`, `fixed_mu_oracle average_compl`, `adaptive_mu_globalization
-obj-constr-filter`; Nocedal, Wächter & Waltz, SIAM J. Optim. 19 (2009) 1674–1693), because
-APMonitor runs IPOPT with it (its logs show μ jumping from 0.3 to 1.6e-7 in one iteration). With
-the monotone rule alone, Bryson–Denham (IMODE 6) needed 180 iterations and two restorations, and
-stopped at MAX_ITER once κ_d was added; adaptive takes 33, APMonitor 21 (review N-14).
+The default is IPOPT's adaptive strategy (`mu_strategy adaptive`, `fixed_mu_oracle
+average_compl`, `adaptive_mu_globalization obj-constr-filter`; Nocedal, Wächter & Waltz, SIAM J.
+Optim. 19 (2009) 1674–1693) with Mehrotra's probing oracle (`mu_oracle probing`). APMonitor runs
+IPOPT adaptively (its logs show μ jumping from 0.3 to 1.6e-7 in one iteration). With the monotone
+rule alone, Bryson–Denham (IMODE 6) needed 180 iterations and two restorations, and stopped at
+MAX_ITER once κ_d was added; adaptive takes 29, APMonitor 21 (review N-14).
 
-- **Free mode.** After the KKT matrix is factored, two extra solves give the affine step
-  (μ = 0) and the centering step (μ = average complementarity ξ̄); the step for μ = σ ξ̄ is their
-  combination. σ minimises the quality function q(σ) = (1 − α_d)² ‖∇L‖²/n + (1 − α_p)² ‖g‖²/m
-  + ‖(s + α_p Δs)(v + α_d Δv)‖²/n_b, with α_p, α_d the fraction-to-boundary steps. σ = 1 is
-  compared with σ = 0.99 to choose the side; then a golden-section search (at most 8 sections,
-  relative tolerance 1e-2) on [max(1e-6, μ_min/ξ̄), 0.99] or [1, min(100, μ_max/ξ̄)].
-  μ_min = min(1e-11, 0.5 min(tol, 1e-4 s_f)), μ_max = 1e3 ξ̄ at the first iterate.
-  τ = max(0.99, 1 − E), E the scaled error. The line-search filter is emptied every iteration
-  (IPOPT resets the line search after each oracle call); a running watchdog is kept.
+- **Free mode.** After the KKT matrix is factored, extra solves give the affine step (μ = 0) and
+  the centering step (μ = average complementarity ξ̄); the step for μ = σ ξ̄ is their
+  combination, and the step actually taken is solved again for the chosen μ.
+  - *Probing (default):* σ = min(100, (μ_aff / ξ̄)³), μ_aff the average complementarity after
+    the largest affine step that keeps the bounds (fraction to the boundary with τ = 1).
+  - *Quality function* (`MuStrategy::AdaptiveQualityFunction`, IPOPT's default oracle): σ
+    minimises q(σ) = (1 − α_d)² ‖∇L‖²/n + (1 − α_p)² ‖g‖²/m + ‖(s + α_p Δs)(v + α_d Δv)‖²/n_b,
+    with α_p, α_d the fraction-to-boundary steps; σ = 1 is compared with σ = 0.99 to choose the
+    side, then a golden-section search (at most 8 sections, relative tolerance 1e-2) on
+    [max(1e-6, μ_min/ξ̄), 0.99] or [1, min(100, μ_max/ξ̄)].
+  - μ is clipped to [μ_min, μ_max], μ_min = min(1e-11, 0.5 min(tol, 1e-4 s_f)),
+    μ_max = 1e3 ξ̄ at the first iterate. τ = max(0.99, 1 − E), E the scaled error. The
+    line-search filter is emptied every iteration (IPOPT resets the line search after each
+    oracle call); a running watchdog is kept.
 - **Progress test.** An iterate makes progress if (f + m, θ + m) is acceptable to the free mode's
   own filter of (f, θ) pairs, m = 1e-5 min(1, E). A progressing iterate is added to it and the
   free mode continues. Otherwise (or after a tiny step) the monotone mode starts with
@@ -63,6 +68,13 @@ stopped at MAX_ITER once κ_d was added; adaptive takes 33, APMonitor 21 (review
   If an oracle solve fails, the monotone mode starts. `MuStrategy::Monotone` (Python
   `compiled.solve(mu_strategy="monotone")`) keeps the previous behaviour: the monotone rule
   throughout, with as many decreases per iteration as the error allows.
+- **Why probing.** Which oracle APMonitor's IPOPT uses cannot be read from its output. On the
+  review's suites (2026-12-15) the two were even on random NLPs (quality function 0 Rust-only
+  failures and 4 worse of 200, probing 1 and 5) and on nonconvex MINLPs (7 and 6 worse of 150),
+  but probing solved every IMODE 6 reference model and matched APMonitor on every MPC fuzz case,
+  while the quality function stopped at MAX_ITER on the Jennings minimum-time benchmark
+  (17450 after 250 iterations; probing 50.0000, APMonitor 50.0023) and was 1.2e-4 worse on one
+  MPC case.
 - **Accuracy at the stop.** The success test is unchanged, but the adaptive path often stops as
   soon as E₀ ≤ tol, so a bound-active variable can sit O(tol) inside its bound where the
   monotone rule (which drove μ to tol/10 first) left it about ten times closer. Tests that

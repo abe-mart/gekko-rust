@@ -39,11 +39,13 @@ pub struct SolveOptions {
 /// `docs/numerical/filter-line-search.md` §2.1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MuStrategy {
-    /// IPOPT's adaptive strategy (Nocedal, Wächter & Waltz 2009): μ from the quality-function
-    /// oracle each iteration, with the objective/constraint filter switching to the monotone
-    /// rule when progress stalls. APMonitor runs IPOPT with this strategy (review N-14).
+    /// IPOPT's adaptive strategy (Nocedal, Wächter & Waltz 2009) with Mehrotra's probing oracle:
+    /// μ from the affine step each iteration, with the objective/constraint filter switching to
+    /// the monotone rule when progress stalls. APMonitor runs IPOPT adaptively (review N-14).
     #[default]
     Adaptive,
+    /// The same strategy with IPOPT's default oracle, the quality function.
+    AdaptiveQualityFunction,
     /// Fiacco–McCormick monotone decrease (W&B 2006 eq. 7).
     Monotone,
 }
