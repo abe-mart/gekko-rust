@@ -622,15 +622,42 @@ fn remove(row: &mut Vec<(usize, f64)>, j: usize) {
     }
 }
 
+/// Entries must lie in the lower triangle of an `n × n` matrix.
+fn check_lower(n: usize, coords: &[(usize, usize)]) -> Result<(), LinalgError> {
+    match coords.iter().find(|&&(i, j)| i >= n || j >= n || i < j) {
+        Some(&(i, j)) => Err(LinalgError::Dimension(format!(
+            "entry ({i}, {j}) is not in the lower triangle of a {n}×{n} matrix"
+        ))),
+        None => Ok(()),
+    }
+}
+
 impl SparseLdlt {
     /// Analyze the pattern: ordering, elimination tree and column counts.
     pub fn analyze(n: usize, coords: &[(usize, usize)]) -> Result<Self, LinalgError> {
-        if let Some(&(i, j)) = coords.iter().find(|&&(i, j)| i >= n || j >= n || i < j) {
+        check_lower(n, coords)?;
+        Self::analyze_ordered(n, coords, minimum_degree(n, coords))
+    }
+
+    /// [`SparseLdlt::analyze`] with a given elimination order (`perm[new] = old`), such as the
+    /// [`SparseLdlt::permutation`] of a matrix whose pattern contains this one. Ordering is the
+    /// costly part of the analysis on large patterns.
+    pub fn analyze_ordered(
+        n: usize,
+        coords: &[(usize, usize)],
+        perm: Vec<usize>,
+    ) -> Result<Self, LinalgError> {
+        check_lower(n, coords)?;
+        let mut seen = vec![false; n];
+        if perm.len() != n
+            || perm
+                .iter()
+                .any(|&k| k >= n || std::mem::replace(&mut seen[k], true))
+        {
             return Err(LinalgError::Dimension(format!(
-                "entry ({i}, {j}) is not in the lower triangle of a {n}×{n} matrix"
+                "the elimination order is not a permutation of 0..{n}"
             )));
         }
-        let perm = minimum_degree(n, coords);
         let mut iperm = vec![0; n];
         for (new, &old) in perm.iter().enumerate() {
             iperm[old] = new;
@@ -1001,6 +1028,11 @@ impl SparseLdlt {
     pub fn inverse_permutation(&self) -> &[usize] {
         &self.iperm
     }
+
+    /// The elimination order, `perm[new] = old`.
+    pub fn permutation(&self) -> &[usize] {
+        &self.perm
+    }
 }
 
 #[cfg(test)]
@@ -1092,6 +1124,44 @@ mod tests {
                 .fold(0.0, f64::max);
             assert!(diff < 1e-7, "seed {seed} diff {diff}");
         }
+    }
+
+    #[test]
+    fn a_given_order_is_used_and_a_bad_one_rejected() {
+        let (n, c, v) = kkt(60, 25, 7, 1e-8, true);
+        let mut s = SparseLdlt::analyze(n, &c).unwrap();
+        let inr = s.factor(&v).unwrap();
+        // The same order gives the same factor; a superset pattern's order (the KKT's, reused
+        // for the least-squares multiplier system) serves the sub-pattern.
+        let mut t = SparseLdlt::analyze_ordered(n, &c, s.permutation().to_vec()).unwrap();
+        assert_eq!(t.factor(&v).unwrap(), inr);
+        assert_eq!(t.inverse_permutation(), s.inverse_permutation());
+        let sub: Vec<usize> = (0..c.len())
+            .filter(|&e| c[e].0 >= 60 || c[e].0 == c[e].1)
+            .collect();
+        let cs: Vec<(usize, usize)> = sub.iter().map(|&e| c[e]).collect();
+        let vs: Vec<f64> = sub
+            .iter()
+            .map(|&e| if c[e].0 < 60 { 1.0 } else { v[e] })
+            .collect();
+        let mut u = SparseLdlt::analyze_ordered(n, &cs, s.permutation().to_vec()).unwrap();
+        let iu = u.factor(&vs).unwrap();
+        assert_eq!(iu, Ldlt::factor(&dense(n, &cs, &vs)).unwrap().inertia());
+        let b: Vec<f64> = (0..n).map(|i| (i as f64).cos()).collect();
+        let mut x = b.clone();
+        u.solve(&mut x, 3).unwrap();
+        let res = u
+            .mul(&x)
+            .iter()
+            .zip(&b)
+            .map(|(a, c)| (a - c).abs())
+            .fold(0.0, f64::max);
+        let xn = x.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+        assert!(res < 1e-8 * (1.0 + xn), "residual {res}, |x| {xn}");
+        let mut bad = s.permutation().to_vec();
+        bad[1] = bad[0];
+        assert!(SparseLdlt::analyze_ordered(n, &c, bad).is_err());
+        assert!(SparseLdlt::analyze_ordered(n, &c, vec![0; 3]).is_err());
     }
 
     #[test]

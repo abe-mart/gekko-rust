@@ -355,6 +355,36 @@ fn barrier(z: &[f64], f: f64, lo: &[f64], hi: &[f64], mu: f64) -> f64 {
     }
 }
 
+/// The sparse factorization of the least-squares multiplier system, analyzed on first use.
+struct LsFactor {
+    /// Elimination order to analyze with (the KKT's), or `None` to order the pattern itself.
+    order: Option<Vec<usize>>,
+    f: Option<SparseLdlt>,
+}
+
+impl LsFactor {
+    fn new(order: Option<&[usize]>) -> Self {
+        Self {
+            order: order.map(<[usize]>::to_vec),
+            f: None,
+        }
+    }
+
+    /// The analysis of `coords` (the same pattern on every call of one run).
+    fn analyzed(&mut self, dim: usize, coords: &[(usize, usize)]) -> Option<&mut SparseLdlt> {
+        if self.f.is_none() {
+            let f = match self.order.take() {
+                // The matrix is quasi-definite (I and −LS_REG on the diagonal), so every
+                // order is stable and the KKT's serves.
+                Some(p) if p.len() == dim => SparseLdlt::analyze_ordered(dim, coords, p),
+                _ => SparseLdlt::analyze(dim, coords),
+            };
+            self.f = Some(f.ok()?);
+        }
+        self.f.as_mut()
+    }
+}
+
 /// Least-squares constraint multipliers (W&B §3.6, eq. 36).
 ///
 /// Uses the same dense/sparse choice as the KKT factorization (`kkt::use_sparse`), so
@@ -365,6 +395,7 @@ fn ls_multipliers(
     vl: &[f64],
     vu: &[f64],
     choice: LinearSolver,
+    ls: &mut LsFactor,
 ) -> Option<Vec<f64>> {
     let (n, m) = (nlp.n(), nlp.m());
     let mut rhs: Vec<f64> = (0..n)
@@ -394,7 +425,7 @@ fn ls_multipliers(
             .chain(e.jac.iter().copied())
             .chain(std::iter::repeat(-LS_REG).take(m))
             .collect();
-        let mut f = SparseLdlt::analyze(n + m, &coords).ok()?;
+        let f = ls.analyzed(n + m, &coords)?;
         // A factor with zero pivots is only good for its inertia (review O-07): without this
         // check its solve gave wrong but bounded multipliers that passed the LAMBDA_MAX filter.
         if f.factor(&vals).ok()?.zero > 0 {
@@ -461,18 +492,12 @@ fn run(
 
     let Start {
         mut z,
-        lambda,
+        lambda: lambda0,
         mut vl,
         mut vu,
         mut mu,
     } = st;
     let mut e = eval(nlp, &z)?;
-    let mut lambda = match lambda {
-        Some(l) => l,
-        None => ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver)
-            .filter(|l| inf_norm(l) <= LAMBDA_MAX)
-            .unwrap_or_else(|| vec![0.0; m]),
-    };
     let theta0 = one_norm(&e.g);
     let theta_min = 1e-4 * theta0.max(1.0);
     let mut filter = Filter {
@@ -499,7 +524,7 @@ fn run(
             };
             return Ok(Out {
                 z,
-                lambda,
+                lambda: lambda0.unwrap_or_else(|| vec![0.0; m]),
                 vl,
                 vu,
                 mu,
@@ -510,6 +535,16 @@ fn run(
                 acceptable: None,
             });
         }
+    };
+    // The least-squares multiplier system has a subset of the KKT pattern, so it reuses the KKT
+    // elimination order and is analyzed once per run: ordering its own pattern took 22 s of a
+    // 37 s solve at n + m = 128 400 (review O-10).
+    let mut ls = LsFactor::new(kkt.ordering());
+    let mut lambda = match lambda0 {
+        Some(l) => l,
+        None => ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver, &mut ls)
+            .filter(|l| inf_norm(l) <= LAMBDA_MAX)
+            .unwrap_or_else(|| vec![0.0; m]),
     };
     let mut last = (0.0, 0.0, 0usize, 0.0);
     let mut local_iter = 0usize;
@@ -675,7 +710,7 @@ fn run(
                 vu = wd.vu;
                 filter = wd.filter;
                 e = eval(nlp, &z)?;
-                if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver) {
+                if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver, &mut ls) {
                     lambda = l;
                 }
                 shortened = 0;
@@ -1166,7 +1201,7 @@ fn run(
                 filter.entries.clear();
             }
             e = eval(nlp, &z)?;
-            lambda = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver)
+            lambda = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver, &mut ls)
                 .filter(|l| inf_norm(l) <= LAMBDA_MAX)
                 .unwrap_or_else(|| vec![0.0; m]);
             last = (0.0, 0.0, 0, 0.0);
@@ -1236,7 +1271,7 @@ fn run(
         e = et;
         // Multiplier reset as in the interim method (interior-point.md §5).
         if m > 0 && inf_norm(&lambda) > LAMBDA_RESET {
-            if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver) {
+            if let Some(l) = ls_multipliers(nlp, &e, &vl, &vu, opts.linear_solver, &mut ls) {
                 if inf_norm(&l) < inf_norm(&lambda) {
                     lambda = l;
                 }

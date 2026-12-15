@@ -33,6 +33,13 @@ pushed inside the bounds (κ₁ = κ₂ = 1e-2), bound multipliers 1, least-squa
 primal and bound-multiplier steps, λ ← λ + α dλ, κ_Σ = 1e10 safeguard, and the same scaled
 optimality error E₀ ≤ tol (s_max = 100) as the only success test.
 
+The sparse least-squares system [I, Jᵀ; J, −1e-10] for λ₀ (and for the later λ resets) is analyzed
+once per run with the KKT matrix's elimination order: its pattern is a subset of the KKT pattern,
+and it is quasi-definite, so any order is stable. Ordering its own pattern with minimum degree took
+22 s of a 37 s solve on a transcribed chain model with n + m = 128 400 (without the Hessian block,
+eliminating the identity rows first builds large constraint cliques); with the KKT order the solve
+takes 15 s to the same objective (review O-10).
+
 ## 3. Inertia correction (W&B §3.1) and KKT scaling
 
 Required inertia `(n, m, 0)`. If the matrix is singular, δc = 1e-8 μ^¼ is tried first with δw

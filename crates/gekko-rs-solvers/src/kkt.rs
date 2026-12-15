@@ -156,6 +156,14 @@ impl Kkt {
     }
 
     /// Short backend name for logs and reports.
+    /// The sparse backend's elimination order (`perm[new] = old`).
+    pub(crate) fn ordering(&self) -> Option<&[usize]> {
+        match &self.backend {
+            Backend::Sparse(s) => Some(s.permutation()),
+            Backend::Dense { .. } => None,
+        }
+    }
+
     pub(crate) fn backend_name(&self) -> &'static str {
         match self.backend {
             Backend::Dense { .. } => "dense Bunch-Kaufman LDLt",
