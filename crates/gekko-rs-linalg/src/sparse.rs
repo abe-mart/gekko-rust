@@ -176,6 +176,9 @@ pub struct SparseLdlt {
     /// kept between factorizations so that their storage is reused.
     pivoted: Pivoted,
     use_pivoted: bool,
+    /// The last static factorization had a multiplier above `1/u` (kept under
+    /// [`PivotPolicy::ZeroPivotsWithBackoff`]; see [`SparseLdlt::static_unstable`]).
+    unstable: bool,
     pivot_work: PivotWork,
     /// When the fallback runs, and its backoff state under [`PivotPolicy::ZeroPivotsWithBackoff`].
     pivot_policy: PivotPolicy,
@@ -696,6 +699,7 @@ impl SparseLdlt {
             pivot_tolerance: 0.0,
             pivoted: Pivoted::default(),
             use_pivoted: false,
+            unstable: false,
             pivot_work: PivotWork::default(),
             pivot_policy: PivotPolicy::default(),
             pivot_skip: 0,
@@ -817,6 +821,7 @@ impl SparseLdlt {
             }
             self.d[k] = dk;
         }
+        self.unstable = unstable;
         let wanted = self.pivot_tolerance > 0.0
             && match self.pivot_policy {
                 PivotPolicy::Always => unstable || inertia.zero > 0,
@@ -873,6 +878,19 @@ impl SparseLdlt {
 
     /// Choose when the pivoting fallback runs (default [`PivotPolicy::Always`]); resets the
     /// backoff state.
+    /// The pivot policy in force.
+    pub fn pivot_policy(&self) -> PivotPolicy {
+        self.pivot_policy
+    }
+
+    /// True when the last factorization is the static one and it took a multiplier above
+    /// `1/u` (possible only under [`PivotPolicy::ZeroPivotsWithBackoff`]): refactoring under
+    /// [`PivotPolicy::Always`] may then give a more accurate factor (IPOPT's
+    /// `IncreaseQuality`).
+    pub fn static_unstable(&self) -> bool {
+        self.unstable && !self.use_pivoted && self.pivot_tolerance > 0.0
+    }
+
     pub fn set_pivot_policy(&mut self, policy: PivotPolicy) {
         self.pivot_policy = policy;
         self.pivot_skip = 0;
@@ -950,14 +968,24 @@ impl SparseLdlt {
         self.solve_once(b);
         let norm = |v: &[f64]| v.iter().fold(0.0f64, |s, x| s.max(x.abs()));
         let mut prev = f64::INFINITY;
+        // The iterate before the last correction, returned if that correction made the
+        // residual worse (refinement with an unstable factor can diverge; review O-08).
+        let mut before: Option<Vec<f64>> = None;
         for _ in 0..refine {
             let ax = self.mul(b);
             let mut r: Vec<f64> = rhs.iter().zip(&ax).map(|(a, c)| a - c).collect();
             let rn = norm(&r);
+            if rn > prev || !rn.is_finite() {
+                if let Some(x) = before.take() {
+                    b.copy_from_slice(&x);
+                }
+                break;
+            }
             if rn == 0.0 || rn >= 0.5 * prev {
                 break;
             }
             prev = rn;
+            before = Some(b.to_vec());
             self.solve_once(&mut r);
             for (x, d) in b.iter_mut().zip(&r) {
                 *x += d;

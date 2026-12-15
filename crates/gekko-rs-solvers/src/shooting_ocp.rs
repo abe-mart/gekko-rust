@@ -2224,7 +2224,7 @@ pub fn solve_shooting(
             p,
             opts,
             |s: &mut ShootingSolve| &mut s.report,
-            |x, o, rho| {
+            |x, _warm, o, rho| {
                 let s = solve_once(d, p, x.unwrap_or(x0), dae, lay, iopts, shooting, h, o, rho)?;
                 acc.steps += s.stats.steps;
                 acc.rejected += s.stats.rejected;

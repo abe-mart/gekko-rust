@@ -65,6 +65,12 @@ objective, a linear term with no Hessian contribution, and solves:
    from this answer. The margin matters at a biactive point, where w sits near μ / ρ: at ρ = 10
    and the final μ = 1e-7 of tol = 1e-6 that is exactly 1e-8, and a test at 1e-8 itself was
    decided by the last bit (min2 at p = 15 stopped 2.6e-4 from 15 or went on to 8e-5).
+   The margin also makes an ordinary (one-sided) slot, which settles at the barrier floor of
+   about μ / ρ ≈ 5e-9, run a second round. That round is warm-started (review O-04, O-05): it
+   starts from the previous answer with its multipliers, μ₀ = 1e-5 and a bound push of 1e-9
+   instead of μ₀ = 0.1 and 1e-2, and takes about 2 iterations instead of 6 (the x ⊥ y disjunction
+   of `tests/review_o.rs`: 19 iterations in all before, 15 now). A warm-started round that fails is
+   repeated once from the same point with a cold start.
 3. A failed solve (a weight that is too small can leave the penalized problem unbounded) is
    restarted from the original point with ρ tenfold.
 4. After 6 weights, or when the iteration or time budget (shared by all rounds) runs out, a

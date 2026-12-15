@@ -24,8 +24,10 @@ use gekko_rs_linalg::{
 
 use crate::ipm::LinearSolver;
 
-/// Iterative refinement steps inside a sparse solve (on the scaled matrix).
-const REFINE: usize = 3;
+/// Iterative refinement steps inside a sparse solve (on the scaled matrix). None: [`Kkt::solve`]
+/// refines against the unscaled matrix itself, from one to [`MAX_REFINE`] steps as needed, and
+/// the nested inner loop doubled the triangular solves of every KKT solve (review O-08).
+const REFINE: usize = 0;
 /// Largest residual ratio of a solve accepted as accurate (IPOPT `residual_ratio_max`; review
 /// R-02, S-01). The ratio is IPOPT's (`PDFullSpaceSolver::ComputeResidualRatio`):
 /// `‖b − K x‖∞ / (min(‖x‖∞, 1e6 ‖b‖∞) + ‖b‖∞)`, with no matrix-norm factor, so the barrier
@@ -60,6 +62,9 @@ pub(crate) struct Kkt {
     backend: Backend,
     /// Numeric factorizations so far (each `factor` call does one or two; for diagnostics).
     pub(crate) factorizations: usize,
+    /// The values of the last factorization, when it was of the Ruiz-scaled `D K D` (for
+    /// [`Kkt::increase_quality`]); empty when it was of `K` itself.
+    scaled_values: Vec<f64>,
 }
 
 /// Whether a symmetric system of dimension `dim` is factored by the sparse `LDLᵀ` under
@@ -146,6 +151,7 @@ impl Kkt {
             d: vec![1.0; dim],
             backend,
             factorizations: 0,
+            scaled_values: Vec::new(),
         })
     }
 
@@ -184,6 +190,7 @@ impl Kkt {
         self.values[nh + n..nh + n + nj].copy_from_slice(jv);
         self.values[nh + n + nj..].iter_mut().for_each(|v| *v = -dc);
         self.d.iter_mut().for_each(|v| *v = 1.0);
+        self.scaled_values.clear();
         // Unscaled first: for the dense code scaling changes Bunch–Kaufman's pivot order and
         // can destroy band structure (measured 25× slower on chained Rosenbrock n = 1000).
         self.factorizations += 1;
@@ -225,7 +232,35 @@ impl Kkt {
             }
         }
         self.factorizations += 1;
-        factor_values(&mut self.backend, &self.coords, &vals)
+        let r = factor_values(&mut self.backend, &self.coords, &vals);
+        self.scaled_values = vals;
+        r
+    }
+
+    /// Refactor the same matrix with threshold pivoting on every unstable pivot, when the last
+    /// sparse factorization kept a static factor with a multiplier above `1/u` (IPOPT's
+    /// `IncreaseQuality` before it perturbs the matrix; review O-03). Returns the new inertia,
+    /// or `None` when there is nothing to improve (dense backend, pivoting off, a stable or
+    /// already pivoted factor) or the pivoted elimination gave up and the static factor stays.
+    pub(crate) fn increase_quality(&mut self) -> Result<Option<Inertia>, LinalgError> {
+        let Backend::Sparse(s) = &mut self.backend else {
+            return Ok(None);
+        };
+        if !s.static_unstable() {
+            return Ok(None);
+        }
+        let policy = s.pivot_policy();
+        s.set_pivot_policy(PivotPolicy::Always);
+        let vals = if self.scaled_values.is_empty() {
+            &self.values
+        } else {
+            &self.scaled_values
+        };
+        self.factorizations += 1;
+        let r = s.factor(vals);
+        s.set_pivot_policy(policy);
+        let inr = r?;
+        Ok(s.pivot_stats().is_some().then_some(inr))
     }
 
     /// One solve with the last factorization (of `D K D` when it was rescaled).
@@ -379,6 +414,38 @@ mod tests {
                 .fold(0.0, f64::max);
             assert!(r <= 1e-14, "{r:e}");
         }
+    }
+
+    /// Review O-03: a static factor that kept a multiplier above `1/u` (the zero-pivot policy
+    /// pivots only on zero pivots) is refactored with threshold pivoting on request. With
+    /// `K = [[1e-7, 1], [1, 0]]` the static order takes the pivot 1e-7 first, so `l = 1e7 > 1e5`;
+    /// the pivoted factorization takes a 2×2 pivot instead. Inertia (1, 1) either way.
+    #[test]
+    fn increase_quality_refactors_an_unstable_static_factor() {
+        let mut k = Kkt::new(1, 1, &[(0, 0)], &[(0, 0)], LinearSolver::Sparse).unwrap();
+        let inr = k.factor(&[1e-7], &[0.0], &[1.0], 0.0, 0.0).unwrap();
+        assert_eq!((inr.positive, inr.negative, inr.zero), (1, 1, 0));
+        assert!(k.pivot_stats().is_none(), "static factor kept");
+        let again = k
+            .increase_quality()
+            .unwrap()
+            .expect("refactored with pivoting");
+        assert_eq!((again.positive, again.negative, again.zero), (1, 1, 0));
+        assert!(k.pivot_stats().is_some());
+        // Nothing more to improve now, and the policy is back to zero pivots only.
+        assert!(k.increase_quality().unwrap().is_none());
+        let mut x = vec![1.0, 2.0];
+        let ratio = k.solve(&mut x).unwrap();
+        assert!(ratio <= RESIDUAL_RATIO_MAX, "{ratio:e}");
+        // K x = b: the second row gives x0 = 2, the first x1 = 1 − 1e-7·x0 = 1 − 2e-7.
+        assert!(
+            (x[0] - 2.0).abs() < 1e-12 && (x[1] - (1.0 - 2e-7)).abs() < 1e-12,
+            "{x:?}"
+        );
+        // A dense backend has nothing to increase.
+        let mut d = Kkt::new(1, 1, &[(0, 0)], &[(0, 0)], LinearSolver::Dense).unwrap();
+        d.factor(&[1e-7], &[0.0], &[1.0], 0.0, 0.0).unwrap();
+        assert!(d.increase_quality().unwrap().is_none());
     }
 
     /// Review S-01: a large barrier term must not hide an inaccurate solution. With

@@ -63,8 +63,15 @@ drops). The ratio has no `‖K‖` factor: the earlier normwise backward error d
 the barrier terms (1e8–1e12 near convergence) made so large that a residual the size of `b` passed.
 A ratio ≤ 1e-10 (`residual_ratio_max`) is accurate; up to 1e-5 (`residual_ratio_singular`) the step
 is accepted as it is; above that the matrix is treated as singular once per iteration (δc, then δw
-as above), and if that does not help the step is taken as it is. A second-order correction whose
-solve has a ratio above 1e-5 is not tried (S-04).
+as above), and if that does not help the step is taken as it is, unless its ratio is still above
+1e-2: such a solve is never used, and δw keeps growing. A second-order correction whose solve has
+a ratio above 1e-5 is not tried (S-04).
+
+**Stronger pivoting first (review O-03; IPOPT's `IncreaseQuality`).** Before a ratio above 1e-10 is
+accepted or perturbed, a sparse factor that is static and kept a multiplier above 1/u (the
+zero-pivot policy of ADR-0016 pivots only on zero pivots) is refactored once per iteration with
+threshold pivoting on every unstable pivot (`Kkt::increase_quality`), and the solve is repeated.
+If the pivoted factor shows a different inertia, the inertia correction goes on from it.
 
 ## 4. Filter line search (W&B §2.3–2.4)
 
@@ -84,6 +91,13 @@ Constants: γ_θ = 1e-5, γ_φ = 1e-8, δ = 1, s_θ = 1.1, s_φ = 2.3, η_φ = 1
 falls below α_min of W&B eq. 23 the restoration phase starts (§5). A trial point that cannot be
 evaluated (domain error) is treated as rejected.
 
+**Null steps (deviation, found in review O-02 testing).** At a feasible point (θ = 0) α_min of
+eq. 23 is 0, and halving went on until the trial point equalled the current one in floating
+point, which the Armijo test then accepted because φ + η_φ α ∇φᵀd rounds to φ. On an objective
+with noise (an integrated objective, for example) the method then repeated null steps until
+MAX_ITER. A trial step with α · max |dzᵢ| / (1 + |zᵢ|) ≤ 10 ε now ends the line search as failed,
+like α < α_min.
+
 **Second-order correction (W&B §2.4):** when the first trial is rejected and θ_t ≥ θ, up to four
 corrections reuse the factorization, each tested with the same rules and the original α; the
 loop stops when θ does not drop by κ_soc = 0.99. After an accepted correction every component
@@ -95,7 +109,11 @@ complementarity gives for the corrected primal step, with their own fraction-to-
 the step is taken without a line search, and μ is decreased once at the next iteration even if the
 barrier problem is not solved to κ_ε μ (IPOPT's `DetectTinyStep` and the `tiny_step_flag` of its
 monotone μ update; review S-03). At a larger infeasibility the point may be a local minimizer of the
-infeasibility, so the line search and the restoration phase decide.
+infeasibility, so the line search and the restoration phase decide. A tiny step taken with μ
+already at its floor ends the run (IPOPT's `STOP_AT_TINY_STEP`; review O-01): as `acceptable`,
+with the message "search direction became too small", when the primal infeasibility is within
+tol, and otherwise as `line_search_failed` (after the acceptable fallback below). Before, such
+runs took tiny steps until MAX_ITER (a badly scaled quadratic: 3000 iterations at a correct x).
 
 **Roundoff stall (deviation 4).** When the line search fails (α < α_min) at a point with
 primal infeasibility ≤ tol and the step satisfies max |dzᵢ| / (1 + |zᵢ|) ≤ 1e-12, the full step is
@@ -210,15 +228,22 @@ of tol, such as 100 tol, stopped `test_bspline.py` early while it was slowly lea
 point at RTOL = 1e-6), the
 unscaled primal infeasibility ≤ 1e-2 (`acceptable_constr_viol_tol`) and the unscaled
 complementarity ≤ 1e-2 (`acceptable_compl_inf_tol`). The method stops with `acceptable` after 15
-acceptable iterations in a row (`acceptable_iter`), and a run that later ends in
-`line_search_failed`, `restoration_failed`, `regularization_failed`, `diverged` or
-`linear_solver_failed` returns the last acceptable iterate instead, also as `acceptable` (IPOPT's
-`RestoreAcceptablePoint`). Iterations inside the restoration phase are never acceptable.
+acceptable iterations in a row (`acceptable_iter`). At GEKKO's default RTOL = 1e-6 that level
+equals tol, so the early stop never applies there (intended: see `test_bspline.py` above).
+
+The **fallback point** uses a looser level of its own (review O-02): the last iterate with
+E₀ ≤ max(100 tol, 1e-6) and the same infeasibility and complementarity limits (IPOPT's defaults
+put `acceptable_tol` 100× above `tol`). A run that later ends in `line_search_failed`,
+`restoration_failed`, `regularization_failed`, `diverged`, `linear_solver_failed` or an infeasible
+tiny step returns that iterate instead, as `acceptable` (IPOPT's `RestoreAcceptablePoint`). The
+level only matters once a run has failed, so it cannot stop a healthy run early. Before this, the
+fallback shared the early-stop level and at the default RTOL could never hold. Iterations inside
+the restoration phase are never acceptable.
 
 | Status | Meaning | Success |
 |---|---|---|
 | `converged` | E₀ ≤ tol, or a square system whose line search fails once it is feasible | yes |
-| `acceptable` | the acceptable test above held for 15 iterations, or at the last acceptable iterate before a failure | yes |
+| `acceptable` | the acceptable test above held for 15 iterations, the fallback point after a failure, or a tiny step at the μ floor at a feasible point | yes |
 | `max_iterations`, `time_limit` | limits | no |
 | `locally_infeasible` | restoration converged to an infeasible point (§5) | no |
 | `restoration_failed` | restoration could not make progress | no |
