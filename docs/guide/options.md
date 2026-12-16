@@ -281,18 +281,19 @@ These tune the search only when the model has integer variables (see
 | `minlp_gap_tol x` | positive number | 1e-6 | Stop when the relative gap to the best bound (relative to `max(1, \|incumbent\|)`) is below this. |
 | `minlp_print_level N` | integer | 0 | Accepted, display only. |
 | `minlp_root_starts N` | whole number >= 1 | 4 | Rust only. Starting points of the root relaxation: your start, the middle of the bounds, then seeded points in them. The search runs from your start and then from every other root that reached a different local optimum. 1 turns this off. APOPT does not read this entry. |
+| `minlp_node_starts N` | whole number >= 1 | 2 | Rust only. Once the model shows itself nonconvex (two root optima, or a node relaxation below its parent's), every later node and integer-fixed solve also starts from the middle of the node's bounds (and seeded points for N > 2) and keeps the best. 1 turns this off; a convex model never uses it. |
 
 Error texts (all `UnsupportedFeature`, feature `model.solver_options`):
 
 | Bad entry | Message |
 |---|---|
-| `minlp_maximum_iterations 0` (or 1.5, `nlp_maximum_iterations 0`, `minlp_root_starts 0`, ...) | `m.solver_options entry "minlp_maximum_iterations 0": expected a whole number ≥ 1` |
+| `minlp_maximum_iterations 0` (or 1.5, `nlp_maximum_iterations 0`, `minlp_root_starts 0`, `minlp_node_starts 0`, ...) | `m.solver_options entry "minlp_maximum_iterations 0": expected a whole number ≥ 1` |
 | `minlp_branch_method 9` | `... expected 1 (depth first), 2 (breadth first), 3 (lowest leaf) or 4 (highest leaf)` |
 | `minlp_integer_tol 0.7` | `... expected a number in (0, 0.5)` |
 | `minlp_gap_tol -1` | `... expected a positive number` |
 | anything else (also a wrong word count, `minlp_as_nlp 2`) | `... not an option the Rust solver reads` |
 
-The hint printed with them lists the nine accepted keys.
+The hint printed with them lists the ten accepted keys.
 
 ### IMODE 7, 8 and 9: shooting
 

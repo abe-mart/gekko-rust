@@ -1964,7 +1964,7 @@ pub fn minlp_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> MinlpOptio
                 "model.solver_options",
             )
             .entity("m.solver_options")
-            .remedy("the Rust solver reads only minlp_maximum_iterations, minlp_max_iter_with_int_sol, minlp_as_nlp, minlp_branch_method, minlp_integer_tol, minlp_gap_tol, minlp_print_level, nlp_maximum_iterations and the Rust-only minlp_root_starts")
+            .remedy("the Rust solver reads only minlp_maximum_iterations, minlp_max_iter_with_int_sol, minlp_as_nlp, minlp_branch_method, minlp_integer_tol, minlp_gap_tol, minlp_print_level, nlp_maximum_iterations and the Rust-only minlp_root_starts and minlp_node_starts")
         };
         let count = |v: &str| {
             v.parse::<f64>()
@@ -1989,6 +1989,10 @@ pub fn minlp_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> MinlpOptio
             // starts off.
             ["minlp_root_starts", v] => match count(v) {
                 Some(x) => o.root_starts = x as usize,
+                None => diags.push(bad("expected a whole number ≥ 1")),
+            },
+            ["minlp_node_starts", v] => match count(v) {
+                Some(x) => o.node_starts = x as usize,
                 None => diags.push(bad("expected a whole number ≥ 1")),
             },
             ["minlp_as_nlp", v @ ("0" | "1")] => o.relax = *v == "1",
@@ -5997,6 +6001,7 @@ mod tests {
             ("minlp_integer_tol 0.7", "expected a number in (0, 0.5)"),
             ("minlp_gap_tol -1", "expected a positive number"),
             ("minlp_root_starts 0", "expected a whole number ≥ 1"),
+            ("minlp_node_starts 0", "expected a whole number ≥ 1"),
             ("minlp_unknown 1", "not an option the Rust solver reads"),
         ] {
             let (_, diags) = run(opt);
@@ -6916,11 +6921,13 @@ mod tests {
             "minlp_print_level 2".into(),
             "minlp_branch_method 3".into(),
             "minlp_root_starts 1".into(),
+            "minlp_node_starts 3".into(),
         ];
         let mut diags = Vec::new();
         let o = minlp_settings(&r, &mut diags);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(o.root_starts, 1);
+        assert_eq!(o.node_starts, 3);
         assert_eq!(o.max_nodes_with_incumbent, 12);
         assert_eq!(o.nlp_max_iter, Some(40));
         assert_eq!(o.gap_tol, 0.05);

@@ -270,6 +270,87 @@ def test_branch_methods_reach_the_enumerated_optimum(no_apmonitor, ext, method):
     no_apmonitor.assert_clean(m)
 
 
+# Review MINLP fuzz seed 249 (2026-12-16): a nonconvex pure-integer model where APOPT finds the
+# enumerated optimum (7, 0, 1, 5, 0) at -34.4008 and a search with one start per node stopped at
+# (-5, 1, 3, 5, 0), -33.7416: the node x3 <= 1 had its relaxation jump to the x1 = -5 basin.
+_C249 = (
+    0.21260653837677213,
+    1.3706586442956992,
+    2.0141411354052687,
+    -2.847374524939066,
+    -2.8466400027130994,
+    -0.5193747973904612,
+    0.5668167832912612,
+)
+
+
+def _f249(v1, v2, v3, v4, v5, sq=lambda e: e**2):
+    c = _C249
+    return (
+        -0.5 * sq(v1 - c[0])
+        + 2 * sq(v2 - c[1])
+        + 2 * sq(v3 - c[2])
+        - 0.5 * sq(v4 - c[3])
+        + 2 * sq(v5 - c[4])
+        + c[5] * v4 * v3
+        + c[6] * v5 * v1
+    )
+
+
+def _g249(v1, v2, v3, v4, v5):
+    return (
+        -0.9816997472547411 * v3 + 0.3749440473346968 * v5 - 0.9075388184449955 * v2
+        <= 3.7043801790063546
+        and 2.6927303028056153 * v2
+        + 0.2608299017733735 * v3
+        - 0.1885393892541063 * v4
+        + 0.3954110886516453 * v1
+        <= 2.342634183602442
+    )
+
+
+@pytest.mark.parametrize("node_starts, expected", [(2, -34.400779122), (1, -33.741569217)])
+def test_node_starts_reach_the_enumerated_optimum(no_apmonitor, ext, node_starts, expected):
+    m = GEKKO(remote=False)
+    start = [
+        6.6299198051483295,
+        3.894485065186588,
+        -1.4591544456349013,
+        2.195703267642863,
+        2.4165519455329894,
+    ]
+    box = [(-5, 10), (0, 5), (-5, 5), (0, 5), (0, 5)]
+    v = [m.Var(s, lb=lo, ub=hi, integer=True) for s, (lo, hi) in zip(start, box)]
+    m.Equation(
+        -0.9816997472547411 * v[2] + 0.3749440473346968 * v[4] - 0.9075388184449955 * v[1]
+        <= 3.7043801790063546
+    )
+    m.Equation(
+        2.6927303028056153 * v[1]
+        + 0.2608299017733735 * v[2]
+        - 0.1885393892541063 * v[3]
+        + 0.3954110886516453 * v[0]
+        <= 2.342634183602442
+    )
+    m.Minimize(_f249(*v))
+    m.solver_options = [f"minlp_node_starts {node_starts}"]
+    _solve(m)
+    import itertools
+
+    best = min(
+        (_f249(*c), c)
+        for c in itertools.product(*[range(lo, hi + 1) for lo, hi in box])
+        if _g249(*c)
+    )
+    assert best[0] == pytest.approx(-34.400779122, abs=1e-6)
+    # Default (2 starts per node once the model shows itself nonconvex): the enumerated optimum.
+    # One start per node: the local answer above (kept to show what the option buys).
+    assert m.options.OBJFCNVAL == pytest.approx(expected, abs=1e-6)
+    if node_starts == 2:
+        assert tuple(x.value[0] for x in v) == best[1]
+    no_apmonitor.assert_clean(m)
+
+
 def test_unknown_solver_option_is_rejected(no_apmonitor, ext):
     m = GEKKO(remote=False)
     k = m.Var(0, lb=0, ub=5, integer=True)

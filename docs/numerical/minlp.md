@@ -25,6 +25,15 @@ one the end point of the root, and with it the whole search, depends on the star
 6 of 150 random nonconvex MINLPs were worse than APOPT with one start, 0 with four; on 250 new
 seeds 11 → 1 worse and 24 → 49 better).
 
+Once the model has shown itself nonconvex (two roots with different optima, or a converged node
+relaxation below its parent's objective, impossible for a convex relaxation), every later node
+relaxation and integer-fixed solve is also started from the middle of the node's bounds
+(`minlp_node_starts`, default 2; more give seeded points) and the best converged answer is kept,
+the first one unless another is better by more than the gap (as Bonmin's
+`num_resolve_at_node`). This fixed the remaining worse seed (249: a node's relaxation jumped from
+the parent's basin x1 ≈ 7 to x1 = −5 and the branch was pruned); on 250 further seeds it changed
+nothing (2 worse, 57 better with or without it).
+
 Each node is the continuous relaxation with the integer variables in node bounds [l_j, u_j]
 (GEKKO bounds that are not whole numbers are rounded inward), solved by the filter method from
 the parent's point clipped into the new bounds.
@@ -92,6 +101,7 @@ Management Science 31 (1985); S. Leyffer, Computational Optimization and Applica
 | min (a − 3.4)² + (b − 1.2)², a² + b² ≤ 10 | enumeration of 121 points; every branch method | `nonlinear_constraint_matches_enumeration`, `test_branch_methods_reach_the_enumerated_optimum` |
 | mixed integer and continuous | closed form per k | `mixed_integer_and_continuous` |
 | min (k − 1.3)² − 0.5 (y − 3)², start y = 5 | by hand: k = 1, y = −5 (one start: y = 10) | `root_starts_escape_a_local_root_relaxation` |
+| fuzz seed 249, 5 integers, nonconvex | enumeration of 5 400 points: −34.4008 (one start per node: −33.7416) | `test_node_starts_reach_the_enumerated_optimum` |
 | convex relaxations with and without root starts | same answer, same nodes, 3 more NLP solves | `root_starts_keep_the_convex_answer` |
 | 2k = 3; bounds [0.5, 0.7] | no integer solution, failure | `no_integer_solution_is_a_failure` |
 | abs3 switch rows | b = 0 / 1, y = \|x\| | `abs3_switch_rows`, `test_abs3` |

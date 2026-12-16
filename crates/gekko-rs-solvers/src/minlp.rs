@@ -55,6 +55,11 @@ pub struct MinlpOptions {
     /// root; another start replaces the user's only when it is better by more than the gap.
     /// 1 solves the root from the user's start alone. Default 4.
     pub root_starts: usize,
+    /// Starting points of every later relaxation and integer-fixed solve once the model has
+    /// shown itself nonconvex (two different root optima, or a node relaxation below its
+    /// parent's): the parent's point, the middle of the node's bounds, then seeded points
+    /// (A-50). 1 turns this off. Default 2.
+    pub node_starts: usize,
 }
 
 /// Node selection (APOPT's `minlp_branch_method` 1–4).
@@ -82,6 +87,7 @@ impl Default for MinlpOptions {
             branch: BranchMethod::DepthFirst,
             nlp_max_iter: None,
             root_starts: 4,
+            node_starts: 2,
         }
     }
 }
@@ -291,30 +297,58 @@ pub fn solve_minlp(
     let lo0: Vec<f64> = ints.iter().map(|&i| vars[i].0.ceil()).collect();
     let hi0: Vec<f64> = ints.iter().map(|&i| vars[i].1.floor()).collect();
     let mut iterations = 0usize;
-    // Solve the relaxation with the integer variables in [lo, hi].
-    let mut solve_at = |lo: &[f64], hi: &[f64], x: &[f64], stats: &mut MinlpStats| {
-        let mut m = model.clone();
-        for (k, &i) in ints.iter().enumerate() {
-            let v = &mut m.variables[VariableId::from_index(i)];
-            v.lower = lo[k];
-            v.upper = hi[k];
-        }
-        let mut x = x.to_vec();
-        for (k, &i) in ints.iter().enumerate() {
-            x[i] = x[i].clamp(lo[k], hi[k]);
-        }
-        free_constant_rows(d, &mut m, &x, p);
-        let dm = DiffModel::new(CompiledModel::new(m)?);
-        let left = SolveOptions {
-            max_time: opts.max_time - start.elapsed().as_secs_f64(),
-            max_iter: mo.nlp_max_iter.unwrap_or(opts.max_iter),
-            ..opts.clone()
+    // Solve the relaxation with the integer variables in [lo, hi], from `x` and, with
+    // `starts > 1`, from more points in the node's bounds (A-50); the first start's answer is
+    // kept unless another converges better by more than the gap (or the first does not
+    // converge).
+    let gap = |inc: f64| mo.gap_tol * inc.abs().max(1.0);
+    let mut solve_at =
+        |lo: &[f64], hi: &[f64], x: &[f64], stats: &mut MinlpStats, starts: usize| {
+            let mut m = model.clone();
+            for (k, &i) in ints.iter().enumerate() {
+                let v = &mut m.variables[VariableId::from_index(i)];
+                v.lower = lo[k];
+                v.upper = hi[k];
+            }
+            let mut x = x.to_vec();
+            for (k, &i) in ints.iter().enumerate() {
+                x[i] = x[i].clamp(lo[k], hi[k]);
+            }
+            free_constant_rows(d, &mut m, &x, p);
+            let dm = DiffModel::new(CompiledModel::new(m)?);
+            let left = SolveOptions {
+                max_time: opts.max_time - start.elapsed().as_secs_f64(),
+                max_iter: mo.nlp_max_iter.unwrap_or(opts.max_iter),
+                ..opts.clone()
+            };
+            stats.nlp_solves += 1;
+            let mut r = solve_from(&dm, &x, p, &left)?;
+            iterations += r.iterations;
+            if starts > 1 {
+                let (mut blo, mut bhi): (Vec<f64>, Vec<f64>) = vars.iter().copied().unzip();
+                for (k, &i) in ints.iter().enumerate() {
+                    blo[i] = lo[k];
+                    bhi[i] = hi[k];
+                }
+                for y in root_start_points(&x, &blo, &bhi, starts)
+                    .into_iter()
+                    .skip(1)
+                {
+                    if start.elapsed().as_secs_f64() >= opts.max_time {
+                        break;
+                    }
+                    stats.nlp_solves += 1;
+                    let q = solve_from(&dm, &y, p, &left)?;
+                    iterations += q.iterations;
+                    if q.status.is_success()
+                        && (!r.status.is_success() || q.objective < r.objective - gap(r.objective))
+                    {
+                        r = q;
+                    }
+                }
+            }
+            Ok::<_, ModelError>(r)
         };
-        stats.nlp_solves += 1;
-        let r = solve_from(&dm, &x, p, &left)?;
-        iterations += r.iterations;
-        Ok::<_, ModelError>(r)
-    };
     let mut best: Option<SolveReport> = None;
     let mut root: Option<SolveReport> = None;
     let mut nodes_since_incumbent = 0usize;
@@ -327,7 +361,6 @@ pub fn solve_minlp(
     if lo0.iter().zip(&hi0).any(|(l, h)| l > h) {
         stack.clear(); // no whole number between the bounds
     }
-    let gap = |inc: f64| mo.gap_tol * inc.abs().max(1.0);
     let beaten = |f: f64, best: &Option<SolveReport>| {
         best.as_ref()
             .is_some_and(|b| f >= b.objective - gap(b.objective))
@@ -347,7 +380,7 @@ pub fn solve_minlp(
             if start.elapsed().as_secs_f64() >= opts.max_time {
                 break;
             }
-            roots.push(solve_at(&lo0, &hi0, &x, &mut stats)?);
+            roots.push(solve_at(&lo0, &hi0, &x, &mut stats, 1)?);
         }
         let mut others: Vec<SolveReport> = roots
             .drain(roots.len().min(1)..)
@@ -363,6 +396,10 @@ pub fn solve_minlp(
             }
         }
     }
+    // Evidence that the relaxation is nonconvex: two roots with different optima, or (below) a
+    // node whose relaxed objective is below its parent's. Only then are nodes solved from more
+    // than one start (`node_starts`), so a convex model searches exactly as with one start.
+    let mut nonconvex = roots.iter().filter(|r| r.status.is_success()).count() > 1;
     let mut roots = roots.into_iter();
     let mut first_root = roots.next();
     let take = |stack: &mut Vec<Node>| -> Option<Node> {
@@ -407,8 +444,14 @@ pub fn solve_minlp(
             }
             let r = match first_root.take() {
                 Some(r) => r,
-                None => solve_at(&node.lo, &node.hi, &node.x, &mut stats)?,
+                None => {
+                    let k = if nonconvex { mo.node_starts } else { 1 };
+                    solve_at(&node.lo, &node.hi, &node.x, &mut stats, k)?
+                }
             };
+            if r.status.is_success() && r.objective < node.bound - gap(node.bound) {
+                nonconvex = true;
+            }
             if root.is_none() {
                 root = Some(r.clone());
             }
@@ -446,7 +489,8 @@ pub fn solve_minlp(
                 None => {
                     // Integral: fix every integer variable at its whole number and solve once more.
                     let fixed: Vec<f64> = ints.iter().map(|&i| r.x[i].round()).collect();
-                    let rf = solve_at(&fixed, &fixed, &r.x, &mut stats)?;
+                    let k = if nonconvex { mo.node_starts } else { 1 };
+                    let rf = solve_at(&fixed, &fixed, &r.x, &mut stats, k)?;
                     if rf.status.is_success() {
                         if !beaten(rf.objective, &best) {
                             best = Some(rf);
