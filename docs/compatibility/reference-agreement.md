@@ -19,17 +19,16 @@ References are frozen fixtures from the separately labelled reference environmen
 | both fail | 8 | 6 |
 | different local optimum (reference lower) | 4 | 4 |
 | different local optimum (rust lower) | 9 | 8 |
-| match | 166 | 167 |
-| reference point fails KKT (rust higher) | 1 | 1 |
+| match | 167 | 168 |
 | reference point fails KKT (rust lower) | 13 | 12 |
 | rust fails, reference solves | 0 | 2 |
 | rust solves, reference fails | 3 | 3 |
 | same objective, other point | 6 | 7 |
 | **total** | 212 | 212 |
 
-**Against `local` references:** 172/212 (81%) of in-scope corpus models agree; **197/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
+**Against `local` references:** 173/212 (82%) of in-scope corpus models agree; **198/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
-**Against `remote` references:** 174/212 (82%) of in-scope corpus models agree; **197/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
+**Against `remote` references:** 175/212 (83%) of in-scope corpus models agree; **198/212 (93%) are as good or better** (agreement, or a KKT-verified Rust answer at least as good as APMonitor's; roadmap §6).
 
 ## Summary: tests
 
@@ -77,7 +76,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode4/`. Rust transcribes the m
 | examples/gekko_18examples.ipynb#0139c71aad3d | 81 pts, NODES 2 | converged (2) | match | 1.4e-07 (v1[2]) | match | 1.4e-07 (v1[2]) |
 | examples/test_cstr_sim.py#0803d465060e | 21 pts, NODES 3 | converged (4) | match | 4.6e-09 (v3[2]) | match | 4.9e-10 (ca[17]) |
 | examples/pend2.py#098456595212 | 100 pts, NODES 3 | converged (5) | match | 3.6e-11 (v3[87]) | match | 3.6e-11 (v3[87]) |
-| examples/pend1.py#1d96b849cf33 | 100 pts, NODES 3 | converged (90) | rust solves, reference fails |  | rust solves, reference fails |  |
+| examples/pend1.py#1d96b849cf33 | 100 pts, NODES 3 | converged (74) | rust solves, reference fails |  | rust solves, reference fails |  |
 | examples/hw_NMPC.py#2e3df2ba7ee0 | 2 pts, NODES 3 | converged (4) | match | 5.9e-08 (v3[1]) | match | 5.9e-08 (v3[1]) |
 | docs/gekko_examples.ipynb#498ddbef0539 | 50 pts, NODES 3 | converged (2) | match | 1.6e-09 (v1[33]) | match | 1.6e-09 (v1[33]) |
 | examples/test_delay.py#600e72ef48f1 | 9 pts, NODES 2 | converged (1) | match | 0.0e+00 (None) | rust more accurate | 5.0e-01 (v1[4]); violation rust 0.0e+00, ref 1.0e+00 |
@@ -103,10 +102,10 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 
 | Verdict | local | remote |
 |---|---|---|
-| match | 26 | 22 |
+| match | 27 | 23 |
 | reference objective lower | 2 | 2 |
 | rust objective lower | 1 | 2 |
-| same objective, other point | 8 | 8 |
+| same objective, other point | 7 | 7 |
 | **total** | 37 | 34 |
 
 **Against `local` IMODE 6 references:** 34/37 agree; **35/37 are as good or better**.
@@ -115,12 +114,12 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 
 | Model | Grid | Rust status (iterations) | Rust objective | local verdict | local objective | local x err | remote verdict | remote objective | remote x err |
 |---|---|---|---|---|---|---|---|---|---|
-| e2e/benchmark2_test.py#00c154e60634 | 101 pts, NODES 4, CV_TYPE 1 | converged (17) | 0.12003 | same objective, other point | 0.12003 | 2.8e-03 (p1[72]) | same objective, other point | 0.12003 | 2.8e-03 (p1[72]) |
+| e2e/benchmark2_test.py#00c154e60634 | 101 pts, NODES 4, CV_TYPE 1 | converged (17) | 0.12003 | match | 0.12003 | 1.9e-05 (p1[72]) | match | 0.12003 | 1.9e-05 (p1[72]) |
 | docs/gekko_examples.ipynb#091da6ea59bd | 501 pts, NODES 3, CV_TYPE 1 | converged (17) | -106906 | match | -106906 | 2.5e-06 (p1[116]) | match | -106906 | 2.5e-06 (p1[116]) |
 | examples/Energy_Dispatch.ipynb#2858d03774f2 | 101 pts, NODES 2, CV_TYPE 1 | converged (26) | 1003.47 | match | 1003.48 | 1.2e-06 (v3[94]) | match | 1003.48 | 1.2e-06 (v3[94]) |
 | e2e/benchmark4_test.py#3b3005c26ece | 101 pts, NODES 2, CV_TYPE 1 | converged (7) | 0.177955 | match | 0.177955 | 2.9e-08 (v2[85]) | match | 0.177955 | 2.9e-08 (v2[85]) |
 | examples/Energy_Dispatch.ipynb#3eb45e96670a | 101 pts, NODES 2, CV_TYPE 1 | converged (40) | 356.267 | match | 356.265 | 1.2e-05 (p3[26]) | match | 356.265 | 1.9e-06 (p3[26]) |
-| examples/Energy_Dispatch.ipynb#42627d00b1ad | 101 pts, NODES 2, CV_TYPE 1 | converged (87) | 210818 | match | 210818 | 7.1e-09 (p2[100]) | rust objective lower | 221804 | 2.8e+00 (p2[50]) |
+| examples/Energy_Dispatch.ipynb#42627d00b1ad | 101 pts, NODES 2, CV_TYPE 1 | converged (77) | 210818 | match | 210818 | 8.7e-09 (p2[59]) | rust objective lower | 221804 | 2.8e+00 (p2[50]) |
 | examples/hw_MHEandMPC.py#43c504b678f4 | 11 pts, NODES 2, CV_TYPE 1 | converged (18) | 0.495137 | match | 0.495134 | 7.0e-07 (p1[2]) | match | 0.495134 | 7.0e-07 (p1[2]) |
 | examples/periodic_test.py#58bfc511ea65 | 81 pts, NODES 2, CV_TYPE 1 | converged (62) | 33.7136 | same objective, other point | 33.7136 | 2.8e-04 (p1[63]) | same objective, other point | 33.7136 | 2.7e-04 (p1[63]) |
 | examples/exam_2015_2.py#59c12f6cce67 | 31 pts, NODES 2, CV_TYPE 1 | converged (127) | 882.12 | match | 882.12 | 5.8e-08 (p6[10]) |  |  |  |
@@ -143,7 +142,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | e2e/hw_flightcontrol_test.py#e2effd50517b | 11 pts, NODES 2, CV_TYPE 1 | converged (17) | 3.18457 | match | 3.18456 | 3.9e-07 (v2[5]) |  |  |  |
 | examples/hw_flightcontrol.py#e2effd50517b | 11 pts, NODES 2, CV_TYPE 1 | converged (17) | 3.18457 | match | 3.18456 | 3.9e-07 (v2[5]) |  |  |  |
 | examples/gekko_18examples.ipynb#e5bd467cc5fa | 101 pts, NODES 2, CV_TYPE 1 | converged (15) | 0.1617 | same objective, other point | 0.1617 | 5.4e-02 (v3[51]) | same objective, other point | 0.1617 | 5.4e-02 (v3[51]) |
-| e2e/benchmark_jennings_test.py#e6e29c88cb16 | 501 pts, NODES 2, CV_TYPE 1 | converged (63) | 50 | rust objective lower | 50.0023 | 2.0e-05 (p1[500]) | rust objective lower | 50.0023 | 2.0e-05 (p1[500]) |
+| e2e/benchmark_jennings_test.py#e6e29c88cb16 | 501 pts, NODES 2, CV_TYPE 1 | converged (63) | 50 | rust objective lower | 50.0023 | 1.9e-05 (p1[500]) | rust objective lower | 50.0023 | 1.9e-05 (p1[500]) |
 | examples/gekko_18examples.ipynb#e996d6040aed | 41 pts, NODES 2, CV_TYPE 2 | converged (11) | 2862.01 | match | 2862.01 | 1.3e-08 (p3[9]) | match | 2862.01 | 1.3e-08 (p3[9]) |
 | examples/gekko_18examples.ipynb#ea89e61e8762 | 501 pts, NODES 2, CV_TYPE 1 | converged (35) | 2158.13 | same objective, other point | 2158.13 | 4.0e-02 (p3[101]) | same objective, other point | 2158.13 | 4.0e-02 (p3[101]) |
 | docs/gekko_examples.ipynb#ec4ab8b59e11 | 501 pts, NODES 2, CV_TYPE 1 | converged (35) | 2158.13 | same objective, other point | 2158.13 | 4.0e-02 (p3[101]) | same objective, other point | 2158.13 | 4.0e-02 (p3[101]) |
@@ -240,7 +239,7 @@ Fixtures in `tests/fixtures/reference/<backend>/imode6/`. Rust transcribes the m
 | corpus | examples/Optimization_Introduction.ipynb#28b3ed187685 | match | -775 | IPOPT (v3.14) | match | -775 | IPOPT (v3.14.20) | -775 | 3.0e-10 | 3.5e-10 |
 | corpus | examples/Optimization_Introduction.ipynb#34b6de874789 | match | -4.5 | IPOPT (v3.14) | match | -4.5 | IPOPT (v3.14.20) | -4.5 | 6.2e-08 | 1.3e-07 |
 | corpus | examples/Optimization_Introduction.ipynb#45572b3886c8 | match | -4.5 | IPOPT (v3.14) | match | -4.5 | IPOPT (v3.14.20) | -4.5 | 4.3e-08 | 9.0e-08 |
-| corpus | examples/Optimization_Introduction.ipynb#47800e683f0e | reference point fails KKT (rust higher) | -1562.92 | APOPT (v1.0) | reference point fails KKT (rust higher) | -1562.92 | APOPT (v1.0) | -362.923 | 7.7e-01 | 1.4e+00 |
+| corpus | examples/Optimization_Introduction.ipynb#47800e683f0e | match | -1562.92 | APOPT (v1.0) | match | -1562.92 | APOPT (v1.0) | -1562.92 | 3.1e-11 | 5.1e-10 |
 | corpus | examples/Optimization_Introduction.ipynb#57adcb665338 | different local optimum (rust lower) | -0.25 | IPOPT (v3.14) | different local optimum (rust lower) | -0.25 | IPOPT (v3.14.20) | -1 | 6.0e-01 | 4.3e-01 |
 | corpus | examples/Optimization_Introduction.ipynb#68921dbb6947 | match | -305.75 | APOPT (v1.0) | match | -305.75 | APOPT (v1.0) | -305.75 | 3.8e-11 | 7.9e-09 |
 | corpus | examples/Optimization_Introduction.ipynb#8bf6bc0ffd54 | same objective, other point | -4 | APOPT (v1.0) | same objective, other point | -4 | APOPT (v1.0) | -4 | 0.0e+00 | 3.3e-01 |
