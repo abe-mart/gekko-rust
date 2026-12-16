@@ -14,6 +14,17 @@ and in IMODE 2 every row's copy.
 
 ## Search
 
+The root relaxation is solved from `minlp_root_starts` points (default 4, A-50): the user's
+start, the middle of each variable's bounds (integer variables: their whole-number bounds), and
+points drawn uniformly in the bounds by a fixed-seed SplitMix64 generator; a variable with an
+infinite bound keeps its start value. The search below runs first from the user's start, exactly
+as with one start, then again from each other converged root whose objective differs from the
+roots already searched by more than the gap, best first, with the incumbent shared. A convex
+relaxation has one optimum, so it costs three more NLP solves and nothing else. On a nonconvex
+one the end point of the root, and with it the whole search, depends on the start (review N-07:
+6 of 150 random nonconvex MINLPs were worse than APOPT with one start, 0 with four; on 250 new
+seeds 11 → 1 worse and 24 → 49 better).
+
 Each node is the continuous relaxation with the integer variables in node bounds [l_j, u_j]
 (GEKKO bounds that are not whole numbers are rounded inward), solved by the filter method from
 the parent's point clipped into the new bounds.
@@ -61,7 +72,10 @@ reason, number of integer variables.
 ## Limits
 
 - A nonconvex relaxation has local optima, so the search finds a local MINLP answer; the
-  default gap (1e-6) makes it as exhaustive as the relaxations allow.
+  default gap (1e-6) makes it as exhaustive as the relaxations allow, and the root starts
+  (A-50) make it less dependent on the user's start, but not global. Pruning on a nonconvex
+  node's local objective can still cut the better answer (one random model in 250 at the last
+  measurement).
 - Each node rebuilds the compiled model with its bounds (compile + derivative analysis per
   node); fine for the corpus models (≤ 40 nodes), a cost to remove for large trees.
 - IMODE 7 integrates the model, so there is no search: the integer variables' integrated values must be whole numbers (within `integer_tol`), are then reported rounded, and otherwise fail the solve with "not a whole number" (APOPT fails the same models). IMODE 8/9 are rejected: GEKKO itself stops there with APMonitor.
@@ -77,6 +91,8 @@ Management Science 31 (1985); S. Leyffer, Computational Optimization and Applica
 | 0/1 knapsack, 6 items | enumeration of 64 subsets | `knapsack_matches_enumeration`, `test_knapsack_matches_enumeration` |
 | min (a − 3.4)² + (b − 1.2)², a² + b² ≤ 10 | enumeration of 121 points; every branch method | `nonlinear_constraint_matches_enumeration`, `test_branch_methods_reach_the_enumerated_optimum` |
 | mixed integer and continuous | closed form per k | `mixed_integer_and_continuous` |
+| min (k − 1.3)² − 0.5 (y − 3)², start y = 5 | by hand: k = 1, y = −5 (one start: y = 10) | `root_starts_escape_a_local_root_relaxation` |
+| convex relaxations with and without root starts | same answer, same nodes, 3 more NLP solves | `root_starts_keep_the_convex_answer` |
 | 2k = 3; bounds [0.5, 0.7] | no integer solution, failure | `no_integer_solution_is_a_failure` |
 | abs3 switch rows | b = 0 / 1, y = \|x\| | `abs3_switch_rows`, `test_abs3` |
 | IMODE 2, 4, 5, 6 | rows / trajectories, APOPT values | `test_imode2_integer_per_row`, `test_imode4_integer_variable`, `test_integer_mv` |

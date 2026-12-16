@@ -9,7 +9,11 @@
 //! beat the incumbent by more than the gap is pruned.
 //!
 //! The relaxation of a nonconvex model has local optima, so its objective is not a valid bound
-//! in general: the result is a local MINLP answer, never claimed as a global optimum. The
+//! in general: the result is a local MINLP answer, never claimed as a global optimum. Because
+//! the whole search follows the root relaxation, the root is solved from several starting
+//! points (the user's, the middle of the box and seeded points in it, A-50) and the search
+//! starts from the best of them; on a convex relaxation every start reaches the same optimum
+//! and the user's start is kept. The
 //! relaxation is never returned as the answer (SPEC §13.4); only `relax = true`
 //! (`minlp_as_nlp 1`, chosen by the user) solves it, and the report says so.
 //!
@@ -46,6 +50,11 @@ pub struct MinlpOptions {
     pub branch: BranchMethod,
     /// Iteration limit of each NLP (`nlp_maximum_iterations`); `None` keeps `SolveOptions`'.
     pub nlp_max_iter: Option<usize>,
+    /// Starting points of the root relaxation (A-50): the user's start, then the middle of the
+    /// variable bounds, then seeded points in them. The search starts from the best converged
+    /// root; another start replaces the user's only when it is better by more than the gap.
+    /// 1 solves the root from the user's start alone. Default 4.
+    pub root_starts: usize,
 }
 
 /// Node selection (APOPT's `minlp_branch_method` 1–4).
@@ -72,6 +81,7 @@ impl Default for MinlpOptions {
             relax: false,
             branch: BranchMethod::DepthFirst,
             nlp_max_iter: None,
+            root_starts: 4,
         }
     }
 }
@@ -168,6 +178,39 @@ fn free_constant_rows(d: &DiffModel, m: &mut gekko_rs_core::Model, x: &[f64], p:
             c.upper = f64::INFINITY;
         }
     }
+}
+
+/// Starting points of the root relaxation (see [`MinlpOptions::root_starts`]): `x0`, then the
+/// middle of each variable's bounds, then points drawn uniformly in them by a fixed-seed
+/// SplitMix64 generator, so the search is reproducible. A variable with an infinite bound keeps
+/// its value from `x0`; integer variables use their whole-number bounds.
+fn root_start_points(x0: &[f64], lo: &[f64], hi: &[f64], count: usize) -> Vec<Vec<f64>> {
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut uniform = || {
+        // SplitMix64 (S. Vigna, 2015), top 53 bits as a fraction of 1.
+        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        (z >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let finite = |i: usize| lo[i].is_finite() && hi[i].is_finite();
+    let mut out = vec![x0.to_vec()];
+    for s in 1..count {
+        let x: Vec<f64> = (0..x0.len())
+            .map(|i| {
+                let u = if s == 1 { 0.5 } else { uniform() };
+                if finite(i) {
+                    lo[i] + u * (hi[i] - lo[i])
+                } else {
+                    x0[i]
+                }
+            })
+            .collect();
+        out.push(x);
+    }
+    out
 }
 
 /// Largest primal infeasibility of an unconverged relaxation whose point is still used
@@ -289,6 +332,39 @@ pub fn solve_minlp(
         best.as_ref()
             .is_some_and(|b| f >= b.objective - gap(b.objective))
     };
+    // Root relaxation from several starts (A-50). The search runs first from the user's start,
+    // exactly as with one start; then again from every other converged root whose objective
+    // differs from those already searched by more than the gap, best first, sharing the
+    // incumbent. A convex relaxation has one optimum, so it is searched once.
+    let mut roots: Vec<SolveReport> = Vec::new();
+    if mo.root_starts > 1 && !stack.is_empty() {
+        let (mut blo, mut bhi): (Vec<f64>, Vec<f64>) = vars.iter().copied().unzip();
+        for (k, &i) in ints.iter().enumerate() {
+            blo[i] = lo0[k];
+            bhi[i] = hi0[k];
+        }
+        for x in root_start_points(x0, &blo, &bhi, mo.root_starts) {
+            if start.elapsed().as_secs_f64() >= opts.max_time {
+                break;
+            }
+            roots.push(solve_at(&lo0, &hi0, &x, &mut stats)?);
+        }
+        let mut others: Vec<SolveReport> = roots
+            .drain(roots.len().min(1)..)
+            .filter(|r| r.status.is_success())
+            .collect();
+        others.sort_by(|a, b| a.objective.total_cmp(&b.objective));
+        for r in others {
+            let new = roots.iter().all(|q| {
+                !q.status.is_success() || (r.objective - q.objective).abs() > gap(q.objective)
+            });
+            if new {
+                roots.push(r);
+            }
+        }
+    }
+    let mut roots = roots.into_iter();
+    let mut first_root = roots.next();
     let take = |stack: &mut Vec<Node>| -> Option<Node> {
         if stack.is_empty() {
             return None;
@@ -305,105 +381,122 @@ pub fn solve_minlp(
         };
         Some(stack.remove(k))
     };
-    while let Some(node) = take(&mut stack) {
-        if beaten(node.bound, &best) {
-            continue;
-        }
-        if stats.nodes >= mo.max_nodes {
-            stats.stop = MinlpStop::NodeLimit;
-            stack.push(node);
-            break;
-        }
-        if best.is_some() && nodes_since_incumbent >= mo.max_nodes_with_incumbent {
-            stats.stop = MinlpStop::IncumbentNodeLimit;
-            stack.push(node);
-            break;
-        }
-        if start.elapsed().as_secs_f64() >= opts.max_time {
-            stats.stop = MinlpStop::TimeLimit;
-            stack.push(node);
-            break;
-        }
-        stats.nodes += 1;
-        if best.is_some() {
-            nodes_since_incumbent += 1;
-        }
-        let r = solve_at(&node.lo, &node.hi, &node.x, &mut stats)?;
-        if root.is_none() {
-            root = Some(r.clone());
-        }
-        // A relaxation that stopped short of convergence at a feasible point (degenerate rows
-        // such as GEKKO's abs3/if3 switch rows, where a bound and a row pin the same variable
-        // and the multipliers grow without limit) is still a point of the node: its rounding is
-        // tried and checked by the fixed solve, and branching on it still partitions the node.
-        // Its objective is not a bound, so its children keep the parent's.
-        let converged = r.status.is_success();
-        if !converged {
-            // Only a converged restoration (locally infeasible) is evidence that the node has
-            // no feasible point; a restoration that failed is a numerical failure and leaves the
-            // node unresolved (review S-09).
-            if matches!(r.status, SolveStatus::LocallyInfeasible) {
+    loop {
+        while let Some(node) = take(&mut stack) {
+            if beaten(node.bound, &best) {
                 continue;
             }
-            if r.primal_infeasibility.is_nan() || r.primal_infeasibility > FEASIBLE {
-                stats.unresolved += 1;
-                continue;
+            if stats.nodes >= mo.max_nodes {
+                stats.stop = MinlpStop::NodeLimit;
+                stack.push(node);
+                break;
             }
-        }
-        let child_bound = if converged { r.objective } else { node.bound };
-        if beaten(child_bound, &best) {
-            continue;
-        }
-        // Most fractional integer variable.
-        let frac = |k: usize| {
-            let v = r.x[ints[k]];
-            (v - v.round()).abs()
-        };
-        let pick = (0..ints.len())
-            .filter(|&k| frac(k) > mo.integer_tol)
-            .max_by(|&a, &b| frac(a).total_cmp(&frac(b)));
-        match pick {
-            None => {
-                // Integral: fix every integer variable at its whole number and solve once more.
-                let fixed: Vec<f64> = ints.iter().map(|&i| r.x[i].round()).collect();
-                let rf = solve_at(&fixed, &fixed, &r.x, &mut stats)?;
-                if rf.status.is_success() {
-                    if !beaten(rf.objective, &best) {
-                        best = Some(rf);
-                        nodes_since_incumbent = 0;
-                    }
-                } else if !matches!(rf.status, SolveStatus::LocallyInfeasible) {
-                    // The integral point could not be checked: the node is not settled, so the
-                    // search can no longer claim to be exhaustive (review S-09).
+            if best.is_some() && nodes_since_incumbent >= mo.max_nodes_with_incumbent {
+                stats.stop = MinlpStop::IncumbentNodeLimit;
+                stack.push(node);
+                break;
+            }
+            if start.elapsed().as_secs_f64() >= opts.max_time {
+                stats.stop = MinlpStop::TimeLimit;
+                stack.push(node);
+                break;
+            }
+            stats.nodes += 1;
+            if best.is_some() {
+                nodes_since_incumbent += 1;
+            }
+            let r = match first_root.take() {
+                Some(r) => r,
+                None => solve_at(&node.lo, &node.hi, &node.x, &mut stats)?,
+            };
+            if root.is_none() {
+                root = Some(r.clone());
+            }
+            // A relaxation that stopped short of convergence at a feasible point (degenerate rows
+            // such as GEKKO's abs3/if3 switch rows, where a bound and a row pin the same variable
+            // and the multipliers grow without limit) is still a point of the node: its rounding is
+            // tried and checked by the fixed solve, and branching on it still partitions the node.
+            // Its objective is not a bound, so its children keep the parent's.
+            let converged = r.status.is_success();
+            if !converged {
+                // Only a converged restoration (locally infeasible) is evidence that the node has
+                // no feasible point; a restoration that failed is a numerical failure and leaves the
+                // node unresolved (review S-09).
+                if matches!(r.status, SolveStatus::LocallyInfeasible) {
+                    continue;
+                }
+                if r.primal_infeasibility.is_nan() || r.primal_infeasibility > FEASIBLE {
                     stats.unresolved += 1;
+                    continue;
                 }
             }
-            Some(k) => {
+            let child_bound = if converged { r.objective } else { node.bound };
+            if beaten(child_bound, &best) {
+                continue;
+            }
+            // Most fractional integer variable.
+            let frac = |k: usize| {
                 let v = r.x[ints[k]];
-                let (down, up) = (v.floor(), v.ceil());
-                let mut children = Vec::with_capacity(2);
-                if down >= node.lo[k] {
-                    let mut hi = node.hi.clone();
-                    hi[k] = down;
-                    children.push((v - down, node.lo.clone(), hi));
+                (v - v.round()).abs()
+            };
+            let pick = (0..ints.len())
+                .filter(|&k| frac(k) > mo.integer_tol)
+                .max_by(|&a, &b| frac(a).total_cmp(&frac(b)));
+            match pick {
+                None => {
+                    // Integral: fix every integer variable at its whole number and solve once more.
+                    let fixed: Vec<f64> = ints.iter().map(|&i| r.x[i].round()).collect();
+                    let rf = solve_at(&fixed, &fixed, &r.x, &mut stats)?;
+                    if rf.status.is_success() {
+                        if !beaten(rf.objective, &best) {
+                            best = Some(rf);
+                            nodes_since_incumbent = 0;
+                        }
+                    } else if !matches!(rf.status, SolveStatus::LocallyInfeasible) {
+                        // The integral point could not be checked: the node is not settled, so the
+                        // search can no longer claim to be exhaustive (review S-09).
+                        stats.unresolved += 1;
+                    }
                 }
-                if up <= node.hi[k] {
-                    let mut lo = node.lo.clone();
-                    lo[k] = up;
-                    children.push((up - v, lo, node.hi.clone()));
-                }
-                // The nearer rounding is explored first (pushed last).
-                children.sort_by(|a, b| b.0.total_cmp(&a.0));
-                for (_, lo, hi) in children {
-                    stack.push(Node {
-                        lo,
-                        hi,
-                        x: r.x.clone(),
-                        bound: child_bound,
-                    });
+                Some(k) => {
+                    let v = r.x[ints[k]];
+                    let (down, up) = (v.floor(), v.ceil());
+                    let mut children = Vec::with_capacity(2);
+                    if down >= node.lo[k] {
+                        let mut hi = node.hi.clone();
+                        hi[k] = down;
+                        children.push((v - down, node.lo.clone(), hi));
+                    }
+                    if up <= node.hi[k] {
+                        let mut lo = node.lo.clone();
+                        lo[k] = up;
+                        children.push((up - v, lo, node.hi.clone()));
+                    }
+                    // The nearer rounding is explored first (pushed last).
+                    children.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    for (_, lo, hi) in children {
+                        stack.push(Node {
+                            lo,
+                            hi,
+                            x: r.x.clone(),
+                            bound: child_bound,
+                        });
+                    }
                 }
             }
         }
+        // The next root, unless a limit ended the search.
+        if stats.stop != MinlpStop::Finished {
+            break;
+        }
+        let Some(r) = roots.next() else { break };
+        stack = vec![Node {
+            lo: lo0.clone(),
+            hi: hi0.clone(),
+            x: r.x.clone(),
+            bound: f64::NEG_INFINITY,
+        }];
+        first_root = Some(r);
     }
     let open = stack
         .iter()

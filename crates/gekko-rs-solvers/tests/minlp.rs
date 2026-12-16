@@ -256,3 +256,63 @@ fn abs3_switch_rows() {
         assert!((r.x[1] - y_want).abs() < 1e-6);
     }
 }
+
+/// min (k − 1.3)² − 0.5 (y − 3)² with k whole in [0, 4] and y in [−5, 10], started at y = 5.
+/// Concave in y: the minimum over y is at a bound, y = −5 (−32) beats y = 10 (−24.5), so the
+/// answer is k = 1, y = −5, objective 0.09 − 32 (by hand). From y = 5 the root relaxation
+/// descends to the local minimum y = 10.
+fn concave_in_y() -> Model {
+    let mut b = ModelBuilder::new();
+    let k = int(&mut b, "k", 0.0, 0.0, 4.0);
+    let y = b.variable("y", 5.0, Some(-5.0), Some(10.0));
+    let (ke, ye) = (b.var(k), b.var(y));
+    let two = b.num(2.0);
+    let c1 = b.num(1.3);
+    let d1 = b.sub(ke, c1);
+    let t1 = b.pow(d1, two);
+    let c3 = b.num(3.0);
+    let d2 = b.sub(ye, c3);
+    let s2 = b.pow(d2, two);
+    let h = b.num(-0.5);
+    let t2 = b.mul(h, s2);
+    let f = b.add(t1, t2);
+    b.objective(f, Sense::Minimize, origin("objective", None));
+    b.finish()
+}
+
+#[test]
+fn root_starts_escape_a_local_root_relaxation() {
+    // Review N-07 (2026-12-15), A-50: one start finds the local answer, the default starts
+    // (user's, middle of the box, seeded points) find the better one.
+    let one = MinlpOptions {
+        root_starts: 1,
+        ..MinlpOptions::default()
+    };
+    let (r1, _) = run(concave_in_y(), &one);
+    assert_eq!(r1.status, SolveStatus::Converged, "{}", r1.message);
+    assert!((r1.x[1] - 10.0).abs() < 1e-5, "{:?}", r1.x);
+    let (r, s) = run(concave_in_y(), &MinlpOptions::default());
+    assert_eq!(r.status, SolveStatus::Converged, "{}", r.message);
+    assert_eq!(r.x[0], 1.0);
+    assert!((r.x[1] + 5.0).abs() < 1e-5, "{:?}", r.x);
+    assert!((r.objective - (0.09 - 32.0)).abs() < 1e-6);
+    assert_eq!(s.stop, MinlpStop::Finished);
+}
+
+#[test]
+fn root_starts_keep_the_convex_answer() {
+    // A convex relaxation: every start reaches the same root, the search runs once from the
+    // user's start and gives the same answer as one start.
+    let one = MinlpOptions {
+        root_starts: 1,
+        ..MinlpOptions::default()
+    };
+    for t in [2.3, 2.7, 7.0] {
+        let (r1, s1) = run(nearest(t), &one);
+        let (r, s) = run(nearest(t), &MinlpOptions::default());
+        assert_eq!(r.x, r1.x);
+        assert_eq!(r.objective, r1.objective);
+        assert_eq!(s.nodes, s1.nodes, "t = {t}");
+        assert_eq!(s.nlp_solves, s1.nlp_solves + 3, "t = {t}");
+    }
+}
