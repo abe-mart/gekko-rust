@@ -338,6 +338,20 @@ pub struct Parameter {
     pub upper: f64,
     /// Values.
     pub values: Values,
+    /// MV_TYPE = 1 on a GEKKO MV: inside each interval of a dynamic model the value moves
+    /// linearly from its value at `t_{k−1}` to its value at `t_k` (A-18, A-49). Applies whether
+    /// the solver chooses the value or not; a decision also records it in
+    /// [`DecisionSpec::linear`].
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub linear: bool,
+}
+
+impl Parameter {
+    /// Whether the value moves linearly inside each interval (MV_TYPE = 1), as a fixed
+    /// trajectory or as a decision.
+    pub fn moves_linearly(&self) -> bool {
+        self.linear || matches!(self.role, ParameterRole::Decision(d) if d.linear)
+    }
 }
 
 /// A named constant (its value is also inlined into expressions).

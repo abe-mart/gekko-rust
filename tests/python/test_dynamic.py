@@ -306,6 +306,80 @@ def test_imode6_move_limit_scales_with_step_length(
     no_apmonitor.assert_clean(m)
 
 
+@pytest.mark.parametrize(
+    "nodes, power, apm_objective",
+    [
+        (4, 2, 4.6003656),
+        (4, 3, 4.40053853),
+        (5, 2, 5.9638716),
+        (5, 3, 5.69579753),
+    ],
+)
+def test_mv_type_1_interpolates_at_rounded_lobatto_points(
+    no_apmonitor, ext, nodes, power, apm_objective
+):
+    # MV_TYPE = 1 (A-49): APMonitor interpolates an MV inside a step at the Gauss-Lobatto points
+    # rounded to three decimals (0.276, 0.724 at NODES = 4), also for a fixed MV (STATUS = 0).
+    # With u = 0, 1, 1 and the objective u**p summed over the nodes after t_0, step 1 gives
+    # sum_j w_j**p and step 2 gives NODES - 1. APMonitor's objectives (gekko 1.3.3 executable,
+    # IPOPT, review fuzz 2026-12-16; about 1e-5 of barrier offset); the exact points give 4.6000
+    # and 4.4000 at NODES = 4.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    u = m.MV(value=[0, 1, 1])
+    x = m.Var(0)
+    m.Equation(x.dt() == 0)
+    m.Minimize(u**power)
+    m.options.IMODE = 6
+    m.options.NODES = nodes
+    m.options.MV_TYPE = 1
+    gekko_rust.solve(m, disp=False)
+    assert m.options.OBJFCNVAL == pytest.approx(apm_objective, abs=3e-5)
+    no_apmonitor.assert_clean(m)
+
+
+@pytest.mark.parametrize("imode", [4, 7])
+def test_mv_type_1_fixed_mv_moves_linearly_in_simulation(no_apmonitor, ext, imode):
+    # A fixed MV with MV_TYPE = 1 is interpolated in IMODE 4 as well (A-49): x' = u with
+    # u = 0, 1, 1 gives x(2) = 1 + (0.276 + 0.724) / 2 rounded by the collocation, APMonitor
+    # 1.4998534 at NODES = 4 (a held u gave 1.1667). IMODE 7 integrates the same ramp exactly.
+    m = GEKKO(remote=False)
+    m.time = [0, 1, 2]
+    u = m.MV(value=[0, 1, 1])
+    x = m.Var(0)
+    m.Equation(x.dt() == u)
+    m.options.IMODE = imode
+    m.options.NODES = 4
+    m.options.MV_TYPE = 1
+    gekko_rust.solve(m, disp=False)
+    expected = 1.4998534 if imode == 4 else 1.5
+    assert x.value[-1] == pytest.approx(expected, abs=1e-6)
+    no_apmonitor.assert_clean(m)
+
+
+def test_imode6_mv_type_1_nodes_4_matches_apmonitor(no_apmonitor, ext):
+    # Review N-08 (2026-12-15): MV_TYPE = 1 at NODES = 4 was 1e-4 to 1e-3 off APMonitor. Reduced
+    # fuzz case; APMonitor (gekko 1.3.3 executable, IPOPT) 24.08304488, exact Lobatto points 24.0548.
+    m = GEKKO(remote=False)
+    m.time = np.linspace(0, 5, 6)
+    u = m.MV(value=0, lb=0, ub=5)
+    u.STATUS = 1
+    y = m.CV(value=0)
+    y.STATUS = 1
+    y.SP = 1
+    m.Equation(y.dt() == -y + 0.5 * u)
+    m.options.IMODE = 6
+    m.options.NODES = 4
+    m.options.MV_TYPE = 1
+    m.options.CV_TYPE = 2
+    gekko_rust.solve(m, disp=False)
+    assert m.options.OBJFCNVAL == pytest.approx(24.08304488, rel=1e-7)
+    assert list(u.value) == pytest.approx(
+        [0.0, 4.7924775381, 0.63051670583, 2.6614750098, 1.6439790221, 2.3027790607], abs=1e-5
+    )
+    no_apmonitor.assert_clean(m)
+
+
 @pytest.mark.parametrize("tr_open", [0.0, 1.0])
 def test_imode6_cv_trajectory_opening(no_apmonitor, ext, tr_open):
     # CV_TYPE = 1, TR_INIT = 1: the band starts around x(0) = 0 with width TR_OPEN * (SPHI - SPLO)

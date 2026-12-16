@@ -93,7 +93,7 @@ is rejected: `InvalidModel: must be a number, got "6" [m.options.IMODE]`. Option
 | `EV_WGT_SLOPE` (0.0) | Honoured (IMODE 5, 8) | Scales `WMEAS` and `WMODEL` at grid step `k` by `1 + slope * min(k, N-2)` (A-42). IMODE 2 rows are unweighted. |
 | `MV_DCOST_SLOPE` (0.1) | Honoured (IMODE 6, 9) | Move `k` costs `DCOST * (1 + slope * (k-1))` (A-18). |
 | `MV_STEP_HOR` (1) | Honoured (IMODE 6, 9) | MV is held for this many steps. A per-MV value of 1 or more overrides the global one. |
-| `MV_TYPE` (0) | Honoured (IMODE 6, 9) | 0: zero-order hold. 1: linear interpolation between MV end points (matters for `NODES` of 3 or more). A per-MV `MV_TYPE` overrides it. |
+| `MV_TYPE` (0) | Honoured (IMODE 4–9) | 0: zero-order hold. 1: linear interpolation between MV end points (matters for `NODES` of 3 or more), for every MV, also one with `STATUS=0`, as APMonitor does. Inside a step the collocation nodes use the Gauss–Lobatto points rounded to three decimals, as APMonitor does (A-49). A per-MV `MV_TYPE` overrides it. |
 
 Details of what each term does mathematically: [MV / CV / FV option semantics](../numerical/mpc-option-semantics.md).
 

@@ -30,7 +30,7 @@ use gekko_rs_core::compile::CompiledModel;
 use gekko_rs_core::dae::{dae_residual, DaeResidual};
 use gekko_rs_core::diag::ModelError;
 use gekko_rs_core::model::Model;
-use gekko_rs_core::transcribe::{collocation_matrix, lobatto_points};
+use gekko_rs_core::transcribe::{collocation_matrix, mv_type_points};
 use gekko_rs_linalg::{DenseLu, DenseMatrix, LinalgError};
 
 /// Integration method.
@@ -738,7 +738,8 @@ impl Stepper<'_> {
                     format!("NODES={nodes} is outside the supported range 2..=6"),
                 )
             })?;
-            let taus = lobatto_points(nodes).expect("checked above");
+            // MV_TYPE = 1 inputs are interpolated at the rounded points, as in transcribe.rs (A-49).
+            let taus = mv_type_points(nodes).expect("checked above");
             let s = nodes - 1;
             let params: Vec<Vec<f64>> = (0..s)
                 .map(|j| input_at(p0, p1, linear, taus[j + 1], j + 1 == s))

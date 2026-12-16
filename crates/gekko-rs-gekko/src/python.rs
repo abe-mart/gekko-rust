@@ -409,6 +409,8 @@ struct ShootPlan {
     var_grid: Vec<Vec<usize>>,
     /// Transcribed parameter index of every original parameter at every grid point.
     par_grid: Vec<Vec<usize>>,
+    /// Parameters that move linearly inside each interval (MV_TYPE = 1, A-49).
+    linear: Vec<bool>,
     /// Original variable bounds, for the check of the result.
     bounds: Vec<(String, f64, f64)>,
     opts: IntegratorOptions,
@@ -640,7 +642,7 @@ impl PyCompiledModel {
                 &s0,
                 &guess,
                 &inputs,
-                &[],
+                &plan.linear,
                 &iopts,
                 plan.shooting,
             ),
@@ -1737,6 +1739,11 @@ fn compile_raw(
                         .parameters
                         .iter()
                         .map(|v| v.iter().map(|i| i.index()).collect())
+                        .collect(),
+                    linear: lowered
+                        .parameters
+                        .values()
+                        .map(|q| q.moves_linearly())
                         .collect(),
                     bounds: lowered
                         .variables

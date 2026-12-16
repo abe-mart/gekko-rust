@@ -77,7 +77,7 @@ GEKKO optimizes MV moves over the control horizon. Detail: [MPC option semantics
 
 - **Method.** The IMODE 4 collocation transcription plus an objective. MV and FV with `STATUS=1` are decisions. Objective terms are summed over every node after `t_0`, interior nodes included.
 - **CVs.** With `STATUS=1`, set-point (`SP`) or dead-band (`SPHI`/`SPLO`) terms with weights `WSP`, `WSPHI`, `WSPLO`, with `CV_TYPE` choosing the norm and `CV_WGT_SLOPE` an optional growth along the horizon. `TAU` gives a first-order reference trajectory; `TR_INIT` and `TR_OPEN` control where it starts and how it opens.
-- **MVs.** `LOWER`, `UPPER`, `DMAX`, `DMAXHI`, `DMAXLO`, move cost `DCOST` (with `MV_DCOST_SLOPE`), cost `COST`, and `MV_STEP_HOR`. `MV_TYPE=0` is piecewise constant, `MV_TYPE=1` moves linearly.
+- **MVs.** `LOWER`, `UPPER`, `DMAX`, `DMAXHI`, `DMAXLO`, move cost `DCOST` (with `MV_DCOST_SLOPE`), cost `COST`, and `MV_STEP_HOR`. `MV_TYPE=0` is piecewise constant, `MV_TYPE=1` moves linearly (any MV, also with `STATUS=0`).
 - Limits: `MEAS` on an MV decision at `t_0` only follows the rules in the cycling section below. Fractional `FSTATUS` is rejected. Agreement with APMonitor on the upstream IMODE 6 corpus: 35 of 37 models as good or better.
 
 ## IMODE 7: sequential dynamic simulation

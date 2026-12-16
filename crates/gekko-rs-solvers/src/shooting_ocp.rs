@@ -123,7 +123,13 @@ impl OcpLayout {
             var_grid: r.var_of.iter().map(|&i| idx(&t.variables[i])).collect(),
             deriv_grid: r.var_of.iter().map(|&i| idx(&t.derivatives[i])).collect(),
             inputs,
-            linear: decision(|d| d.linear, false),
+            // MV_TYPE = 1 holds for a fixed MV trajectory as well (A-49).
+            linear: src
+                .parameters
+                .values()
+                .map(|q| q.moves_linearly())
+                .chain(r.free.iter().map(|_| false))
+                .collect(),
             hold_end: decision(|d| !d.linear && d.kind == DecisionKind::Piecewise, true),
             dae_rows: t.dae_rows.iter().map(|r| r.index()).collect(),
         }

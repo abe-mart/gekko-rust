@@ -1333,8 +1333,11 @@ status = "supported"
 target_phase = 6
 tests = [
   "tests/python/test_reference_agreement.py::test_imode6_reaches_the_reference_objective",
+  "tests/python/test_dynamic.py::test_mv_type_1_interpolates_at_rounded_lobatto_points",
+  "tests/python/test_dynamic.py::test_mv_type_1_fixed_mv_moves_linearly_in_simulation",
+  "tests/python/test_dynamic.py::test_imode6_mv_type_1_nodes_4_matches_apmonitor",
 ]
-limitations = "IMODE 6 decisions (A-18; benchmark2 reference, NODES 4)"
+limitations = "Every MV in IMODE 4-9, decisions and fixed values, at APMonitor's rounded Lobatto points (A-18, A-49; benchmark2 reference, NODES 4)"
 
 [[feature]]
 id = "opt.cv_wgt_slope"

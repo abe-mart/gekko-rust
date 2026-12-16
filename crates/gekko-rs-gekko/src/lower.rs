@@ -1022,6 +1022,8 @@ fn define_entities(lw: &mut Lowering, raw: &RawModel, s: &Setting, ob: &Objects)
             define(syms, diags, &p.name, Sym::Var(id), "parameter");
         } else {
             let id = b.parameter(&p.name, value, p.lower, p.upper);
+            // MV_TYPE = 1 interpolates an MV's given values as well (A-49).
+            b.set_parameter_linear(id, dynamic && mv_type_linear(raw, p));
             let traj = trajectory(p, arrays, n_pts, diags);
             if imode == 5 && p.class == EntityClass::MV && dynamic {
                 let vals = match &traj {
@@ -3133,12 +3135,19 @@ fn dynamic_decision(raw: &RawModel, e: &RawEntity, imode: i64) -> Option<Decisio
         max_up: opt(e, "DMAXHI").map_or(dmax, big).min(dmax),
         max_down: opt(e, "DMAXLO").map_or(dmax, big).min(dmax),
         cost: opt(e, "COST").unwrap_or(0.0),
-        linear: kind == DecisionKind::Piecewise
-            && opt(e, "MV_TYPE")
-                .or_else(|| global(raw, "MV_TYPE"))
-                .unwrap_or(0.0)
-                == 1.0,
+        linear: kind == DecisionKind::Piecewise && mv_type_linear(raw, e),
     })
+}
+
+/// MV_TYPE = 1 on an MV: its value moves linearly inside each interval (A-18, A-49). APMonitor
+/// applies it to every MV, also one with STATUS=0 or in IMODE 4, and not to a Param or an FV
+/// (`mv_type_fixed_probe.py`).
+fn mv_type_linear(raw: &RawModel, e: &RawEntity) -> bool {
+    e.class == EntityClass::MV
+        && opt(e, "MV_TYPE")
+            .or_else(|| global(raw, "MV_TYPE"))
+            .unwrap_or(0.0)
+            == 1.0
 }
 
 /// APMonitor's default SP, SPHI and SPLO of a CV (A-45): the value its model file declares, which

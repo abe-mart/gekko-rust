@@ -60,6 +60,20 @@ pub fn lobatto_points(nodes: usize) -> Option<Vec<f64>> {
     Some(p)
 }
 
+/// Where a value with MV_TYPE = 1 is interpolated inside an interval: the Gauss–Lobatto points
+/// rounded to three decimals (0.276 and 0.724 for `NODES = 4`), not the exact points the
+/// collocation matrix uses. APMonitor 1.0.3 interpolates this way (A-49, measured with
+/// `Σ u^p` objectives over a fixed ramp: the sums equal those of the rounded points to 1e-5 and
+/// differ from the exact points by 3.6e-4 at `NODES = 4`).
+pub fn mv_type_points(nodes: usize) -> Option<Vec<f64>> {
+    Some(
+        lobatto_points(nodes)?
+            .into_iter()
+            .map(|t| (t * 1000.0).round() / 1000.0)
+            .collect(),
+    )
+}
+
 /// The `(nodes−1) × (nodes−1)` collocation matrix `NC` on the unit interval: with
 /// `x(τ) = x_0 + Σ_{k=1}^{n−1} a_k τ^k`, `x(τ_j) − x_0 = Σ_l NC[j][l] x'(τ_l)` for
 /// `j, l = 1 … n−1`. Computed as `X D⁻¹` with `X_jk = τ_j^k`, `D_jk = k τ_j^{k−1}`.
@@ -149,6 +163,9 @@ pub(crate) enum ParamLeaf {
     Decision(VariableId),
     /// `(1 − w) · a + w · b`: a decision interpolated linearly inside an interval (MV_TYPE = 1).
     Linear(VariableId, VariableId, f64),
+    /// `(1 − w) · a + w · b`: a given trajectory interpolated linearly inside an interval
+    /// (MV_TYPE = 1 on an MV the solver does not choose, A-49).
+    FixedLinear(ParameterId, ParameterId, f64),
 }
 
 fn invalid(msg: impl Into<String>) -> ModelError {
@@ -199,6 +216,14 @@ pub(crate) fn map_nodes(
                     let wc = b.num(w);
                     let ta = b.mul(wa, va);
                     let tc = b.mul(wc, vc);
+                    b.add(ta, tc)
+                }
+                ParamLeaf::FixedLinear(a, c, w) => {
+                    let (pa, pc) = (b.param(a), b.param(c));
+                    let wa = b.num(1.0 - w);
+                    let wc = b.num(w);
+                    let ta = b.mul(wa, pa);
+                    let tc = b.mul(wc, pc);
                     b.add(ta, tc)
                 }
             },
@@ -513,13 +538,14 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
         .collect();
     let keep = src.exprs.reachable(&roots);
     let np_params = src.parameters.len();
-    // MV_TYPE = 1: a decision moves linearly between its grid values inside each interval.
+    // MV_TYPE = 1: an MV moves linearly between its grid values inside each interval, at the
+    // rounded points of `mv_type_points` (A-18, A-49), whether the solver chooses it or not.
     let linear: Vec<bool> = src
         .parameters
         .values()
-        .map(|q| matches!(q.role, ParameterRole::Decision(d) if d.linear))
+        .map(|q| q.moves_linearly())
         .collect();
-    let taus = lobatto_points(nodes).expect("checked by collocation_matrix");
+    let taus = mv_type_points(nodes).expect("checked by collocation_matrix");
     let mut inter: Vec<Vec<IntermediateId>> = vec![Vec::with_capacity(np); src.intermediates.len()];
     for k in 0..np {
         let js: Vec<usize> = if k == 0 { vec![0] } else { (0..m).collect() };
@@ -553,6 +579,9 @@ pub fn transcribe(src: &Model, time: &[f64], nodes: usize) -> Result<Transcripti
                         ParamLeaf::Linear(ids[k - 1], ids[k], taus[j + 1])
                     }
                     Some(ids) => ParamLeaf::Decision(ids[kp]),
+                    None if linear[p] && k > 0 && j + 1 < m => {
+                        ParamLeaf::FixedLinear(params[p][k - 1], params[p][k], taus[j + 1])
+                    }
                     None => ParamLeaf::Fixed(params[p][kp]),
                 })
                 .collect();
@@ -1611,6 +1640,18 @@ mod tests {
             }
         }
         assert!(lobatto_points(1).is_none() && lobatto_points(7).is_none());
+    }
+
+    #[test]
+    fn mv_type_points_are_rounded_lobatto_points() {
+        // A-49: APMonitor's MV_TYPE = 1 interpolation points (measured, see mv_type_points).
+        assert_eq!(mv_type_points(3).unwrap(), vec![0.0, 0.5, 1.0]);
+        assert_eq!(mv_type_points(4).unwrap(), vec![0.0, 0.276, 0.724, 1.0]);
+        assert_eq!(
+            mv_type_points(5).unwrap(),
+            vec![0.0, 0.173, 0.5, 0.827, 1.0]
+        );
+        assert!(mv_type_points(7).is_none());
     }
 
     #[test]

@@ -69,7 +69,14 @@ impl ModelBuilder {
             lower: lower.unwrap_or(f64::NEG_INFINITY),
             upper: upper.unwrap_or(f64::INFINITY),
             values: Values::Scalar(value),
+            linear: false,
         })
+    }
+
+    /// Let a parameter move linearly inside each interval of a dynamic model (MV_TYPE = 1,
+    /// [`crate::model::Parameter::linear`]).
+    pub fn set_parameter_linear(&mut self, p: ParameterId, linear: bool) {
+        self.m.parameters[p].linear = linear;
     }
 
     /// Make a parameter a decision of a dynamic optimization (transcription only).
