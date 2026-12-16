@@ -31,7 +31,7 @@ use gekko_rs_core::dae::{dae_residual, DaeResidual};
 use gekko_rs_core::diag::ModelError;
 use gekko_rs_core::model::Model;
 use gekko_rs_core::transcribe::{collocation_matrix, lobatto_points};
-use gekko_rs_linalg::{DenseLu, DenseMatrix};
+use gekko_rs_linalg::{DenseLu, DenseMatrix, LinalgError};
 
 /// Integration method.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,7 +55,13 @@ pub struct IntegratorOptions {
     pub atol: f64,
     /// Most steps over the whole horizon, rejected ones included.
     pub max_steps: usize,
+    /// Wall-clock deadline (MAX_TIME, review S-12): an integration still running then fails
+    /// with a message that starts with [`TIME_LIMIT_MESSAGE`]. `None`: no limit.
+    pub deadline: Option<std::time::Instant>,
 }
+
+/// Start of the error message of an integration stopped by [`IntegratorOptions::deadline`].
+pub const TIME_LIMIT_MESSAGE: &str = "time limit (MAX_TIME) reached";
 
 impl Default for IntegratorOptions {
     fn default() -> Self {
@@ -64,6 +70,7 @@ impl Default for IntegratorOptions {
             rtol: 1e-8,
             atol: 1e-10,
             max_steps: 100_000,
+            deadline: None,
         }
     }
 }
@@ -388,7 +395,7 @@ impl<'a> Stepper<'a> {
         for it in 0..nw.max_iter {
             let (mat, f, xs, _) = self.assemble(a, x0, h, params, &w)?;
             let mut rhs: Vec<f64> = f.iter().map(|v| -v).collect();
-            let lu = DenseLu::factor(&mat).map_err(|_| "singular stage Jacobian".to_string())?;
+            let lu = DenseLu::factor(&mat).map_err(|e| stage_lu_error(&e))?;
             lu.solve(&mut rhs).map_err(|e| format!("{e:?}"))?;
             // Scaled size of the update: derivative updates by their effect on x over the step.
             let mut size = 0.0f64;
@@ -449,7 +456,7 @@ impl<'a> Stepper<'a> {
         let m = nd + na;
         let n = s * m;
         let (mat, _, _, jacs) = self.assemble(a, x0, h, params, w)?;
-        let lu = DenseLu::factor(&mat).map_err(|_| "singular stage Jacobian".to_string())?;
+        let lu = DenseLu::factor(&mat).map_err(|e| stage_lu_error(&e))?;
         let mut out = vec![0.0; n * nt];
         let mut col = vec![0.0; n];
         for t in 0..nt {
@@ -486,6 +493,17 @@ impl<'a> Stepper<'a> {
         // convergence test of the derivative updates).
         let a = vec![vec![0.0]];
         self.irk(&a, x, 1.0, &[p.to_vec()], guess, nw).map(|s| s.w)
+    }
+}
+
+/// The message for a failed factorization of the stage Newton matrix: a size above the dense
+/// limit is named as such, not reported as a singular matrix (review S-05).
+pub(crate) fn stage_lu_error(e: &LinalgError) -> String {
+    match e {
+        LinalgError::ProblemTooLarge { n, limit } => format!(
+            "the stage equations have {n} unknowns, more than the dense solver's limit of {limit} (too many model variables for this integrator)"
+        ),
+        _ => "singular stage Jacobian".to_string(),
     }
 }
 
@@ -687,6 +705,12 @@ impl Stepper<'_> {
             pick(&input_tangent(np, nd, linear, f, end), np, full, sel)
         };
         let fail = |t: f64, message: String| IntegrationError { t, message };
+        if opts
+            .deadline
+            .is_some_and(|d| std::time::Instant::now() >= d)
+        {
+            return Err(fail(t0, TIME_LIMIT_MESSAGE.to_string()));
+        }
         let len = t1 - t0;
         // Tangent of x with respect to θ, starting at [I 0 0].
         let mut tan = vec![0.0; if sens { nd * nt } else { 0 }];
@@ -771,10 +795,18 @@ impl Stepper<'_> {
         let mut t = t0;
         let frac = |tt: f64| ((tt - t0) / len).clamp(0.0, 1.0);
         while t < t1 {
+            if opts
+                .deadline
+                .is_some_and(|d| std::time::Instant::now() >= d)
+            {
+                return Err(fail(t, TIME_LIMIT_MESSAGE.to_string()));
+            }
             if steps + rejected >= opts.max_steps {
                 return Err(fail(t, format!("more than {} steps", opts.max_steps)));
             }
-            let last = t + h >= t1 - 1e-12 * len.max(t1.abs());
+            // A remainder of at most 1.1 h is taken in one step instead of leaving a sliver
+            // (review S-07).
+            let last = t + 1.1 * h >= t1 - 1e-12 * len.max(t1.abs());
             let hh = if last { t1 - t } else { h };
             if hh <= 1e-14 * t1.abs().max(1.0) {
                 return Err(fail(t, "step size underflow".into()));
@@ -836,7 +868,14 @@ impl Stepper<'_> {
                 })(),
                 Method::Collocation(_) => unreachable!("handled above"),
             };
-            let order = 5.0;
+            // Step-size exponent 1/(q + 1), q the order of the error estimate: 5 for Radau's
+            // step doubling (local error h⁶), 4 for the Dormand–Prince embedded pair
+            // (Hairer, Nørsett & Wanner I, §II.4; review S-07).
+            let order = if opts.method == Method::Radau {
+                5.0
+            } else {
+                4.0
+            };
             match attempt {
                 Ok((x1, w1, en, parts)) if en <= 1.0 => {
                     if sens {
@@ -1215,6 +1254,7 @@ mod tests {
                     rtol: 1.0,
                     atol: 1.0,
                     max_steps: 1000,
+                    deadline: None,
                 };
                 let s = simulate(&dae, &time, &[1.0], &[vec![1.0; n + 1]], &[], &opts).unwrap();
                 // Radau: each accepted step is made of two half steps (step doubling).
@@ -1360,6 +1400,23 @@ mod tests {
         assert!(s.starts_with("Dae") && s.contains("residual"), "{s}");
     }
 
+    /// Review S-05: a stage system above the dense limit is reported as too large, not as a
+    /// singular Jacobian.
+    #[test]
+    fn stage_systems_above_the_dense_limit_are_named() {
+        let n = gekko_rs_linalg::MAX_DENSE_N + 1;
+        let e = DenseLu::factor(&DenseMatrix::zeros(n)).unwrap_err();
+        let msg = stage_lu_error(&e);
+        assert!(
+            msg.contains(&n.to_string()) && msg.contains("limit"),
+            "{msg}"
+        );
+        assert_eq!(
+            stage_lu_error(&LinalgError::Singular { step: 0 }),
+            "singular stage Jacobian"
+        );
+    }
+
     #[test]
     fn collocation_nodes_outside_2_to_6_are_rejected() {
         for nodes in [1, 7] {
@@ -1376,6 +1433,20 @@ mod tests {
                 e.message
             );
             assert_eq!(e.t, 0.0);
+        }
+    }
+
+    /// Review S-12: a deadline that has passed stops every method, naming the time limit.
+    #[test]
+    fn a_passed_deadline_stops_the_integration() {
+        for method in [Method::Radau, Method::Rk45, Method::Collocation(3)] {
+            let o = IntegratorOptions {
+                method,
+                deadline: Some(std::time::Instant::now()),
+                ..IntegratorOptions::default()
+            };
+            let e = sim_err(&decay(), &[0.0, 1.0, 2.0], &[1.0], &[vec![1.0; 3]], o);
+            assert!(e.message.starts_with(TIME_LIMIT_MESSAGE), "{}", e.message);
         }
     }
 

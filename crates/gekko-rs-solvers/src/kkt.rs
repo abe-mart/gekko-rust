@@ -24,16 +24,25 @@ use gekko_rs_linalg::{
 
 use crate::ipm::LinearSolver;
 
-/// Iterative refinement steps inside a sparse solve (on the scaled matrix).
-const REFINE: usize = 3;
-/// Largest normwise backward error of a solve accepted as accurate (review R-02). Above it,
-/// [`Kkt::solve`] refines against the unscaled matrix, and the caller rejects the step if the
-/// error stays above it.
-pub(crate) const BACKWARD_ERROR_MAX: f64 = 1e-10;
-/// Most extra refinement steps for an inaccurate solve (IPOPT's `max_refinement_steps`).
-const EXTRA_REFINE: usize = 10;
-/// Extra refinement stops once the backward error is this small.
-const BACKWARD_ERROR_TARGET: f64 = 1e-14;
+/// Iterative refinement steps inside a sparse solve (on the scaled matrix). None: [`Kkt::solve`]
+/// refines against the unscaled matrix itself, from one to [`MAX_REFINE`] steps as needed, and
+/// the nested inner loop doubled the triangular solves of every KKT solve (review O-08).
+const REFINE: usize = 0;
+/// Largest residual ratio of a solve accepted as accurate (IPOPT `residual_ratio_max`; review
+/// R-02, S-01). The ratio is IPOPT's (`PDFullSpaceSolver::ComputeResidualRatio`):
+/// `‖b − K x‖∞ / (min(‖x‖∞, 1e6 ‖b‖∞) + ‖b‖∞)`, with no matrix-norm factor, so the barrier
+/// terms `Σ` (1e8–1e12 near convergence) cannot hide an inaccurate step.
+pub(crate) const RESIDUAL_RATIO_MAX: f64 = 1e-10;
+/// A solve whose ratio stays above [`RESIDUAL_RATIO_MAX`] after refinement but below this is
+/// accepted as it is (IPOPT `residual_ratio_singular`); above it the caller treats the matrix
+/// as singular once.
+pub(crate) const RESIDUAL_RATIO_SINGULAR: f64 = 1e-5;
+/// Refinement steps always taken (IPOPT `min_refinement_steps`).
+const MIN_REFINE: usize = 1;
+/// Most refinement steps (IPOPT `max_refinement_steps`).
+const MAX_REFINE: usize = 10;
+/// Cap on `‖x‖∞ / ‖b‖∞` in the ratio's denominator (IPOPT's `max_cond`).
+const RATIO_MAX_COND: f64 = 1e6;
 /// Ruiz passes when zero pivots appear.
 const PASSES: usize = 6;
 
@@ -53,10 +62,9 @@ pub(crate) struct Kkt {
     backend: Backend,
     /// Numeric factorizations so far (each `factor` call does one or two; for diagnostics).
     pub(crate) factorizations: usize,
-    /// `‖K‖∞` of the last factored (unscaled) matrix, for the backward error.
-    norm: f64,
-    /// Row sums for `norm` (kept to avoid an allocation per factorization).
-    row_abs: Vec<f64>,
+    /// The values of the last factorization, when it was of the Ruiz-scaled `D K D` (for
+    /// [`Kkt::increase_quality`]); empty when it was of `K` itself.
+    scaled_values: Vec<f64>,
 }
 
 /// Whether a symmetric system of dimension `dim` is factored by the sparse `LDLᵀ` under
@@ -143,12 +151,19 @@ impl Kkt {
             d: vec![1.0; dim],
             backend,
             factorizations: 0,
-            norm: 0.0,
-            row_abs: vec![0.0; dim],
+            scaled_values: Vec::new(),
         })
     }
 
     /// Short backend name for logs and reports.
+    /// The sparse backend's elimination order (`perm[new] = old`).
+    pub(crate) fn ordering(&self) -> Option<&[usize]> {
+        match &self.backend {
+            Backend::Sparse(s) => Some(s.permutation()),
+            Backend::Dense { .. } => None,
+        }
+    }
+
     pub(crate) fn backend_name(&self) -> &'static str {
         match self.backend {
             Backend::Dense { .. } => "dense Bunch-Kaufman LDLt",
@@ -183,15 +198,7 @@ impl Kkt {
         self.values[nh + n..nh + n + nj].copy_from_slice(jv);
         self.values[nh + n + nj..].iter_mut().for_each(|v| *v = -dc);
         self.d.iter_mut().for_each(|v| *v = 1.0);
-        let rows = &mut self.row_abs;
-        rows.iter_mut().for_each(|v| *v = 0.0);
-        for (&(i, j), v) in self.coords.iter().zip(&self.values) {
-            rows[i] += v.abs();
-            if i != j {
-                rows[j] += v.abs();
-            }
-        }
-        self.norm = rows.iter().fold(0.0, |a, &b| a.max(b));
+        self.scaled_values.clear();
         // Unscaled first: for the dense code scaling changes Bunch–Kaufman's pivot order and
         // can destroy band structure (measured 25× slower on chained Rosenbrock n = 1000).
         self.factorizations += 1;
@@ -233,7 +240,35 @@ impl Kkt {
             }
         }
         self.factorizations += 1;
-        factor_values(&mut self.backend, &self.coords, &vals)
+        let r = factor_values(&mut self.backend, &self.coords, &vals);
+        self.scaled_values = vals;
+        r
+    }
+
+    /// Refactor the same matrix with threshold pivoting on every unstable pivot, when the last
+    /// sparse factorization kept a static factor with a multiplier above `1/u` (IPOPT's
+    /// `IncreaseQuality` before it perturbs the matrix; review O-03). Returns the new inertia,
+    /// or `None` when there is nothing to improve (dense backend, pivoting off, a stable or
+    /// already pivoted factor) or the pivoted elimination gave up and the static factor stays.
+    pub(crate) fn increase_quality(&mut self) -> Result<Option<Inertia>, LinalgError> {
+        let Backend::Sparse(s) = &mut self.backend else {
+            return Ok(None);
+        };
+        if !s.static_unstable() {
+            return Ok(None);
+        }
+        let policy = s.pivot_policy();
+        s.set_pivot_policy(PivotPolicy::Always);
+        let vals = if self.scaled_values.is_empty() {
+            &self.values
+        } else {
+            &self.scaled_values
+        };
+        self.factorizations += 1;
+        let r = s.factor(vals);
+        s.set_pivot_policy(policy);
+        let inr = r?;
+        Ok(s.pivot_stats().is_some().then_some(inr))
     }
 
     /// One solve with the last factorization (of `D K D` when it was rescaled).
@@ -266,52 +301,55 @@ impl Kkt {
         y
     }
 
-    /// Normwise backward error `‖b − K x‖∞ / (‖K‖∞ ‖x‖∞ + ‖b‖∞)` (Rigal and Gaches, J. ACM 14
-    /// (1967) 543–548; Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., §7.1)
-    /// and the residual `b − K x`.
-    fn backward_error(&self, b: &[f64], x: &[f64]) -> (f64, Vec<f64>) {
+    /// IPOPT's residual ratio `‖b − K x‖∞ / (min(‖x‖∞, 1e6 ‖b‖∞) + ‖b‖∞)` (see
+    /// [`RESIDUAL_RATIO_MAX`]) and the residual `b − K x`, with the unscaled `K`.
+    fn residual_ratio(&self, b: &[f64], x: &[f64]) -> (f64, Vec<f64>) {
         let inf = |v: &[f64]| v.iter().fold(0.0f64, |a, x| a.max(x.abs()));
         let kx = self.mul(x);
         let r: Vec<f64> = b.iter().zip(&kx).map(|(a, c)| a - c).collect();
-        let den = self.norm * inf(x) + inf(b);
-        let e = if den > 0.0 { inf(&r) / den } else { inf(&r) };
+        let (nb, nx, nr) = (inf(b), inf(x), inf(&r));
+        let e = if nb + nx == 0.0 {
+            nr
+        } else {
+            nr / (nx.min(RATIO_MAX_COND * nb) + nb)
+        };
         (if e.is_nan() { f64::INFINITY } else { e }, r)
     }
 
     /// Solve `K x = b` in place with the last factorization (requires zero zero-pivots) and
-    /// return the normwise backward error reached, so the caller can reject an inaccurate step
-    /// (review R-02): a factorization without pivoting can lose accuracy silently. A solve whose
-    /// backward error exceeds [`BACKWARD_ERROR_MAX`] gets up to `EXTRA_REFINE` refinement steps
-    /// against the **unscaled** `K`, stopping at [`BACKWARD_ERROR_TARGET`] or when the error
-    /// stops improving; an accurate solve is returned unchanged.
+    /// return the residual ratio reached, so the caller can reject an inaccurate step (review
+    /// R-02, S-01): a factorization without pivoting can lose accuracy silently. As IPOPT does,
+    /// at least [`MIN_REFINE`] refinement step against the **unscaled** `K` is always taken, and
+    /// refinement continues up to [`MAX_REFINE`] steps while the ratio is above
+    /// [`RESIDUAL_RATIO_MAX`] and still improving.
     pub(crate) fn solve(&self, b: &mut [f64]) -> Result<f64, LinalgError> {
         let rhs = b.to_vec();
         self.solve_once(b)?;
         if b.iter().any(|v| !v.is_finite()) {
             return Err(LinalgError::NonFinite);
         }
-        let (mut err, mut r) = self.backward_error(&rhs, b);
-        if err <= BACKWARD_ERROR_MAX {
-            return Ok(err);
-        }
-        for _ in 0..EXTRA_REFINE {
-            if err <= BACKWARD_ERROR_TARGET {
-                break;
-            }
+        let (mut ratio, mut r) = self.residual_ratio(&rhs, b);
+        let mut steps = 0;
+        while ratio > 0.0
+            && (steps < MIN_REFINE || ratio > RESIDUAL_RATIO_MAX)
+            && steps < MAX_REFINE
+        {
             self.solve_once(&mut r)?;
             let trial: Vec<f64> = b.iter().zip(&r).map(|(x, d)| x + d).collect();
-            let (e2, r2) = self.backward_error(&rhs, &trial);
-            if e2 >= err {
+            let (r2, res2) = self.residual_ratio(&rhs, &trial);
+            steps += 1;
+            if r2 >= ratio {
+                // No improvement: keep the better solution and stop.
                 break;
             }
             b.copy_from_slice(&trial);
-            err = e2;
-            r = r2;
+            ratio = r2;
+            r = res2;
         }
         if b.iter().any(|v| !v.is_finite()) {
             return Err(LinalgError::NonFinite);
         }
-        Ok(err)
+        Ok(ratio)
     }
 }
 
@@ -355,8 +393,8 @@ mod tests {
         assert_eq!((inr.positive, inr.negative, inr.zero), (n, m, 0));
     }
 
-    /// Review R-02: `solve` reports the normwise backward error against the unscaled matrix,
-    /// and an accurate solve satisfies `K x = b` to that error.
+    /// Review R-02/S-01: `solve` reports IPOPT's residual ratio against the unscaled matrix,
+    /// and an accurate solve satisfies `K x = b` to that ratio.
     #[test]
     fn solve_reports_its_backward_error() {
         for choice in [
@@ -373,8 +411,8 @@ mod tests {
             let b = [1.0, -2.0, 0.5, 3.0];
             let mut x = b.to_vec();
             let err = k.solve(&mut x).unwrap();
-            assert!(err <= BACKWARD_ERROR_MAX, "{err:e}");
-            let (again, _) = k.backward_error(&b, &x);
+            assert!(err <= RESIDUAL_RATIO_MAX, "{err:e}");
+            let (again, _) = k.residual_ratio(&b, &x);
             assert_eq!(err, again);
             let r: f64 = k
                 .mul(&x)
@@ -384,6 +422,55 @@ mod tests {
                 .fold(0.0, f64::max);
             assert!(r <= 1e-14, "{r:e}");
         }
+    }
+
+    /// Review O-03: a static factor that kept a multiplier above `1/u` (the zero-pivot policy
+    /// pivots only on zero pivots) is refactored with threshold pivoting on request. With
+    /// `K = [[1e-7, 1], [1, 0]]` the static order takes the pivot 1e-7 first, so `l = 1e7 > 1e5`;
+    /// the pivoted factorization takes a 2×2 pivot instead. Inertia (1, 1) either way.
+    #[test]
+    fn increase_quality_refactors_an_unstable_static_factor() {
+        let mut k = Kkt::new(1, 1, &[(0, 0)], &[(0, 0)], LinearSolver::Sparse).unwrap();
+        let inr = k.factor(&[1e-7], &[0.0], &[1.0], 0.0, 0.0).unwrap();
+        assert_eq!((inr.positive, inr.negative, inr.zero), (1, 1, 0));
+        assert!(k.pivot_stats().is_none(), "static factor kept");
+        let again = k
+            .increase_quality()
+            .unwrap()
+            .expect("refactored with pivoting");
+        assert_eq!((again.positive, again.negative, again.zero), (1, 1, 0));
+        assert!(k.pivot_stats().is_some());
+        // Nothing more to improve now, and the policy is back to zero pivots only.
+        assert!(k.increase_quality().unwrap().is_none());
+        let mut x = vec![1.0, 2.0];
+        let ratio = k.solve(&mut x).unwrap();
+        assert!(ratio <= RESIDUAL_RATIO_MAX, "{ratio:e}");
+        // K x = b: the second row gives x0 = 2, the first x1 = 1 − 1e-7·x0 = 1 − 2e-7.
+        assert!(
+            (x[0] - 2.0).abs() < 1e-12 && (x[1] - (1.0 - 2e-7)).abs() < 1e-12,
+            "{x:?}"
+        );
+        // A dense backend has nothing to increase.
+        let mut d = Kkt::new(1, 1, &[(0, 0)], &[(0, 0)], LinearSolver::Dense).unwrap();
+        d.factor(&[1e-7], &[0.0], &[1.0], 0.0, 0.0).unwrap();
+        assert!(d.increase_quality().unwrap().is_none());
+    }
+
+    /// Review S-01: a large barrier term must not hide an inaccurate solution. With
+    /// `K = diag(1e10, 1)`, `b = (1, 1)` and `x = (1e-10, 0)` the residual is `(0, 1)`: the old
+    /// normwise backward error `‖r‖/(‖K‖‖x‖ + ‖b‖)` was 0.5 here, but it falls to 1e-10 as soon
+    /// as `‖x‖` reaches 1 with `‖K‖ = 1e10`; IPOPT's ratio has no `‖K‖` and reports 0.5.
+    #[test]
+    fn residual_ratio_has_no_matrix_norm_factor() {
+        let mut k = Kkt::new(2, 0, &[], &[], LinearSolver::Dense).unwrap();
+        k.factor(&[], &[1e10, 1.0], &[], 0.0, 0.0).unwrap();
+        let b = [1.0, 1.0];
+        let (ratio, _) = k.residual_ratio(&b, &[1e-10, 0.0]);
+        assert!(ratio >= 0.5, "{ratio:e}");
+        // A solve reaches the target and refines at least once.
+        let mut x = b.to_vec();
+        let ratio = k.solve(&mut x).unwrap();
+        assert!(ratio <= RESIDUAL_RATIO_MAX, "{ratio:e}");
     }
 
     /// The dense backend refuses more than `MAX_DENSE_N` unknowns, naming the size and limit

@@ -28,8 +28,13 @@ pub struct SequentialStart {
     pub x0: Vec<f64>,
     /// Intervals solved before stopping (all of them when `failed_at` is `None`).
     pub intervals: usize,
-    /// The interval `k` whose subproblem did not converge; later intervals keep their values.
+    /// The interval `k` whose subproblem did not converge (or could not be evaluated); later
+    /// intervals keep their values.
     pub failed_at: Option<usize>,
+    /// Interior-point iterations over all interval solves (review S-11).
+    pub iterations: usize,
+    /// Wall-clock seconds of the whole sequence (review S-11).
+    pub seconds: f64,
 }
 
 fn at(v: &Values, k: usize) -> f64 {
@@ -68,6 +73,7 @@ pub fn sequential_start(
         return Ok(None);
     }
     let started = Instant::now();
+    let mut iterations = 0usize;
     let index: HashMap<&str, usize> = full
         .variables
         .values()
@@ -109,16 +115,22 @@ pub fn sequential_start(
             max_time: left,
             ..opts.clone()
         };
+        // An interval that cannot be evaluated (a domain error on its path) ends the sequence
+        // like one that does not converge, instead of failing the whole compilation (review
+        // S-11): the full solve then starts from what was computed.
         let report = if left > 0.0 {
-            Some(crate::filter::solve(&d, None, &p0, &sub_opts)?)
+            crate::filter::solve(&d, None, &p0, &sub_opts).ok()
         } else {
             None
         };
+        iterations += report.as_ref().map_or(0, |r| r.iterations);
         let Some(report) = report.filter(|r| r.status.is_success()) else {
             return Ok(Some(SequentialStart {
                 x0,
                 intervals: k - 1,
                 failed_at: Some(k),
+                iterations,
+                seconds: started.elapsed().as_secs_f64(),
             }));
         };
         for (j, v) in t.model.variables.values().enumerate() {
@@ -136,6 +148,8 @@ pub fn sequential_start(
         x0,
         intervals: time.len() - 1,
         failed_at: None,
+        iterations,
+        seconds: started.elapsed().as_secs_f64(),
     }))
 }
 

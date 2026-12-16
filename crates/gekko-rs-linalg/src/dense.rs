@@ -137,6 +137,79 @@ impl DenseLu {
         b.copy_from_slice(&y);
         Ok(())
     }
+
+    /// Solve `Aᵀ x = b` in place (`P A = L U`, so `Aᵀ = Uᵀ Lᵀ P`).
+    pub fn solve_transpose(&self, b: &mut [f64]) -> Result<(), LinalgError> {
+        let n = self.lu.n;
+        if b.len() != n {
+            return Err(LinalgError::Dimension(format!("rhs {} vs {n}", b.len())));
+        }
+        let mut w = b.to_vec();
+        for i in 0..n {
+            let s: f64 = (0..i).map(|j| self.lu.get(j, i) * w[j]).sum();
+            w[i] = (w[i] - s) / self.lu.get(i, i);
+        }
+        for i in (0..n).rev() {
+            let s: f64 = (i + 1..n).map(|j| self.lu.get(j, i) * w[j]).sum();
+            w[i] -= s;
+        }
+        for (i, &p) in self.perm.iter().enumerate() {
+            b[p] = w[i];
+        }
+        Ok(())
+    }
+
+    /// Estimate of `‖A⁻¹‖₁` from a few solves with `A` and `Aᵀ` (Hager's method with Higham's
+    /// extra test vector, as in LAPACK `xLACON`: N. J. Higham, *Accuracy and Stability of
+    /// Numerical Algorithms*, 2nd ed., Algorithm 15.4). A lower bound, usually exact; O(n²) per
+    /// solve instead of the O(n³) explicit inverse.
+    pub fn inverse_norm1_estimate(&self) -> Result<f64, LinalgError> {
+        let n = self.lu.n;
+        if n == 0 {
+            return Ok(0.0);
+        }
+        let norm1 = |v: &[f64]| v.iter().map(|x| x.abs()).sum::<f64>();
+        let mut x = vec![1.0 / n as f64; n];
+        let mut est = 0.0f64;
+        let mut last_j = usize::MAX;
+        for it in 0..5 {
+            let mut y = x.clone();
+            self.solve(&mut y)?;
+            let ny = norm1(&y);
+            if it > 0 && ny <= est {
+                break;
+            }
+            est = ny;
+            let mut z: Vec<f64> = y
+                .iter()
+                .map(|v| if *v >= 0.0 { 1.0 } else { -1.0 })
+                .collect();
+            self.solve_transpose(&mut z)?;
+            let (j, zj) =
+                z.iter().enumerate().fold(
+                    (0, -1.0),
+                    |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b },
+                );
+            let ztx: f64 = z.iter().zip(&x).map(|(a, b)| a * b).sum();
+            if it > 0 && (zj <= ztx || j == last_j) {
+                break;
+            }
+            last_j = j;
+            x.iter_mut().for_each(|v| *v = 0.0);
+            x[j] = 1.0;
+        }
+        // Higham's alternating test vector guards against the method's known failure cases.
+        let mut t: Vec<f64> = (0..n)
+            .map(|i| {
+                let s = if i % 2 == 0 { 1.0 } else { -1.0 };
+                s * (1.0 + i as f64 / (n.max(2) - 1) as f64)
+            })
+            .collect();
+        self.solve(&mut t)?;
+        let alt = 2.0 * norm1(&t) / (3.0 * n as f64);
+        let e = est.max(alt);
+        Ok(if e.is_nan() { f64::INFINITY } else { e })
+    }
 }
 
 /// Inertia of a symmetric matrix: numbers of positive, negative and zero eigenvalues.
@@ -530,6 +603,39 @@ mod tests {
                 zero: 2
             }
         );
+    }
+
+    #[test]
+    fn lu_transpose_solve_and_inverse_norm_estimate() {
+        let mut r = Rng(7);
+        for n in [1usize, 2, 5, 12, 30] {
+            let mut a = DenseMatrix::zeros(n);
+            for i in 0..n {
+                for j in 0..n {
+                    a.set(i, j, r.unit() + if i == j { 0.5 } else { 0.0 });
+                }
+            }
+            let lu = DenseLu::factor(&a).unwrap();
+            // Transpose solve: Aᵀ x = b.
+            let b: Vec<f64> = (0..n).map(|i| i as f64 - 1.5).collect();
+            let mut x = b.clone();
+            lu.solve_transpose(&mut x).unwrap();
+            for (j, bj) in b.iter().enumerate() {
+                let s: f64 = (0..n).map(|i| a.get(i, j) * x[i]).sum();
+                assert!((s - bj).abs() <= 1e-9 * (1.0 + bj.abs()), "n {n}");
+            }
+            // Exact ‖A⁻¹‖₁ from the columns of the inverse.
+            let mut exact = 0.0f64;
+            for c in 0..n {
+                let mut e = vec![0.0; n];
+                e[c] = 1.0;
+                lu.solve(&mut e).unwrap();
+                exact = exact.max(e.iter().map(|v| v.abs()).sum());
+            }
+            let est = lu.inverse_norm1_estimate().unwrap();
+            assert!(est <= exact * (1.0 + 1e-12), "n {n}: {est} > {exact}");
+            assert!(est >= 0.3 * exact, "n {n}: {est} vs {exact}");
+        }
     }
 
     #[test]

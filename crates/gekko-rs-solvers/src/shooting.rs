@@ -231,6 +231,12 @@ pub fn solve_bvp(
     let mut defect = f64::INFINITY;
     let mut prev = f64::INFINITY;
     for it in 0..MAX_NEWTON {
+        if opts
+            .deadline
+            .is_some_and(|d| std::time::Instant::now() >= d)
+        {
+            return Err(fail(crate::integrate::TIME_LIMIT_MESSAGE.to_string()));
+        }
         let (g, jac) = ocp.residual_jacobian(&z).map_err(model_fail)?;
         defect = scaled(&g, &z);
         if defect <= 1e-3 || (defect <= 1.0 && defect > 0.5 * prev) {
@@ -252,23 +258,19 @@ pub fn solve_bvp(
                 "the boundary value problem is singular at Newton iteration {it}: the freed values do not determine the fixed ones (an unreachable pin, or a tie that always holds)"
             ))
         };
-        let lu = gekko_rs_linalg::DenseLu::factor(&a).map_err(|_| singular())?;
-        // 1-norm condition estimate ‖A‖₁ ‖A⁻¹‖₁ (n is small: one solve per column).
-        let norm1 = |m: &dyn Fn(usize, usize) -> f64| -> f64 {
-            (0..n)
-                .map(|c| (0..n).map(|r| m(r, c).abs()).sum::<f64>())
-                .fold(0.0, f64::max)
-        };
-        let mut inv = vec![0.0; n * n];
-        for c in 0..n {
-            let mut e = vec![0.0; n];
-            e[c] = 1.0;
-            lu.solve(&mut e).map_err(|_| singular())?;
-            for r in 0..n {
-                inv[r * n + c] = e[r];
-            }
-        }
-        let cond = norm1(&|r, c| jac[r * n + c]) * norm1(&|r, c| inv[r * n + c]);
+        let lu = gekko_rs_linalg::DenseLu::factor(&a).map_err(|e| match e {
+            // Review S-05: a size above the dense limit is not a singular problem.
+            gekko_rs_linalg::LinalgError::ProblemTooLarge { n, limit } => fail(format!(
+                "the boundary value problem has {n} unknowns, more than the dense solver's limit of {limit}"
+            )),
+            _ => singular(),
+        })?;
+        // 1-norm condition estimate ‖A‖₁ ‖A⁻¹‖₁, with ‖A⁻¹‖₁ estimated from a few solves
+        // (Hager–Higham, review S-05) instead of the explicit inverse (n solves).
+        let norm_a = (0..n)
+            .map(|c| (0..n).map(|r| jac[r * n + c].abs()).sum::<f64>())
+            .fold(0.0, f64::max);
+        let cond = norm_a * lu.inverse_norm1_estimate().map_err(|_| singular())?;
         if cond.is_nan() || cond > 1e12 {
             return Err(fail(format!(
                 "the boundary value problem is singular at Newton iteration {it} (condition estimate {cond:.3e}): the freed values do not determine the fixed ones"

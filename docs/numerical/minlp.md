@@ -18,11 +18,13 @@ Each node is the continuous relaxation with the integer variables in node bounds
 (GEKKO bounds that are not whole numbers are rounded inward), solved by the filter method from
 the parent's point clipped into the new bounds.
 
-1. Relaxation infeasible (`locally_infeasible`, `restoration_failed`): pruned.
+1. Relaxation infeasible (`locally_infeasible`): pruned. A `restoration_failed` relaxation is a
+   numerical failure, not evidence of infeasibility: it is handled as below (review S-09).
 2. Relaxation converged with objective f: pruned if f ≥ f_inc − gap_tol · max(1, |f_inc|).
 3. Every integer within `integer_tol` of a whole number: the integers are fixed at those whole
    numbers and the model is solved once more; a converged answer that improves the incumbent
-   replaces it. The reported integers are exact whole numbers.
+   replaces it. A fixed solve that fails for any reason other than `locally_infeasible` counts
+   the node as unresolved (review S-09). The reported integers are exact whole numbers.
 4. Otherwise the most fractional integer j is branched: x_j ≤ ⌊v⌋ and x_j ≥ ⌈v⌉, the nearer
    rounding explored first. Children carry f as their bound.
 5. Node order: depth first by default (`minlp_branch_method 1`), breadth first (2), lowest (3)
@@ -32,6 +34,10 @@ A relaxation that stops short of convergence for another reason (iteration limit
 rows) but at a primal-feasible point (inf_pr ≤ 1e-6) is still a point of the node: it is
 rounded and checked by step 3 and branched on as in step 4, with the parent's bound. Otherwise
 the node is counted as unresolved and the search reports that it was not exhaustive.
+
+An incumbent from a search that stopped at the node or time limit, or left unresolved nodes, is
+returned as a solution (APPSTATUS 1), with "search not exhaustive" in the message and a
+`RuntimeWarning` from the Python adapter (review S-10).
 
 Rows that no free variable reaches once the integers are fixed are constants. An inequality
 constant exactly on its bound (GEKKO's `abs3`/`if3` switch rows b · x ≤ 0 at b = 0) leaves its

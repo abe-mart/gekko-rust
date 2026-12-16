@@ -14,7 +14,7 @@ use crate::raw::*;
 use gekko_rs_autodiff::DiffModel;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
-use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method};
+use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method, TIME_LIMIT_MESSAGE};
 use gekko_rs_solvers::minlp::{solve_minlp, MinlpOptions, MinlpStats};
 use gekko_rs_solvers::nlp::Nlp;
 use gekko_rs_solvers::sequential::sequential_start;
@@ -345,6 +345,8 @@ pub struct PyCompiledModel {
     aliases: Vec<(String, String)>,
     dynamic: Option<Dynamic>,
     cold: Option<(usize, Option<usize>)>,
+    /// Iterations and seconds the COLDSTART = 2 sequence used (review S-11).
+    cold_used: (usize, f64),
     /// IMODE 7: the model is integrated, not solved on the whole horizon (shooting.md §4).
     shooting: Option<ShootPlan>,
     /// IMODE 8 and 9: the IMODE 5/6 problem solved by shooting (shooting.md §5).
@@ -493,6 +495,7 @@ fn bvp_simulation(
     plan: &BvpPlan,
     x: &[f64],
     p: &[f64],
+    iopts: &IntegratorOptions,
 ) -> Result<ShootingResult, gekko_rs_solvers::integrate::IntegrationError> {
     let fail = |e: CoreError| gekko_rs_solvers::integrate::IntegrationError {
         t: sp.time[0],
@@ -512,11 +515,11 @@ fn bvp_simulation(
         &x2,
         &sp.dae,
         &plan.layout,
-        sp.opts,
+        *iopts,
         sp.shooting,
     )
     .map_err(fail)?;
-    let sol = solve_bvp(&mut ocp, &sp.opts)?;
+    let sol = solve_bvp(&mut ocp, iopts)?;
     let xt = ocp.t_point(&sol.z).map_err(fail)?;
     let r = &sp.dae.residual;
     let lay = &plan.layout;
@@ -609,8 +612,15 @@ impl PyCompiledModel {
         x: &[f64],
         p: &[f64],
         tol: f64,
+        max_time: f64,
     ) -> PyResult<Bound<'py, PyDict>> {
         let started = std::time::Instant::now();
+        // MAX_TIME bounds the integration and the boundary-value Newton (review S-12).
+        let mut iopts = plan.opts;
+        iopts.deadline = std::time::Duration::try_from_secs_f64(max_time)
+            .ok()
+            .and_then(|d| started.checked_add(d));
+        let iopts = iopts;
         let nv = plan.var_grid.len();
         let n = plan.time.len();
         let s0: Vec<f64> = (0..nv).map(|i| x[plan.var_grid[i][0]]).collect();
@@ -623,7 +633,7 @@ impl PyCompiledModel {
             .map(|ix| ix.iter().map(|&j| p[j]).collect())
             .collect();
         let res = py.allow_threads(|| match &plan.bvp {
-            Some(b) => bvp_simulation(plan, b, x, p),
+            Some(b) => bvp_simulation(plan, b, x, p, &iopts),
             None => simulate_shooting(
                 &plan.dae,
                 &plan.time,
@@ -631,13 +641,20 @@ impl PyCompiledModel {
                 &guess,
                 &inputs,
                 &[],
-                &plan.opts,
+                &iopts,
                 plan.shooting,
             ),
         });
         let mut xo = x.to_vec();
         let mut primal = 0.0f64;
         let (status, message, newton, steps, rejected) = match res {
+            Err(e) if e.message.contains(TIME_LIMIT_MESSAGE) => (
+                "time_limit",
+                format!("integration stopped at t = {}: {}", e.t, e.message),
+                0,
+                0,
+                0,
+            ),
             Err(e) => (
                 "integration_failed",
                 format!("integration failed at t = {}: {}", e.t, e.message),
@@ -850,6 +867,13 @@ impl PyCompiledModel {
     #[getter]
     fn cold_start(&self) -> Option<(usize, Option<usize>)> {
         self.cold
+    }
+
+    /// COLDSTART = 2: `(iterations, seconds)` the sequential start used, so that the adapter
+    /// charges them to MAX_TIME and ITERATIONS (review S-11); `(0, 0.0)` when it did not run.
+    #[getter]
+    fn cold_start_used(&self) -> (usize, f64) {
+        self.cold_used
     }
 
     /// Remarks about the transcription that do not change the problem, such as a tie between
@@ -1198,7 +1222,7 @@ impl PyCompiledModel {
     /// is `"filter"` (robust method with feasibility restoration, default) or `"interim"`
     /// (Phase 3 method, kept as an oracle).
     ///
-    /// Returns a dict with `status` (`"converged"`, `"max_iterations"`, `"time_limit"`,
+    /// Returns a dict with `status` (`"converged"`, `"acceptable"`, `"max_iterations"`, `"time_limit"`,
     /// `"line_search_failed"`, `"regularization_failed"`, `"diverged"`,
     /// `"linear_solver_failed"`, `"locally_infeasible"`, `"restoration_failed"`, `"complementarity_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
     /// `lambda`, `z_lower`, `z_upper`, `intermediates`, `iterations`, the final primal/dual
@@ -1254,7 +1278,7 @@ impl PyCompiledModel {
                 }
             };
             if let Some(plan) = &self.shooting {
-                return self.shoot(py, plan, &x, &p, tol);
+                return self.shoot(py, plan, &x, &p, tol, max_time);
             }
             let opts = SolveOptions {
                 tol,
@@ -1301,6 +1325,7 @@ impl PyCompiledModel {
             };
             let (status, detail) = match &r.status {
                 SolveStatus::Converged => ("converged", None),
+                SolveStatus::Acceptable => ("acceptable", None),
                 SolveStatus::MaxIterations => ("max_iterations", None),
                 SolveStatus::TimeLimit => ("time_limit", None),
                 SolveStatus::LineSearchFailed => ("line_search_failed", None),
@@ -1468,6 +1493,7 @@ fn compile_raw(
         let mut ocp: Option<OcpPlan> = None;
         let aliases = connection_aliases(&raw);
         let mut cold: Option<(usize, Option<usize>)> = None;
+        let mut cold_used: (usize, f64) = (0, 0.0);
         let mut seq_x0: Option<Vec<f64>> = None;
         let mut shooting: Option<ShootPlan> = None;
         let mut notes: Vec<String> = Vec::new();
@@ -1492,16 +1518,34 @@ fn compile_raw(
                     .and_then(crate::raw::OptionValue::as_f64)
                     .filter(|t| *t > 0.0)
                     .unwrap_or(1e20);
+                // The interval solves use the user's tolerance (tol = min(RTOL, OTOL), as
+                // `solver_options` in solve.py) and MAX_ITER per interval (review S-11; 500 when
+                // MAX_ITER is not set, the earlier fixed value).
+                let num = |k: &str| {
+                    raw.global_options
+                        .get(k)
+                        .and_then(crate::raw::OptionValue::as_f64)
+                };
+                let tol = num("RTOL").unwrap_or(1e-6).min(num("OTOL").unwrap_or(1e-6));
                 let opts = SolveOptions {
-                    max_iter: 500,
+                    tol: if tol > 0.0 && tol.is_finite() {
+                        tol
+                    } else {
+                        1e-6
+                    },
+                    max_iter: num("MAX_ITER")
+                        .filter(|v| *v >= 0.0 && v.is_finite())
+                        .map_or(500, |v| v as usize),
                     max_time,
                     log: false,
                     ..SolveOptions::default()
                 };
-                if let Some(s) = sequential_start(&lowered, &time, nodes, &t.model, &opts)
+                if let Some(s) = py
+                    .allow_threads(|| sequential_start(&lowered, &time, nodes, &t.model, &opts))
                     .map_err(|e| model_error_to_py(py, &e))?
                 {
                     cold = Some((s.intervals, s.failed_at));
+                    cold_used = (s.iterations, s.seconds);
                     seq_x0 = Some(s.x0);
                 }
             }
@@ -1725,6 +1769,7 @@ fn compile_raw(
             aliases,
             dynamic,
             cold,
+            cold_used,
             shooting,
             ocp,
             minlp,
