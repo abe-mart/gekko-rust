@@ -7,7 +7,7 @@ use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
 use gekko_rs_core::model::Sense;
 use gekko_rs_core::CompiledModel;
 use gekko_rs_solvers::filter::solve_nlp;
-use gekko_rs_solvers::{solve, Nlp, SolveOptions, SolveStatus};
+use gekko_rs_solvers::{solve, MuStrategy, Nlp, SolveOptions, SolveStatus};
 
 /// `f(x) = a (x − 1)² + x`, one unbounded variable, no constraints, minimizer `x* = 1 − 1/(2a)`.
 /// With `stall > 0`, once an accepted point (one whose gradient was evaluated) is within
@@ -120,7 +120,8 @@ fn a_late_failure_falls_back_to_the_acceptable_point() {
 /// O-05: min −(x + 2y) over [0, 1]² with x ⊥ y (optimum (0, 1)). The first penalty round
 /// (ρ = 20) leaves the slot at the barrier floor of about 5e-9, above the early-stop margin, so
 /// a second round runs at ρ = 200. Warm-started from the first round it takes a couple of
-/// iterations; the old cold start at μ = 0.1 took six (19 in all).
+/// iterations; the old cold start at μ = 0.1 took six (19 in all). The scenario needs the
+/// monotone barrier update; with the adaptive default the first round already suffices.
 #[test]
 fn a_second_penalty_round_is_warm_started() {
     let mut b = ModelBuilder::new();
@@ -137,10 +138,22 @@ fn a_second_penalty_round_is_warm_started() {
     let m = b.finish();
     let p = m.parameter_point().unwrap();
     let d = DiffModel::new(CompiledModel::new(m).unwrap());
-    let r = solve(&d, &p, &SolveOptions::default()).unwrap();
+    let monotone = SolveOptions {
+        mu_strategy: MuStrategy::Monotone,
+        ..SolveOptions::default()
+    };
+    let r = solve(&d, &p, &monotone).unwrap();
     assert_eq!(r.status, SolveStatus::Converged, "{}", r.message);
     assert!(r.message.contains("penalty weight 2e2"), "{}", r.message);
     assert!(r.iterations <= 16, "{} iterations", r.iterations);
+    assert!(
+        r.x[0].abs() < 1e-6 && (r.x[1] - 1.0).abs() < 1e-6,
+        "{:?}",
+        r.x
+    );
+    // With the adaptive default (review N-14) the first round already meets the tolerance.
+    let r = solve(&d, &p, &SolveOptions::default()).unwrap();
+    assert_eq!(r.status, SolveStatus::Converged, "{}", r.message);
     assert!(
         r.x[0].abs() < 1e-6 && (r.x[1] - 1.0).abs() < 1e-6,
         "{:?}",
