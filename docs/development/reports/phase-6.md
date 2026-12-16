@@ -3,9 +3,9 @@
 **Date:** 2026-11-24 · **Status:** one IMODE 6 solve runs in Rust through `m.solve()` with
 `SOLVER_EXTENSION="RUST"`: MV/FV decisions, move limits and costs, CV set-point and dead-band
 objectives with reference trajectories (contracts A-18, A-19). The option semantics left open in
-part 2 of [mpc-option-semantics.md](../numerical/mpc-option-semantics.md) were settled against
+part 2 of [mpc-option-semantics.md](../../numerical/mpc-option-semantics.md) were settled against
 frozen APMonitor references (part 3). Two solver changes came out of the failing cases: soft
-restoration and objective scaling ([filter-line-search.md](../numerical/filter-line-search.md) §4).
+restoration and objective scaling ([filter-line-search.md](../../numerical/filter-line-search.md) §4).
 Second pass (owner's request "add those missing features"): `fix`/`free`/position connections
 (A-20), `periodic` and `sign2` (A-21), CV `MEAS` before the first solve (A-22) and `state_space`
 (ADR-0009 accepted: the adapter reads the data files GEKKO lists in `m._extra_files`). The newly

@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-24 · **Status:** IMODE 4 models solve in Rust through `m.solve()` with
 `SOLVER_EXTENSION="RUST"`, by simultaneous Gauss–Lobatto collocation
-([collocation.md](../numerical/collocation.md)). The sparse KKT backend is an in-house `LDLᵀ`
+([collocation.md](../../numerical/collocation.md)). The sparse KKT backend is an in-house `LDLᵀ`
 chosen by measurement (ADR-0007). Open: P5-M (`MEAS`).
 
 ## Headline

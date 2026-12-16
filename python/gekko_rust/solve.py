@@ -315,7 +315,7 @@ def solve(
     algorithm: str = "filter",
     linear_solver: str = "auto",
 ) -> RustSolveResult:
-    """Solve the GEKKO model ``m`` in Rust (IMODE 1, 3 and 4) and write the results back.
+    """Solve the GEKKO model ``m`` in Rust (IMODE 1 to 9) and write the results back.
 
     Equivalent in effect to ``m.solve(disp, debug)`` with ``m.options.SOLVER_EXTENSION =
     "RUST"`` once :func:`install_extension` (or the GEKKO patch) is in place. Never runs

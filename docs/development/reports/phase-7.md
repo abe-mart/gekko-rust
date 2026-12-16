@@ -4,8 +4,8 @@
 solves (cycling) of IMODE 4, 5 and 6 run in Rust through `m.solve()` with
 `SOLVER_EXTENSION="RUST"`. Every semantic choice is an assumption checked against frozen local
 APMonitor references, recorded as contracts A-23 to A-28 with tests. Spec:
-[estimation.md](../numerical/estimation.md); option table:
-[mpc-option-semantics.md](../numerical/mpc-option-semantics.md) part 3.
+[estimation.md](../../numerical/estimation.md); option table:
+[mpc-option-semantics.md](../../numerical/mpc-option-semantics.md) part 3.
 Known gap: the second solve of `hw_HIV` (an IMODE 5 fit with badly scaled variables) stalls; a
 scaling fix is prototyped but not yet a supported option (see "Known gaps").
 

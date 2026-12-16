@@ -19,7 +19,7 @@ GEKKO 1.3.3.
   nonconvex multi-start models (2 solve remotely but fail locally, 1 lands on 936 instead of 951,
   1 on 0 instead of 3.9866), so the APOPT builds differ slightly.
 - **Drop-in rate: 152/212 (72%) against local, 154/212 (73%) against remote** of in-scope corpus models match
-  (roadmap §6 definition, A-13 tolerances). [Full table](../compatibility/reference-agreement.md).
+  (roadmap §6 definition, A-13 tolerances). [Full table](../../compatibility/reference-agreement.md).
 - **All 22 test models that the reference solves match**, and the 2 infeasible ones fail on
   both sides. That covers HS071/6/21/35, Rosenbrock, the IMODE 1 square systems (A-10), the
   FV STATUS cases (A-11) and a maximized objective, each with APOPT and IPOPT.
@@ -30,7 +30,7 @@ GEKKO 1.3.3.
 ## What disagrees, and why
 
 Counts are against `local`; the remote column is in the
-[full table](../compatibility/reference-agreement.md) and differs only in the multi-start rows.
+[full table](../../compatibility/reference-agreement.md) and differs only in the multi-start rows.
 
 | Verdict | Models | Where | Reading |
 |---|---|---|---|
@@ -42,7 +42,7 @@ Counts are against `local`; the remote column is in the
 | Rust fails, reference solves | 5 | Global_Optimization | `line_search_failed` / `max_iterations` from poor starts: the Phase 4 restoration acceptance set |
 | both fail | 9 | Global_Optimization | APOPT also fails from these starts |
 | Rust solves, reference fails | 2 | the HS071 cell of the two "18 examples" notebooks | script sets `linear_solver ma97`, which the local IPOPT rejects; written for the remote server |
-| blocked in Rust | 22 | | `conn.alias` 10, `entity.integer` 10, `obj.sum` 4, others ([table](../compatibility/reference-agreement.md)) |
+| blocked in Rust | 22 | | `conn.alias` 10, `entity.integer` 10, `obj.sum` 4, others ([table](../../compatibility/reference-agreement.md)) |
 
 Under the roadmap rule a model that disagrees counts as a failure, so the 22 non-matching
 models where Rust found an equal or lower objective (12 + 8 + 2) are **not** in the 72%.

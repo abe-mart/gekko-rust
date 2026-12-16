@@ -1,0 +1,390 @@
+# Options reference
+
+How every GEKKO 1.3.3 option behaves when a model is solved by the Rust backend
+(`m.options.SOLVER_EXTENSION = "RUST"`, or a direct call to `gekko_rust.solve(m)`).
+
+The Rust path reads your options from the GEKKO model object. It never writes the APMonitor
+files (`.apm`, `.csv`, `.dbs`, `options.json`) and never contacts a server, so options that only
+control those files have nothing to act on.
+
+Every option falls into one of three classes:
+
+| Class | Meaning |
+|---|---|
+| **Honoured** | The option changes the problem or the solver, as in GEKKO. Where the Rust behaviour is narrower than GEKKO's, the table says so. |
+| **Ignored** | The option is accepted and has no effect. It never raises. |
+| **Rejected** | The value (or the feature the option switches on) is not supported. The solve stops **before** any numerical work with a `ModelError` or one of its subclasses, and the model is left untouched (see [Errors raised before solving](#errors-raised-before-solving)). |
+
+Contents: [1. Global options](#1-global-options-moptions) -
+[2. Output options](#2-output-options-written-after-a-solve) -
+[3. Per-variable options](#3-per-variable-options) -
+[4. `m.solver_options`](#4-msolver_options) -
+[5. `gekko_rust.solve` and `set_cspline`](#5-gekko_rustsolve-and-set_cspline)
+
+Where a row cites an assumption such as A-12, the reasoning and the tests are in the
+[integration contracts](../compatibility/gekko-1.3.3-integration-contracts.md); the feature-by-feature
+status is in the [compatibility manifest](../compatibility/manifest.toml).
+
+## Errors raised before solving
+
+Unsupported or invalid input raises a subclass of `gekko_rust.GekkoRustError` before the solver
+starts:
+
+* `gekko_rust.UnsupportedFeatureError`: a valid GEKKO feature the Rust path does not implement.
+* `gekko_rust.ModelError`: the model or an option value is invalid (the base class of the above
+  and of the other model errors). It has a `.diagnostics` list; each entry has a `feature` id
+  such as `"imode.10"` or `"model.solver_options"`.
+
+Each diagnostic prints as `Kind: message [entity]`, optionally followed by `hint: ...`. For
+example, an unsupported `m.solver_options` entry prints:
+
+```text
+UnsupportedFeature: m.solver_options entry "max_iter 10": not an option the Rust solver reads [m.solver_options]
+  hint: the Rust solver reads only minlp_maximum_iterations, minlp_max_iter_with_int_sol, ...
+```
+
+`gekko_rust.check(m, "solve")` returns the same diagnostics as a list without solving.
+
+---
+
+## 1. Global options (`m.options.*`)
+
+GEKKO 1.3.3 defines 48 input options, 7 input/output options and 8 output options (`gekko/gk_global_options.py`).
+The Rust path copies all of them from the model but reads only the ones marked *Honoured* below.
+The GEKKO default is shown where the Rust path relies on it.
+
+A text value (for example `m.options.IMODE = "6"`) for any option the Rust path reads as a number
+is rejected: `InvalidModel: must be a number, got "6" [m.options.IMODE]`. Options in the
+*Ignored* rows are never type-checked.
+
+### Problem and solver selection
+
+| Option (GEKKO default) | Class | Behaviour on the Rust path |
+|---|---|---|
+| `IMODE` (3) | Honoured | Selects the problem. Supported: 1 steady-state simulation, 2 steady-state estimation, 3 steady-state optimization, 4 dynamic simulation, 5 dynamic estimation (MHE), 6 dynamic control (MPC), 7 / 8 / 9 sequential (shooting) versions of 4 / 5 / 6. Any other value, such as 0 or 10, is rejected: `UnsupportedFeature: IMODE=10 is not supported yet (supported: 1 to 9) [m.options.IMODE]`. IMODEs 4 to 9 need `m.time` with at least two points: `InvalidModel: IMODE=4 needs m.time with at least 2 points, got 0 [m.time]` (IMODE 7 to 9 report the number of the matching mode 4 to 6). |
+| `SOLVER` (3) | Ignored | The Rust backend has one built-in interior-point NLP solver (ADR-0005), so APOPT/IPOPT/BPOPT selection does nothing, and a numeric value does not raise. Integer variables are always solved by branch and bound, whatever `SOLVER` says (A-39). |
+| `SOLVER_EXTENSION` (0) | Honoured | `"RUST"` (case-insensitive, surrounding blanks allowed) routes `m.solve()` to the Rust backend. This needs the [GEKKO patch](../../patches/gekko-1.3.3-rust-extension.patch) or `gekko_rust.install_extension()`. There is never a fallback to APMonitor: if the extension is not installed, GEKKO raises its own `ValueError` instead of running APMonitor. |
+| `RTOL` (1e-6), `OTOL` (1e-6) | Honoured | One convergence tolerance on the scaled KKT error: `tol = min(RTOL, OTOL)` (A-12). It is not APMonitor's exact definition, so iteration counts and the last digits differ. A value that is not a number, or gives a `tol` that is not positive and finite, is rejected: `ModelError: RTOL and OTOL must be positive, got RTOL=..., OTOL=...`. |
+| `MAX_ITER` (250) | Honoured | Iteration limit of the interior-point method. Reaching it is a failure (`status` `"max_iterations"`, see [section 2](#2-output-options-written-after-a-solve)). Must be a non-negative whole number: `ModelError: MAX_ITER must be a non-negative integer, got 2.5`. |
+| `MAX_TIME` (1e20) | Honoured | Wall-clock limit in seconds, checked once per iteration. Reaching it is a failure (`status` `"time_limit"`). Must be positive: `ModelError: MAX_TIME must be positive, got 0.0`. With `COLDSTART = 2` the limit covers the whole interval-by-interval start. |
+| `SCALING` (1) | Ignored | The solver scales the objective internally; variables and constraints are not scaled, so scale badly conditioned models yourself. |
+| `REDUCE` (0) | Ignored | No presolve elimination. The optimum is the same. |
+| `SEQUENTIAL` (0) | Ignored | IMODE 1 to 6 are always solved simultaneously. The sequential methods are the separate IMODE 7 to 9. |
+| `DIAGLEVEL` (0) | Ignored | APMonitor diagnostic files are not written. Use `disp=True` and `m._rust_result` instead. |
+
+### Discretization and horizon
+
+| Option (GEKKO default) | Class | Behaviour on the Rust path |
+|---|---|---|
+| `NODES` (2) | Honoured | Collocation points per time step, including the step's start (IMODE 4 to 6). A value that is not whole is rejected: `InvalidModel: NODES=2.5 is not a whole number [m.options.NODES]`. Outside 2 to 6: `UnsupportedFeature: NODES=7 is outside the supported range 2..=6`. In IMODE 8 and 9 the problem is built on the grid points (`NODES` is not used for the collocation), and `NODES` only sets the points of `integrator lobatto` (see [section 4](#4-msolver_options)). Models with an `arx` object need `NODES = 2`. |
+| `CTRL_HOR`, `CTRL_TIME`, `PRED_HOR`, `PRED_TIME` (1, 60, 1.0, 60.0) | Ignored | GEKKO always writes `m.time`, which defines the horizon, so these have no effect with GEKKO's own backend either. Set `m.time`. |
+| `TIME_SHIFT` (1) | Honoured | Dynamic modes, on a **repeated** solve of the same model: values you did not set move `TIME_SHIFT` steps toward `t_0` (last value repeated; FV/MV clipped to their bounds). APMonitor rounds the carried values to about nine digits; the Rust path does not. See [estimation.md](../numerical/estimation.md). |
+| `COLDSTART` (0) | Honoured | 0: warm start from the previous solve. 1 or more: for this solve FV/MV/CV `STATUS` are treated as 0 and IMODE 2/5 measurement terms are dropped, so the model is initialized as a pure simulation. 2 also starts the solve from an interval-by-interval solution. After a successful solve `COLDSTART` is reset to 0, as APMonitor does (A-25). |
+| `SENSITIVITY` (0) | Honoured (IMODE 1 and 3) | After a successful steady-state solve, writes `sensitivity.txt`, `apm_sens_fv.txt`, `apm_sens_mv.txt` and `apm_sens_obj.txt` to `m.path` (A-44). `sensitivity.htm` and `apm_sens_A_matrix.txt` are not written. In any other IMODE it is rejected: `UnsupportedFeature: SENSITIVITY=1 is supported only in IMODE 1 and 3, not IMODE 6 [m.options.SENSITIVITY]`. This is the only case where the Rust path writes files. |
+
+### MPC and estimation tuning
+
+| Option (GEKKO default) | Class | Behaviour on the Rust path |
+|---|---|---|
+| `CV_TYPE` (1) | Honoured (IMODE 3, 6, 9) | 1: l1 dead-band objective on `SPHI`/`SPLO`, and absolute MV moves. 2: squared error to `SP`, and squared moves. Any value other than 2 is treated as 1. |
+| `EV_TYPE` (1) | Honoured (IMODE 2, 5, 8) | 1: absolute error with a `MEAS_GAP` dead band. 2: squared error. In IMODE 5 it also sets the norm of the MV move penalty. Other values are rejected: `UnsupportedFeature: EV_TYPE=3 is not supported (1: absolute error, 2: squared error) [m.options.EV_TYPE]`. |
+| `CV_WGT_START` (0) | Honoured (IMODE 6, 9) | First time step that carries CV set-point terms. |
+| `CV_WGT_SLOPE` (0.0) | Honoured (IMODE 6, 9) | Adds `slope * min(k, N-2)` to `WSP`/`WSPHI`/`WSPLO` at grid step `k` (`k-1` at the interior nodes of step `k`), measured against APMonitor 1.0.3 (A-42). |
+| `EV_WGT_SLOPE` (0.0) | Honoured (IMODE 5, 8) | Scales `WMEAS` and `WMODEL` at grid step `k` by `1 + slope * min(k, N-2)` (A-42). IMODE 2 rows are unweighted. |
+| `MV_DCOST_SLOPE` (0.1) | Honoured (IMODE 6, 9) | Move `k` costs `DCOST * (1 + slope * (k-1))` (A-18). |
+| `MV_STEP_HOR` (1) | Honoured (IMODE 6, 9) | MV is held for this many steps. A per-MV value of 1 or more overrides the global one. |
+| `MV_TYPE` (0) | Honoured (IMODE 6, 9) | 0: zero-order hold. 1: linear interpolation between MV end points (matters for `NODES` of 3 or more). A per-MV `MV_TYPE` overrides it. |
+
+Details of what each term does mathematically: [MV / CV / FV option semantics](../numerical/mpc-option-semantics.md).
+
+### Files, web and platform (APMonitor-only)
+
+These options control APMonitor's files, web interface or Windows executable. They are accepted
+and ignored (the manifest status is "not applicable"): `WEB`, `WEB_MENU`, `WEB_REFRESH`,
+`WEB_PLOT_FREQ`, `CSV_READ`, `CSV_WRITE`, `DBS_READ`, `DBS_WRITE`, `DBS_LEVEL`, `WSL_EXE`, `SPECS`,
+`STREAM_LEVEL`.
+
+### Other GEKKO options not read
+
+GEKKO 1.3.3 also defines `AUTO_COLD`, `BNDS_CHK`, `CTRL_UNITS`, `FILTER`, `FRZE_CHK`, `HIST_HOR`,
+`HIST_UNITS`, `ICD_CALC`, `LINEAR`, `MAX_MEMORY`, `MEAS_CHK`, `REPLAY`, `REQCTRLMODE`, `SPC_CHART`
+and the input/output `BAD_CYCLES`. The Rust code does not read any of them; they have no effect
+and never raise.
+
+### Related model-level rejections
+
+* `GEKKO(remote=True)` is rejected (`model.remote_true`): the constructor has already contacted
+  the APMonitor server. Create the model with `remote=False`.
+* `m.Raw(...)` text is rejected (`model.raw`), as are chemical compounds (`model.compounds`).
+
+---
+
+## 2. Output options written after a solve
+
+GEKKO's `load_JSON` copies APMonitor's results into `m.options` and into each variable. The Rust
+path writes these directly into `m.options.__dict__`, so the usual write protection of output
+options does not get in the way.
+
+| Option | After a successful solve | After a failed solve |
+|---|---|---|
+| `APPSTATUS` | 1 | 0 |
+| `SOLVESTATUS` | 1 | 0 |
+| `OBJFCNVAL` | Objective value: minimize terms minus maximize terms | Not changed |
+| `ITERATIONS` | Interior-point iterations (a retry, if any, is included) | Iterations used |
+| `SOLVETIME` | Seconds spent in the Rust solver, excluding extraction and compilation | Seconds spent |
+| `CYCLECOUNT` | Previous value + 1 | Not changed |
+| `COLDSTART` | Reset to 0 if it was 1 or more | Not changed |
+| `APPINFO`, `APPINFOCHG`, `CTRLMODE`, `BAD_CYCLES`, `CTRL_HOR`, `CTRL_TIME`, `PRED_HOR`, `PRED_TIME` | Never written (keep their GEKKO defaults or your values) | Never written |
+
+GEKKO's own defaults (`APPSTATUS = 1`, `SOLVESTATUS = 1`) read as success, so the Rust path
+overwrites them with 0 on failure instead of leaving them in place.
+
+On a **successful** solve the Rust path also:
+
+* writes `VALUE` of every parameter, variable and intermediate as a list (length 1 in the
+  steady-state modes 1 to 3; one value per `m.time` point in the dynamic modes 4 to 9) and sets
+  `value.change = False`;
+* refreshes `BIAS` of each CV (see [section 3](#3-per-variable-options));
+* keeps the state needed for the next call (measurement windows for IMODE 5, reference
+  trajectories for `TR_INIT = 1`, the default set points of CVs) on the model object;
+* warns (`RuntimeWarning`) and writes NaN for an intermediate that cannot be evaluated at the
+  solution; the solve itself still counts as successful.
+
+On a **failed** solve (`m._rust_result.success` is false):
+
+* `APPSTATUS` and `SOLVESTATUS` are set to 0, `ITERATIONS` and `SOLVETIME` are written;
+* variable, parameter and intermediate values are **not** changed, and `CYCLECOUNT` and
+  `OBJFCNVAL` are not touched;
+* with `debug >= 1` (the default) `gekko_rust.SolveError` is raised with the message
+  `@error: Solution Not Found (gekko_rust status '<status>': <message>)`, the same text pattern
+  GEKKO uses. With `debug = 0` nothing is raised: check `m.options.APPSTATUS` or
+  `m._rust_result.success`.
+
+`m._rust_result` is always set after a solve that reaches the solver. It is a
+`gekko_rust.RustSolveResult` with the status, objective, iterations, residuals, multipliers, the
+iteration log and the options that were used. The status is one of `converged`, `max_iterations`,
+`time_limit`, `line_search_failed`, `regularization_failed`, `diverged`, `linear_solver_failed`,
+`locally_infeasible`, `restoration_failed` and `complementarity_failed`. An error raised before
+solving ([see above](#errors-raised-before-solving)) leaves `m._rust_result` unset and writes no
+option at all.
+
+An IMODE 4 simulation that ends `locally_infeasible` with the `"filter"` algorithm is retried
+once from the interval-by-interval start of `COLDSTART = 2`; the retry shares the `MAX_ITER` and
+`MAX_TIME` budget, and `m._rust_result.retry` describes it (A-31).
+
+---
+
+## 3. Per-variable options
+
+Entities are written as in GEKKO (`m.FV`, `m.MV`, `m.SV`, `m.CV`, `m.Param`, `m.Var`). Every
+per-variable option the Rust path reads must be a number: `InvalidModel: option STATUS must be a
+number, got "on" [parameter x]`. `LOWER` and `UPPER` must be numbers with `LOWER <= UPPER`; array
+or symbolic bounds are rejected (`entity.bound_not_scalar`).
+
+Defaults shown are those the Rust path uses when the option is `None`. "IMODE" means where the
+option has an effect; in other modes it is accepted and ignored.
+
+### Options on every entity type
+
+| Option | Class | Meaning |
+|---|---|---|
+| `LOWER`, `UPPER` | Honoured | Bounds. A value outside them is moved to the nearer limit before solving (A-19). |
+| `VALUE` | Honoured | Initial value (and fixed value for a parameter). Dynamic modes accept one value per `m.time` point. |
+
+### FV (fixed variable) and MV (manipulated variable)
+
+| Option | Class | Meaning |
+|---|---|---|
+| `STATUS` | Honoured | 0 (default): fixed at its value. 1: decision variable. Decision in IMODE 3 (one value; A-11) and IMODE 6 and 9 (FV: one value over the horizon; MV: one value per step); in IMODE 2, 5 and 8 FV/MV with `STATUS = 1` are the estimated values. No effect in the simulation modes 1, 4 and 7. `COLDSTART >= 1` forces it to 0 for the solve. |
+| `FSTATUS` | Honoured (0 or 1) | Feedback status, default 1: whether `MEAS` is used. A fractional value (a partial update) is rejected: `UnsupportedFeature: FSTATUS=0.5 (a partial measurement update) is not supported [parameter p]`. |
+| `MEAS` | Honoured, limited | New measured value. Used only if you did **not** set the entity's values since the last solve (A-26): whole horizon in IMODE 4, and with `STATUS = 0` in IMODE 5 and 6; `t_0` of an IMODE 6 decision. Rejected in steady-state modes and on an IMODE 5 decision: `MEAS (measurement feedback) on this entity is not supported in IMODE 3 [parameter p]` with hint `set p.VALUE instead of MEAS`. |
+| `DMAX` | Honoured | Hard limit on the change per time step (default: none; 1e20 counts as none). In IMODE 3 it limits the move from the MV's given value (A-43). For an FV it also limits the change from the previous cycle. |
+| `DMAXHI`, `DMAXLO` | Honoured (MV, IMODE 6) | One-sided move limits up and down. Combined with `DMAX` by taking the tighter. |
+| `DCOST` | Honoured (MV, IMODE 6 and 9) | Move-suppression weight, default 1e-5. Weighted by `1 + MV_DCOST_SLOPE * (k - 1)`, norm set by `CV_TYPE`. In IMODE 5 the cost of an MV with `STATUS = 0` is added as a constant. |
+| `COST` | Honoured (MV and CV, IMODE 6) | Linear objective weight, default 0: positive minimizes, negative maximizes. |
+| `MV_STEP_HOR` | Honoured (MV, IMODE 6) | Per-MV move-blocking horizon, overrides the global value when 1 or more. |
+| `MV_TYPE` | Honoured (MV, IMODE 6) | See the global option; per-MV value overrides the global one. |
+| `PSTATUS` | Honoured (value 1 only) | In IMODE 2 and 5, any `PSTATUS` other than 1 (a flagged-bad instrument) is rejected: `PSTATUS other than 1 (a bad instrument) is not supported`. |
+| `NEWVAL`, `NXTVAL`, `PRED`, `DPRED`, `LSTVAL`, `AWS` | Not computed | GEKKO output options. The Rust path does not write them, so they keep their GEKKO values (typically `None`). Read the trajectory from `m._rust_result` or `.value` instead. |
+| `CRITICAL`, `TIER`, `REQONCTRL`, `VDVL`, `VLACTION`, `VLHI`, `VLLO` | Ignored | APMonitor's validity and tiering features; not read. |
+
+### SV (state variable)
+
+| Option | Class | Meaning |
+|---|---|---|
+| `FSTATUS`, `MEAS` | Ignored | In steady state an SV is a plain variable. In dynamic modes it is a state variable. `SV.MEAS` after a first solve is rejected where a measurement would have to be applied (`sv.meas`). |
+| `MODEL`, `PRED` | Not computed | Output options, not written. |
+
+### CV (controlled variable)
+
+CV tuning options apply in IMODE 3 and 6 (and 9) when `STATUS = 1`; in IMODE 2 and 5 a CV is
+fitted to its measurements; in IMODE 4 they have no effect.
+
+| Option | Class | Meaning |
+|---|---|---|
+| `STATUS` | Honoured | 1 adds the set-point or dead-band objective (A-18, A-45). `COLDSTART >= 1` turns it off for the solve. |
+| `SP` | Honoured | Target when `CV_TYPE = 2`. Unset, it defaults to the CV's declared value (its scalar `VALUE`, else 1), frozen on the first solve, as APMonitor does (A-45). |
+| `SPHI`, `SPLO` | Honoured | Dead band when `CV_TYPE = 1`. The band `[SPLO, SPHI]` is used only if both are set; otherwise it collapses to the declared value on the first solve and the unset side takes that value later (A-45). Values of 1e20 or more in size count as unbounded. |
+| `WSP`, `WSPHI`, `WSPLO` | Honoured | Weights on the squared error and on excursions above `SPHI` / below `SPLO`. Default 20. |
+| `TAU` | Honoured | Time constant of the reference trajectory, default 1 (not the 60 of GEKKO's table; APMonitor uses 1, A-18). |
+| `TR_INIT` | Honoured | 0: trajectory starts at the set point. 1 or 2: starts at `y(t_0) + BIAS`; on repeated solves 1 continues the previous trajectory from the third solve on and 2 restarts every solve (A-28). |
+| `TR_OPEN` | Honoured | Opening of the trajectory funnel (with `TR_INIT >= 1`), default 1. |
+| `BIAS` | Honoured | Additive offset seen by set-point terms in IMODE 6. Set to `MEAS - y(t_0)` when a measurement applies after the first solve; written back to `CV.BIAS` after each solve. Not used in IMODE 4 or 5. |
+| `FSTATUS` | Honoured (0 or 1) | In IMODE 2 and 5: 1 (default) fits the CV to its values/measurements, 0 does not (A-23, A-24). Fractions are rejected as for MVs (`cv.fstatus`). |
+| `MEAS` | Honoured, limited | IMODE 6: no effect on a first solve (A-22), later sets `BIAS`. IMODE 5: newest point of the estimation window. IMODE 4: ignored, as APMonitor does. Rejected in steady-state modes (`cv.meas`). A `MEAS` set together with new values is dropped, as GEKKO does. |
+| `WMEAS`, `WMODEL` | Honoured (IMODE 2, 5, 8) | Weights on the measurement mismatch (default 20) and on the model change (default 2). |
+| `MEAS_GAP` | Honoured (`EV_TYPE = 1`) | Dead band of half-width `MEAS_GAP / 2` around each measurement, default 1e-3. |
+| `FDELAY` | Honoured (IMODE 5, 8) | Measurement delay in steps (the measurement sits at `t_(N-FDELAY)`), default 0. |
+| `COST` | Honoured | See MV. |
+| `PRED`, `MODEL`, `LSTVAL` | Not computed | Output options, not written. |
+| `CRITICAL`, `TIER`, `VDVL`, `VLACTION`, `VLHI`, `VLLO` | Ignored | Not read. |
+
+Every row is backed by tests listed in the [manifest](../compatibility/manifest.toml); the maths is
+in [mpc-option-semantics.md](../numerical/mpc-option-semantics.md) and
+[estimation.md](../numerical/estimation.md).
+
+---
+
+## 4. `m.solver_options`
+
+GEKKO's `m.solver_options` is a list of strings such as `"minlp_gap_tol 0.01"` (a dict is turned
+into `"key value"` strings). The Rust path does **not** forward them to IPOPT or APOPT. It reads
+a small fixed vocabulary, and the vocabulary depends on the IMODE:
+
+* IMODE 1 to 6: the branch-and-bound keys (first table).
+* IMODE 7, 8 and 9: the shooting keys (second table).
+
+**Any other entry is rejected before solving**, in either group, including entries that are valid
+in the other group and IPOPT options such as `max_iter 10` or `linear_solver ma57`:
+
+```text
+UnsupportedFeature: m.solver_options entry "max_iter 10": not an option the Rust solver reads [m.solver_options]
+```
+
+(in IMODE 7 to 9 the message ends `not an option of the Rust shooting methods`). Keys and values
+are separated by white space and are case-sensitive. Entries are only checked when you solve, not
+by `gekko_rust.check(m)` with its default purpose.
+
+### IMODE 1 to 6: integer variables (branch and bound)
+
+These tune the search only when the model has integer variables (see
+[minlp.md](../numerical/minlp.md)); they are still validated otherwise.
+
+| Entry | Accepted values | Default | Meaning |
+|---|---|---|---|
+| `minlp_maximum_iterations N` | whole number >= 1 | 10000 | Maximum number of branch-and-bound nodes. |
+| `minlp_max_iter_with_int_sol N` | whole number >= 1 | unlimited | Nodes allowed after the first integer solution is found. |
+| `nlp_maximum_iterations N` | whole number >= 1 | the solver's `MAX_ITER` | Iteration limit of each node's NLP solve. |
+| `minlp_as_nlp 0\|1` | `0` or `1` | 0 | 1: solve the continuous relaxation only and report it. |
+| `minlp_branch_method N` | 1 depth first, 2 breadth first, 3 lowest leaf, 4 highest leaf | 1 | Node selection rule. |
+| `minlp_integer_tol x` | number in (0, 0.5) | 1e-3 | A value within this distance of a whole number counts as integer. |
+| `minlp_gap_tol x` | positive number | 1e-6 | Stop when the relative gap to the best bound (relative to `max(1, \|incumbent\|)`) is below this. |
+| `minlp_print_level N` | integer | 0 | Accepted, display only. |
+
+Error texts (all `UnsupportedFeature`, feature `model.solver_options`):
+
+| Bad entry | Message |
+|---|---|
+| `minlp_maximum_iterations 0` (or 1.5, `nlp_maximum_iterations 0`, ...) | `m.solver_options entry "minlp_maximum_iterations 0": expected a whole number ≥ 1` |
+| `minlp_branch_method 9` | `... expected 1 (depth first), 2 (breadth first), 3 (lowest leaf) or 4 (highest leaf)` |
+| `minlp_integer_tol 0.7` | `... expected a number in (0, 0.5)` |
+| `minlp_gap_tol -1` | `... expected a positive number` |
+| anything else (also a wrong word count, `minlp_as_nlp 2`) | `... not an option the Rust solver reads` |
+
+The hint printed with them lists the eight accepted keys.
+
+### IMODE 7, 8 and 9: shooting
+
+IMODE 7 integrates the model; IMODE 8 and 9 solve the estimation and control problems by
+shooting instead of collocation (see [shooting.md](../numerical/shooting.md)).
+
+| Entry | Accepted values | Default | Meaning |
+|---|---|---|---|
+| `shooting single` / `shooting multiple` | `single`, `multiple` | `single` in IMODE 7, `multiple` in IMODE 8 and 9 | Single shooting integrates the whole horizon from the initial state; multiple shooting adds the state at each grid point as an unknown with continuity conditions. |
+| `integrator radau` / `rk45` / `lobatto` | `radau`, `rk45`, `lobatto` | `radau` | Adaptive Radau IIA, adaptive Dormand-Prince RK45, or GEKKO's own collocation applied once per interval with `NODES` points (reproduces APMonitor's IMODE 7/5/6 numbers, including its discretization error). |
+| `integrator_rtol x` | positive finite number | 1e-8 | Relative tolerance of the adaptive integrators (`radau`, `rk45`). |
+| `integrator_atol x` | positive finite number | 1e-10 | Absolute tolerance of the adaptive integrators. |
+| `hessian bfgs` / `bfgs-dense` / `fd` | `bfgs`, `bfgs-dense`, `fd` | none given: structured Hessian with partitioned BFGS in multiple shooting, dense BFGS in single shooting | Lagrangian Hessian of the shooting problem. Only relevant to IMODE 8 and 9 (accepted, no effect in IMODE 7). `fd` uses finite differences of the exact gradient and is the remedy for singular arcs; `bfgs-dense` forces the dense BFGS in both methods. |
+
+Error texts (`UnsupportedFeature`, feature `model.solver_options`):
+
+| Bad entry | Message |
+|---|---|
+| `integrator_rtol -1`, `integrator_rtol 0`, `integrator_atol abc` | `m.solver_options entry "integrator_rtol -1": the tolerance must be a positive number` |
+| anything else, e.g. `integrator euler`, `minlp_gap_tol 0.1` | `m.solver_options entry "...": not an option of the Rust shooting methods` |
+
+with the hint `use 'shooting single|multiple', 'integrator radau|rk45|lobatto', 'hessian bfgs|bfgs-dense|fd', 'integrator_rtol <x>' or 'integrator_atol <x>'`.
+
+Example:
+
+```python
+from gekko import GEKKO
+import gekko_rust
+
+m = GEKKO(remote=False)
+m.options.IMODE = 9                       # MPC by shooting
+m.options.SOLVER_EXTENSION = "RUST"
+m.solver_options = [
+    "shooting multiple",
+    "integrator radau",
+    "integrator_rtol 1e-9",
+    "hessian fd",
+]
+# ... build time, variables, equations, objective ...
+gekko_rust.install_extension()            # once per process, unless GEKKO is patched
+# m.solve(disp=False)
+```
+
+---
+
+## 5. `gekko_rust.solve` and `set_cspline`
+
+### `gekko_rust.solve`
+
+```python
+gekko_rust.solve(m, disp=True, debug=1, algorithm="filter", linear_solver="auto")
+```
+
+Solves the GEKKO model `m` in Rust and writes the results back. Equivalent to `m.solve(disp, debug)`
+with `m.options.SOLVER_EXTENSION = "RUST"` once the extension is installed. It handles IMODE 1 to 9. Returns a `RustSolveResult`, which is also
+stored as `m._rust_result`.
+
+| Argument | Values | Meaning |
+|---|---|---|
+| `m` | a `GEKKO` model | The model. Its GEKKO version must be 1.3.3, else `UnsupportedGekkoVersion` (set `GEKKO_RUST_ALLOW_UNTESTED_GEKKO=1` to try another version, unsupported). |
+| `disp` | `True` (default), `False` | Print the iteration log and a summary. The final line is ` Successful solution (gekko_rust)` on success. |
+| `debug` | 1 (default), 0 | With 1 or more, a failed solve raises `SolveError`. With 0 it does not; check `m.options.APPSTATUS` or `m._rust_result.success`. Errors before solving (`ModelError`) are raised regardless. |
+| `algorithm` | `"filter"` (default), `"interim"` | `"filter"`: the robust interior-point method with filter line search, feasibility restoration and inertia correction; this is what `m.solve()` uses, and the only one with the IMODE 4 sequential retry. `"interim"`: the earlier plain method, kept as an independent check. Anything else: `ValueError: algorithm must be 'filter' or 'interim', got 'newton'`. |
+| `linear_solver` | `"auto"` (default), `"dense"`, `"sparse"`, `"sparse-static"` | Linear algebra of the Newton steps. `"auto"`: dense when `n + m <= 50`, sparse above. `"dense"`: dense factorization. `"sparse"`: sparse LDL^T with a threshold-pivoting fallback for zero and small pivots (ADR-0016). `"sparse-static"`: the sparse factorization without pivoting. Anything else: `ValueError: linear_solver must be 'auto', 'dense', 'sparse' or 'sparse-static', got 'ma57'`. |
+
+`m.solve()` always uses the defaults (`filter`, `auto`). Tolerance, iteration and time limits are
+taken from `m.options` as in [section 1](#1-global-options-moptions). `gekko_rust.solver_options(m)`
+returns the settings that will be used, as `{"tol": ..., "max_iter": ..., "max_time": ...}`.
+In IMODE 7 (integration, no NLP) `algorithm` and `linear_solver` have no effect.
+
+### `gekko_rust.set_cspline`
+
+```python
+gekko_rust.set_cspline(m, kind)
+```
+
+Chooses the cubic spline that `m.cspline(...)` objects of model `m` use on the Rust path. Call it
+before solving.
+
+| `kind` | Spline |
+|---|---|
+| `"apmonitor"` (default) | The spline APMonitor 1.0.3 builds, so results match GEKKO's default backend. With unequally spaced data its first derivative jumps at the data points. |
+| `"natural"` | The textbook natural cubic spline (continuous first and second derivatives, second derivative zero at both ends), as GEKKO's docstring describes. |
+
+For equally spaced data the two are identical. Any other value raises `ValueError: set_cspline: kind
+must be one of ('apmonitor', 'natural'), got 'linear'`. Background: [object-data.md](../numerical/object-data.md).
+
+### Related functions
+
+* `gekko_rust.install_extension()` / `uninstall_extension()`: make `m.solve()` honour
+  `SOLVER_EXTENSION = "RUST"` at run time without patching GEKKO (idempotent). Models without
+  that setting go through GEKKO's unchanged code.
+* `gekko_rust.check(m, purpose="evaluate")`: diagnostics without solving. Use `purpose="solve"` for
+  the stricter checks (such as the `m.solver_options` vocabulary).
+* `gekko_rust.inspect(m)` and `gekko_rust.compile_model(m)`: the extracted model and the compiled
+  model, for debugging.

@@ -2,11 +2,11 @@
 //!
 //! Linear algebra for the solvers (spec §7, ADR-0007).
 //!
-//! **Interim track (Phase 3):** dense LU with partial pivoting and dense Bunch–Kaufman
+//! **Dense:** LU with partial pivoting and Bunch–Kaufman
 //! `LDLᵀ` with inertia, both in-house from G. H. Golub and C. F. Van Loan, *Matrix
 //! Computations*, 4th ed. (§3.4 for LU, §4.4.4 for Bunch–Kaufman, α = (1+√17)/8). Both enforce
 //! [`MAX_DENSE_N`] and return [`LinalgError::ProblemTooLarge`] above it, never a silent slow path.
-//! **Phase 5:** [`sparse::SparseLdlt`], a sparse `LDLᵀ` with minimum-degree ordering and
+//! **Sparse:** [`sparse::SparseLdlt`], a sparse `LDLᵀ` with minimum-degree ordering and
 //! inertia and an opt-in threshold-pivoting fallback (ADR-0016), for interior-point KKT systems
 //! with inertia correction.
 //!
