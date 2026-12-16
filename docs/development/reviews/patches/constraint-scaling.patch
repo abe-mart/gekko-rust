@@ -1,0 +1,177 @@
+diff --git a/crates/gekko-rs-solvers/src/filter.rs b/crates/gekko-rs-solvers/src/filter.rs
+index 5d9847d..293579b 100644
+--- a/crates/gekko-rs-solvers/src/filter.rs
++++ b/crates/gekko-rs-solvers/src/filter.rs
+@@ -80,6 +80,8 @@ const LS_REG: f64 = 1e-10;
+ const BOUND_MULT_RESET: f64 = 1e3;
+ /// Largest objective gradient at the start before the objective is scaled down (W&B §3.8).
+ const OBJ_SCALE_MAX_GRADIENT: f64 = 100.0;
++/// Smallest scaling factor of the gradient-based scaling (IPOPT `nlp_scaling_min_value`).
++const SCALE_MIN_VALUE: f64 = 1e-8;
+ 
+ /// The filter: forbidden regions `{θ ≥ θⱼ and φ ≥ φⱼ}` plus `θ ≥ θ_max` (W&B eq. 18–21).
+ #[derive(Clone, Debug)]
+@@ -451,7 +453,10 @@ fn run(
+         // Termination is judged on the unscaled problem (objective scaling only shapes the path):
+         // the dual quantities scale with the objective.
+         let os = nlp.objective_scale();
+-        let e0 = (inf_du / os / s_d).max(inf_pr).max(compl(0.0) / os / s_c);
++        // Constraint scaling likewise: the primal infeasibility is measured unscaled.
++        let e0 = (inf_du / os / s_d)
++            .max(nlp.unscaled_inf_pr(&e.g))
++            .max(compl(0.0) / os / s_c);
+         if opts.log {
+             ctx.log.push(IterationRecord {
+                 iter: ctx.iter,
+@@ -1037,6 +1042,9 @@ pub fn solve(
+                 nlp.obj_scale = OBJ_SCALE_MAX_GRADIENT / gmax;
+             }
+         }
++        if std::env::var("GK_NOCSCALE").is_err() {
++            nlp.scale_constraints(&z, OBJ_SCALE_MAX_GRADIENT, SCALE_MIN_VALUE)?;
++        }
+     }
+     let vl: Vec<f64> = nlp
+         .lower()
+@@ -1111,7 +1119,12 @@ pub fn solve(
+         x,
+         objective: f,
+         constraints: c,
+-        lambda: o.lambda.iter().map(|v| v / nlp.obj_scale).collect(),
++        lambda: o
++            .lambda
++            .iter()
++            .zip(&nlp.con_scale)
++            .map(|(v, s)| v * s / nlp.obj_scale)
++            .collect(),
+         z_lower: z_lower.iter().map(|v| v / nlp.obj_scale).collect(),
+         z_upper: z_upper.iter().map(|v| v / nlp.obj_scale).collect(),
+         iterations: iter,
+diff --git a/crates/gekko-rs-solvers/src/nlp.rs b/crates/gekko-rs-solvers/src/nlp.rs
+index a18a229..0658f69 100644
+--- a/crates/gekko-rs-solvers/src/nlp.rs
++++ b/crates/gekko-rs-solvers/src/nlp.rs
+@@ -48,6 +48,11 @@ pub trait Nlp {
+     fn objective_scale(&self) -> f64 {
+         1.0
+     }
++    /// `‖g‖∞` of the unscaled constraint residuals, given the residuals `g` of this NLP
++    /// (gradient-based constraint scaling divides each row back by its factor).
++    fn unscaled_inf_pr(&self, g: &[f64]) -> f64 {
++        g.iter().fold(0.0f64, |a, v| a.max(v.abs()))
++    }
+     /// For a restoration problem: the inner problem's objective and residuals at the inner part
+     /// of `w`. `None` for any other NLP.
+     fn inner_point(&mut self, _w: &[f64]) -> Option<Result<(f64, Vec<f64>), ModelError>> {
+@@ -90,6 +95,9 @@ pub struct ModelNlp<'a> {
+     buf_hess: Vec<f64>,
+     /// Objective scaling factor (gradient-based scaling, W&B §3.8); 1 = unscaled.
+     pub(crate) obj_scale: f64,
++    /// Scaling factor of each constraint row (gradient-based scaling, W&B §3.8); 1 = unscaled.
++    pub(crate) con_scale: Vec<f64>,
++    buf_lam: Vec<f64>,
+ }
+ 
+ impl<'a> ModelNlp<'a> {
+@@ -189,6 +197,8 @@ impl<'a> ModelNlp<'a> {
+             buf_jac: vec![0.0; jp.nnz()],
+             buf_hess: vec![0.0; hp.nnz()],
+             obj_scale: 1.0,
++            con_scale: vec![1.0; model.constraints.len()],
++            buf_lam: vec![0.0; model.constraints.len()],
+         };
+         // Slacks start at c(x0).
+         let x = s.x_of(&s.z0.clone());
+@@ -234,12 +244,42 @@ impl<'a> ModelNlp<'a> {
+ 
+     fn residuals_from_c(&self, z: &[f64], c: &[f64], g: &mut [f64]) {
+         for r in 0..c.len() {
+-            g[r] = match self.slack_of[r] {
+-                None => c[r] - self.c_lo[r],
+-                Some(s) => c[r] - z[s],
+-            };
++            g[r] = self.con_scale[r]
++                * match self.slack_of[r] {
++                    None => c[r] - self.c_lo[r],
++                    Some(s) => c[r] - z[s],
++                };
+         }
+     }
++
++    /// Gradient-based constraint scaling (W&B §3.8; IPOPT `nlp_scaling_method` =
++    /// `gradient-based`): each row whose largest Jacobian entry at `z` exceeds `max_gradient`
++    /// is multiplied by `max_gradient / that entry`, but by no less than `min_value`. Returns
++    /// the number of rows scaled.
++    pub(crate) fn scale_constraints(
++        &mut self,
++        z: &[f64],
++        max_gradient: f64,
++        min_value: f64,
++    ) -> Result<usize, ModelError> {
++        let m = self.con_scale.len();
++        self.con_scale.iter_mut().for_each(|s| *s = 1.0);
++        let mut g = vec![0.0; m];
++        let mut vals = vec![0.0; self.jac_struct.len()];
++        self.jacobian(z, &mut g, &mut vals)?;
++        let mut rmax = vec![0.0f64; m];
++        for (&(r, _), v) in self.jac_struct.iter().zip(&vals) {
++            rmax[r] = rmax[r].max(v.abs());
++        }
++        let mut scaled = 0;
++        for (s, &gmax) in self.con_scale.iter_mut().zip(&rmax) {
++            if gmax.is_finite() && gmax > max_gradient {
++                *s = (max_gradient / gmax).max(min_value);
++                scaled += 1;
++            }
++        }
++        Ok(scaled)
++    }
+ }
+ 
+ impl Nlp for ModelNlp<'_> {
+@@ -297,11 +337,12 @@ impl Nlp for ModelNlp<'_> {
+         let c = std::mem::take(&mut self.buf_c);
+         self.residuals_from_c(z, &c, g);
+         self.buf_c = c;
+-        for (v, src) in vals.iter_mut().zip(&self.jac_src) {
+-            *v = match src {
+-                Some(k) => self.buf_jac[*k],
+-                None => -1.0,
+-            };
++        for ((v, src), &(r, _)) in vals.iter_mut().zip(&self.jac_src).zip(&self.jac_struct) {
++            *v = self.con_scale[r]
++                * match src {
++                    Some(k) => self.buf_jac[*k],
++                    None => -1.0,
++                };
+         }
+         Ok(())
+     }
+@@ -311,6 +352,11 @@ impl Nlp for ModelNlp<'_> {
+     fn objective_scale(&self) -> f64 {
+         self.obj_scale
+     }
++    fn unscaled_inf_pr(&self, g: &[f64]) -> f64 {
++        g.iter()
++            .zip(&self.con_scale)
++            .fold(0.0f64, |a, (v, s)| a.max((v / s).abs()))
++    }
+     fn hessian(
+         &mut self,
+         z: &[f64],
+@@ -319,11 +365,14 @@ impl Nlp for ModelNlp<'_> {
+         vals: &mut [f64],
+     ) -> Result<(), ModelError> {
+         self.fill_x(z);
++        for ((l, &v), s) in self.buf_lam.iter_mut().zip(lambda).zip(&self.con_scale) {
++            *l = v * s;
++        }
+         self.d.hessian_values(
+             &self.buf_x,
+             &self.p,
+             sigma * self.obj_scale,
+-            lambda,
++            &self.buf_lam,
+             &mut self.ws,
+             &mut self.buf_hess,
+         )?;

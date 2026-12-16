@@ -1218,13 +1218,14 @@ impl PyCompiledModel {
     fn hessian_colors(&self) -> usize {
         self.diff.hessian_colors()
     }
-    /// Solve the model with the interior-point method (IMODE 1 and 3; ADR-0007): `algorithm`
+    /// Solve the compiled NLP with the interior-point method (ADR-0007): `algorithm`
     /// is `"filter"` (robust method with feasibility restoration, default) or `"interim"`
     /// (Phase 3 method, kept as an oracle).
     ///
     /// Returns a dict with `status` (`"converged"`, `"acceptable"`, `"max_iterations"`, `"time_limit"`,
     /// `"line_search_failed"`, `"regularization_failed"`, `"diverged"`,
-    /// `"linear_solver_failed"`, `"locally_infeasible"`, `"restoration_failed"`, `"complementarity_failed"`), `success`, `message`, `x`, `objective`, `constraints`,
+    /// `"linear_solver_failed"`, `"locally_infeasible"`, `"restoration_failed"`,
+    /// `"complementarity_failed"`, and in IMODE 7 `"integration_failed"` or `"bound_violated"`), `success`, `message`, `x`, `objective`, `constraints`,
     /// `lambda`, `z_lower`, `z_upper`, `intermediates`, `iterations`, the final primal/dual
     /// infeasibility and complementarity, `solve_time` and the per-iteration `log`. The model's
     /// stored initial point is used unless `x` is given. Never raises on a solver failure: the

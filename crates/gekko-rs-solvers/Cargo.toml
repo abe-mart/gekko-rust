@@ -1,6 +1,6 @@
 [package]
 name = "gekko-rs-solvers"
-description = "Nonlinear solvers (Newton, interior point); later transcription, integrators, MPC/MHE, runtime sessions."
+description = "Interior-point NLP solver with filter line search, branch and bound, integrators and shooting methods."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,10 +1,11 @@
 """gekko_rust: a Rust-native backend for GEKKO models that never runs APMonitor.
 
-**Pre-alpha (Phase 3).** Available today: extraction of a GEKKO model, detection of
-unsupported features, compilation to a Rust evaluation tape, evaluation of constraint
-residuals, objectives and intermediates, exact sparse first and second derivatives by
-automatic differentiation, and solving steady-state models (IMODE 1 and 3) with an interim
-dense interior-point method, with results written back into the GEKKO model.
+**Pre-alpha.** Solves GEKKO 1.3.3 models in every mode (IMODE 1 to 9) with a Rust
+interior-point solver and writes the results back into the GEKKO model, as ``m.solve()`` does.
+Also: detection of unsupported features before solving, compilation to a Rust evaluation tape,
+and exact sparse first and second derivatives by automatic differentiation.
+
+User guide: ``docs/guide/README.md`` in the source repository.
 
 Public API:
 

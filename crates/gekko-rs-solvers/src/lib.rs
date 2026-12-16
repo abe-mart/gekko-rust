@@ -2,20 +2,21 @@
 //!
 //! Nonlinear solvers over a differentiated model ([`gekko_rs_autodiff::DiffModel`]).
 //!
-//! **Phase 3 (interim track, ADR-0007):** [`ipm::solve`] is a basic primal-dual interior-point
-//! method for `min f(x)  s.t.  cL ≤ c(x) ≤ cU,  xL ≤ x ≤ xU` with dense KKT factorization
-//! (Bunch–Kaufman with inertia correction). It serves IMODE 3 and IMODE 1: for a square system
-//! with no objective and no bounds its step is exactly Newton's step (the KKT system reduces to
-//! `J dx = −c`), damped by the line search. Numerical spec:
-//! `docs/numerical/interior-point.md`.
+//! [`ipm::solve`] solves `min f(x)  s.t.  cL ≤ c(x) ≤ cU,  xL ≤ x ≤ xU` by a primal-dual
+//! interior-point method with dense or sparse `LDLᵀ` KKT factorization and inertia correction
+//! (ADR-0007). For a square system with no objective and no bounds its step is Newton's step
+//! (the KKT system reduces to `J dx = −c`), damped by the line search.
 //!
-//! **Phase 4 (robust track):** [`filter`] is the default method: filter line search and
-//! feasibility restoration over the [`Nlp`] interface (`docs/numerical/filter-line-search.md`).
-//! The interim method stays selectable with [`Algorithm::Interim`] as an oracle.
+//! | Module | Contents | Numerical spec |
+//! |---|---|---|
+//! | [`filter`] | The default method: filter line search and feasibility restoration over the [`Nlp`] interface | `docs/numerical/filter-line-search.md` |
+//! | [`ipm`] | Entry points [`solve`] and [`solve_from`], options, reports, and the earlier interim method ([`Algorithm::Interim`]), kept as an oracle | `docs/numerical/interior-point.md` |
+//! | [`minlp`] | Branch and bound over integer variables | `docs/numerical/minlp.md` |
+//! | [`integrate`] | Radau IIA, Dormand–Prince 5(4) and stepped collocation, with sensitivities | `docs/numerical/shooting.md` |
+//! | [`shooting`], [`shooting_ocp`] | Single and multiple shooting: simulation (IMODE 7), boundary-value problems, estimation and control (IMODE 8, 9) | `docs/numerical/shooting.md`, `shooting-pins.md` |
+//! | [`sequential`] | Interval-by-interval start of a dynamic model (COLDSTART = 2) | `docs/numerical/estimation.md` |
 //!
-//! Later phases add sparse LDLᵀ, transcription,
-//! integrators, MPC/MHE and runtime sessions as modules here. This crate must never depend on
-//! GEKKO, APMonitor, or Python.
+//! This crate must never depend on GEKKO, APMonitor, or Python.
 
 #![allow(clippy::result_large_err)] // ModelError is the cold error path.
 

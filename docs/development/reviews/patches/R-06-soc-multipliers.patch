@@ -1,0 +1,118 @@
+--- /c/Users/oacom/AppData/Local/Temp/claude/s/454894337063/scratchpad/filter.pre06.rs	2026-12-07 18:38:44.631139400 -0700
++++ crates/gekko-rs-solvers/src/filter.rs	2026-12-07 18:39:14.473318200 -0700
+@@ -679,26 +679,43 @@
+         }
+         dc_streak = if dc > 0.0 { dc_streak + 1 } else { 0 };
+         let (dz, dl) = sol.split_at(n);
+-        let dvl: Vec<f64> = (0..n)
+-            .map(|k| {
+-                if has_lo[k] {
+-                    let s = z[k] - lo[k];
+-                    mu / s - vl[k] - vl[k] / s * dz[k]
+-                } else {
+-                    0.0
++        // Bound-multiplier steps recovered from a primal step of the condensed system (W&B
++        // eq. 11), and their fraction-to-boundary step size α_du (W&B eq. 15). A second-order
++        // correction solves the same system with another constraint right-hand side, so the
++        // same recovery applies to its primal step (review R-06).
++        let bound_steps = |d: &[f64]| {
++            let dvl: Vec<f64> = (0..n)
++                .map(|k| {
++                    if has_lo[k] {
++                        let s = z[k] - lo[k];
++                        mu / s - vl[k] - vl[k] / s * d[k]
++                    } else {
++                        0.0
++                    }
++                })
++                .collect();
++            let dvu: Vec<f64> = (0..n)
++                .map(|k| {
++                    if has_hi[k] {
++                        let s = hi[k] - z[k];
++                        mu / s - vu[k] + vu[k] / s * d[k]
++                    } else {
++                        0.0
++                    }
++                })
++                .collect();
++            let mut a_du: f64 = 1.0;
++            for k in 0..n {
++                if has_lo[k] && dvl[k] < 0.0 {
++                    a_du = a_du.min(-tau * vl[k] / dvl[k]);
+                 }
+-            })
+-            .collect();
+-        let dvu: Vec<f64> = (0..n)
+-            .map(|k| {
+-                if has_hi[k] {
+-                    let s = hi[k] - z[k];
+-                    mu / s - vu[k] + vu[k] / s * dz[k]
+-                } else {
+-                    0.0
++                if has_hi[k] && dvu[k] < 0.0 {
++                    a_du = a_du.min(-tau * vu[k] / dvu[k]);
+                 }
+-            })
+-            .collect();
++            }
++            (dvl, dvu, a_du)
++        };
++        let (dvl, dvu, a_du) = bound_steps(dz);
+ 
+         // ---- fraction to boundary (W&B eq. 15) ----
+         let ftb = |d: &[f64]| {
+@@ -714,15 +731,6 @@
+             a
+         };
+         let a_max = ftb(dz);
+-        let mut a_du: f64 = 1.0;
+-        for k in 0..n {
+-            if has_lo[k] && dvl[k] < 0.0 {
+-                a_du = a_du.min(-tau * vl[k] / dvl[k]);
+-            }
+-            if has_hi[k] && dvu[k] < 0.0 {
+-                a_du = a_du.min(-tau * vu[k] / dvu[k]);
+-            }
+-        }
+ 
+         // ---- filter line search (W&B §2.3) ----
+         let theta = one_norm(&e.g);
+@@ -767,6 +775,8 @@
+             None
+         };
+         let tiny = tiny && full_ev.is_some();
++        // The full primal–dual solution of an accepted second-order correction (review R-06).
++        let mut soc_step: Option<Vec<f64>> = None;
+         let watchdog_step = watchdog_wanted && full_ev.is_some();
+         let accepted: Option<(Vec<f64>, bool, Ev)> = if tiny {
+             full_ev.take().map(|ev| (full.clone(), true, ev))
+@@ -822,6 +832,7 @@
+                             if let Some(ftype) = accept(alpha, ths, phs, &filter) {
+                                 if let Ok(ev) = eval(nlp, &zs) {
+                                     alpha = a_soc;
++                                    soc_step = Some(s2);
+                                     break 'ls Some((zs, ftype, ev));
+                                 }
+                                 break;
+@@ -986,6 +997,20 @@
+         }
+ 
+         // ---- update (W&B eq. 14) ----
++        // After a second-order correction the multipliers follow the SOC solution, as in
++        // IPOPT (`actual_delta = delta_soc`): λ along its λ part, the bound multipliers along
++        // the steps recovered from its primal part, with α_du recomputed (review R-06).
++        let soc_bounds;
++        let (dl, dvl, dvu, a_du) = match &soc_step {
++            Some(s2) => {
++                if dbg {
++                    eprintln!("GKDBG soc accepted iter={}", ctx.iter);
++                }
++                soc_bounds = bound_steps(&s2[..n]);
++                (&s2[n..], &soc_bounds.0, &soc_bounds.1, soc_bounds.2)
++            }
++            None => (dl, &dvl, &dvu, a_du),
++        };
+         z = zt;
+         for r in 0..m {
+             lambda[r] += alpha * dl[r];

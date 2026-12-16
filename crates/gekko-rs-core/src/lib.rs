@@ -10,6 +10,8 @@
 //! * [`diag`] — structured diagnostics and errors shared by all layers.
 //! * [`table`] — data-defined functions (splines) that expressions can call.
 //! * [`transcribe`] — collocation on finite elements: a dynamic model becomes a static one.
+//! * [`dae`] — the residual of a dynamic model at one time point, for integrators and shooting.
+//! * [`grid_fit`] — smoothing tensor-product spline fits through gridded data (`m.bspline`).
 //!
 //! This crate must never depend on GEKKO, APMonitor, or Python (spec Rule 9).
 

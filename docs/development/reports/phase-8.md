@@ -7,7 +7,7 @@
 - IMODE 8 and 9 solve the IMODE 5 and 6 problems by single or multiple shooting.
 
 The project owner asked for real single and multiple shooting (2026-12-09). Spec:
-[shooting.md](../numerical/shooting.md). Contracts: A-35 (IMODE 7) and A-36 (IMODE 8 and 9).
+[shooting.md](../../numerical/shooting.md). Contracts: A-35 (IMODE 7) and A-36 (IMODE 8 and 9).
 
 ## What was added
 
@@ -65,7 +65,7 @@ factorization, because the BFGS matrix was dense over all 280 free columns, ℓ�
 - **Ideas not pursued:** parallel intervals and reusing the integrator's Jacobians. Both target
   the 0.25 s spent in integration and are not worth their complexity yet (CLAUDE.md rule 10).
 
-Table: [shooting.md](../numerical/shooting.md) §5.
+Table: [shooting.md](../../numerical/shooting.md) §5.
 2. **RK45 rejects many steps** at the start of each interval in IMODE 8 sensitivities (1431 of
    1560 on the probe). The results are correct; only the work is wasted.
 3. **Multipliers are not reported** for IMODE 8/9 (zeros). The NLP's own multipliers refer to
