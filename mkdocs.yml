@@ -68,6 +68,7 @@ nav:
       - Estimation and cycling: numerical/estimation.md
       - MPC option semantics: numerical/mpc-option-semantics.md
       - Integer variables: numerical/minlp.md
+      - Multi-start: numerical/multistart.md
       - Complementarity: numerical/complementarity.md
       - Object data: numerical/object-data.md
       - Grid smoothing: numerical/grid-smoothing.md

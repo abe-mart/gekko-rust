@@ -16,6 +16,7 @@ use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError as CoreError};
 use gekko_rs_core::CompiledModel;
 use gekko_rs_solvers::integrate::{Dae, IntegratorOptions, Method, TIME_LIMIT_MESSAGE};
 use gekko_rs_solvers::minlp::{solve_minlp, MinlpOptions, MinlpStats};
+use gekko_rs_solvers::multistart::{solve_multistart, MultiStartStats};
 use gekko_rs_solvers::nlp::Nlp;
 use gekko_rs_solvers::sequential::sequential_start;
 use gekko_rs_solvers::shooting::{simulate_shooting, solve_bvp, Shooting, ShootingResult};
@@ -353,6 +354,8 @@ pub struct PyCompiledModel {
     ocp: Option<OcpPlan>,
     /// Branch-and-bound settings for a model with integer variables (ADR-0017, A-39).
     minlp: MinlpOptions,
+    /// Starting points of a model without integer variables (`nlp_starts`, A-51).
+    nlp_starts: usize,
     /// Remarks of the transcription (a tie dropped because both sides are one copy).
     notes: Vec<String>,
 }
@@ -1308,12 +1311,22 @@ impl PyCompiledModel {
             let mut stats = None;
             let mut costates: Vec<Vec<f64>> = Vec::new();
             let mut minlp: Option<MinlpStats> = None;
+            let mut multistart: Option<MultiStartStats> = None;
             let r = match &self.ocp {
                 None if !self.diff.compiled().model().integers.is_empty() => {
                     let (r, st) = py
                         .allow_threads(|| solve_minlp(&self.diff, &x, &p, &opts, &self.minlp))
                         .map_err(|e| model_error_to_py(py, &e))?;
                     minlp = Some(st);
+                    r
+                }
+                None if self.nlp_starts > 1 => {
+                    let (r, st) = py
+                        .allow_threads(|| {
+                            solve_multistart(&self.diff, &x, &p, &opts, self.nlp_starts)
+                        })
+                        .map_err(|e| model_error_to_py(py, &e))?;
+                    multistart = Some(st);
                     r
                 }
                 None => py
@@ -1405,6 +1418,14 @@ impl PyCompiledModel {
                 info.set_item("integers", st.integers.len())?;
                 d.set_item("minlp", info)?;
             }
+            if let Some(st) = multistart {
+                let info = PyDict::new(py);
+                info.set_item("starts", st.starts)?;
+                info.set_item("converged", st.converged)?;
+                info.set_item("chosen", st.chosen)?;
+                info.set_item("objectives", st.objectives)?;
+                d.set_item("multistart", info)?;
+            }
             if let (Some(plan), Some(st)) = (&self.ocp, stats) {
                 let info = PyDict::new(py);
                 info.set_item("imode", plan.imode)?;
@@ -1476,6 +1497,7 @@ fn compile_raw(
         let raw = raw_from_py(raw)?;
         // Errors in the options are reported by lowering (LowerPurpose::Solve).
         let minlp = minlp_settings(&raw, &mut Vec::new());
+        let nlp_starts = crate::lower::nlp_starts(&raw);
         let purpose = self::purpose(purpose)?;
         // IMODE 8 and 9 build the IMODE 5 and 6 problems on the grid points (NODES = 2) and
         // solve them by shooting (shooting.md §5, A-36).
@@ -1795,6 +1817,7 @@ fn compile_raw(
             shooting,
             ocp,
             minlp,
+            nlp_starts,
             notes,
         })
     })

@@ -25,6 +25,7 @@ pub mod integrate;
 pub mod ipm;
 mod kkt;
 pub mod minlp;
+pub mod multistart;
 pub mod nlp;
 pub mod sequential;
 pub mod shooting;

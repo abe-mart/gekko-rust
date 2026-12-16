@@ -107,6 +107,9 @@ class RustSolveResult:
         # Integer variables (ADR-0017): nodes, NLP solves, incumbent, best bound and why the
         # branch-and-bound search stopped; None for a model without integer variables.
         self.minlp: dict | None = report.get("minlp")
+        # nlp_starts N > 1 (A-51): starts solved, how many converged, which one was kept (0 is
+        # the user's) and each start's objective (None where it failed); None otherwise.
+        self.multistart: dict | None = report.get("multistart")
         # IMODE 4 retry from the sequential start (A-31): the first attempt's status and
         # iterations, or None when there was no retry.
         self.retry: dict | None = None
@@ -199,6 +202,12 @@ def _print_log(res: RustSolveResult, compiled: Any) -> None:
         )
         if b["unresolved"]:
             print(f" {b['unresolved']} node(s) unresolved: the search is not exhaustive")
+    if res.multistart is not None:
+        ms = res.multistart
+        print(
+            f" nlp_starts: {ms['starts']} start(s), {ms['converged']} converged; kept start"
+            f" {ms['chosen'] + 1}"
+        )
     if res.retry is not None:
         rt = res.retry
         start = "solved" if rt["sequential_status"] == "converged" else rt["sequential_status"]

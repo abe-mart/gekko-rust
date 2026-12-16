@@ -1951,6 +1951,23 @@ impl Arx {
     }
 }
 
+/// Starting points of a model without integer variables (`nlp_starts N` in
+/// `m.solver_options`, Rust only, contracts A-51); 1 (one start, the default) when absent or
+/// invalid. Errors in the value are reported by [`minlp_settings`].
+pub fn nlp_starts(raw: &RawModel) -> usize {
+    raw.solver_options
+        .iter()
+        .rev()
+        .filter_map(
+            |opt| match opt.split_whitespace().collect::<Vec<_>>().as_slice() {
+                ["nlp_starts", v] => v.parse::<f64>().ok(),
+                _ => None,
+            },
+        )
+        .find(|x| *x >= 1.0 && x.fract() == 0.0)
+        .map_or(1, |x| x as usize)
+}
+
 /// The branch-and-bound settings from APOPT's `minlp_*` and `nlp_maximum_iterations` strings in
 /// `m.solver_options` (contracts A-39, ADR-0017), with the defaults of [`MinlpOptions`]. Any
 /// other string is reported in `diags`: IPOPT/APOPT options are not forwarded.
@@ -1964,7 +1981,7 @@ pub fn minlp_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> MinlpOptio
                 "model.solver_options",
             )
             .entity("m.solver_options")
-            .remedy("the Rust solver reads only minlp_maximum_iterations, minlp_max_iter_with_int_sol, minlp_as_nlp, minlp_branch_method, minlp_integer_tol, minlp_gap_tol, minlp_print_level, nlp_maximum_iterations and the Rust-only minlp_root_starts and minlp_node_starts")
+            .remedy("the Rust solver reads only minlp_maximum_iterations, minlp_max_iter_with_int_sol, minlp_as_nlp, minlp_branch_method, minlp_integer_tol, minlp_gap_tol, minlp_print_level, nlp_maximum_iterations and the Rust-only minlp_root_starts, minlp_node_starts and nlp_starts")
         };
         let count = |v: &str| {
             v.parse::<f64>()
@@ -1993,6 +2010,15 @@ pub fn minlp_settings(raw: &RawModel, diags: &mut Vec<Diagnostic>) -> MinlpOptio
             },
             ["minlp_node_starts", v] => match count(v) {
                 Some(x) => o.node_starts = x as usize,
+                None => diags.push(bad("expected a whole number ≥ 1")),
+            },
+            // Rust only (A-51): multi-start of a model without integer variables; read by
+            // `nlp_starts`.
+            ["nlp_starts", v] => match count(v) {
+                Some(x) if x > 1.0 && raw.variables.iter().chain(&raw.parameters).any(|e| e.integer) => diags.push(bad(
+                    "a model with integer variables is searched by branch and bound; use minlp_root_starts and minlp_node_starts",
+                )),
+                Some(_) => {}
                 None => diags.push(bad("expected a whole number ≥ 1")),
             },
             ["minlp_as_nlp", v @ ("0" | "1")] => o.relax = *v == "1",
@@ -6002,6 +6028,7 @@ mod tests {
             ("minlp_gap_tol -1", "expected a positive number"),
             ("minlp_root_starts 0", "expected a whole number ≥ 1"),
             ("minlp_node_starts 0", "expected a whole number ≥ 1"),
+            ("nlp_starts 2.5", "expected a whole number ≥ 1"),
             ("minlp_unknown 1", "not an option the Rust solver reads"),
         ] {
             let (_, diags) = run(opt);
@@ -6019,6 +6046,34 @@ mod tests {
         let (o, diags) = run("minlp_integer_tol 0.25");
         assert!(diags.is_empty());
         assert_eq!(o.integer_tol, 0.25);
+    }
+
+    #[test]
+    fn nlp_starts_is_read_and_refused_on_integer_models() {
+        let mut r = base();
+        assert_eq!(nlp_starts(&r), 1);
+        r.solver_options = vec!["nlp_starts 5".into()];
+        let mut diags = Vec::new();
+        minlp_settings(&r, &mut diags);
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(nlp_starts(&r), 5);
+        r.solver_options = vec!["nlp_starts 0".into()];
+        assert_eq!(nlp_starts(&r), 1);
+        r.solver_options = vec!["nlp_starts 3".into()];
+        r.variables = vec![var("k", 1.0)];
+        r.variables[0].integer = true;
+        minlp_settings(&r, &mut diags);
+        assert_eq!(diags.len(), 1);
+        assert!(
+            diags[0].message.contains("minlp_root_starts"),
+            "{}",
+            diags[0].message
+        );
+        // One start is the plain solve, so it is accepted on an integer model too.
+        r.solver_options = vec!["nlp_starts 1".into()];
+        let mut diags = Vec::new();
+        minlp_settings(&r, &mut diags);
+        assert!(diags.is_empty());
     }
 
     /// Lower IMODE 6 with equation `eq` over Var `x`, Var `y` (after `tweak`) and return
