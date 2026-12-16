@@ -2485,8 +2485,10 @@ mod tests {
                 HessianMode::FiniteDifference,
             ] {
                 let sol = solve_h(&src, &time, Method::Collocation(2), shooting, hess);
+                // Both solves stop at tol = 1e-6, where a bound-active control may sit O(tol)
+                // inside its bound (adaptive barrier update, review N-14).
                 for (a, b) in sol.iter().zip(&reference.x) {
-                    assert!((a - b).abs() < 1e-6, "{shooting:?} {hess:?}: {a} vs {b}");
+                    assert!((a - b).abs() < 1e-5, "{shooting:?} {hess:?}: {a} vs {b}");
                 }
             }
         }

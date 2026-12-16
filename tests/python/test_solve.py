@@ -294,8 +294,12 @@ def test_restoration_solves_where_interim_stalls(no_apmonitor, ext, capsys):
     out = capsys.readouterr().out
     assert "filter method" in out
     assert m.options.APPSTATUS == 1
-    assert math.isclose(m.options.OBJFCNVAL, 951.0, rel_tol=1e-7)
-    assert [round(v.value[0], 5) for v in x] == [7.0, 0.0, 0.0]
+    # APMonitor ends at (7, 0, 0), f = 951; the adaptive barrier update reaches the better local
+    # minimum (0, 0, 8), f = 936 (review N-14). Either is a local minimum.
+    point = [round(v.value[0], 5) for v in x]
+    assert (
+        math.isclose(m.options.OBJFCNVAL, 951.0, rel_tol=1e-7) and point == [7.0, 0.0, 0.0]
+    ) or (math.isclose(m.options.OBJFCNVAL, 936.0, rel_tol=1e-7) and point == [0.0, 0.0, 8.0])
     assert all("restoration" in r for r in m._rust_result.log)
     no_apmonitor.assert_clean(m)
     m2 = _m()
@@ -505,4 +509,22 @@ def test_unsupported_connections_raise_before_solving(no_apmonitor, ext, form):
     assert feature in str(e.value) or any(
         d.get("feature") == feature for d in getattr(e.value, "diagnostics", [])
     )
+    no_apmonitor.assert_clean(m)
+
+
+def test_unused_one_sided_variable_does_not_diverge(no_apmonitor, ext):
+    # Review N-01 (2026-12-15): a declared but unused variable with only a lower bound was pushed
+    # to infinity by the barrier and the solve ended "diverged". APMonitor (IPOPT, with its
+    # linear damping term for one-sided bounds) solves it and leaves w at 8.8e4.
+    m = _m()
+    a = m.Var(-1.2)
+    b = m.Var(1)
+    w = m.Var(1, lb=0)
+    m.Minimize(100 * (b - a**2) ** 2 + (1 - a) ** 2)
+    m.options.SOLVER_EXTENSION = "RUST"
+    m.solve(disp=False)
+    assert m.options.APPSTATUS == 1
+    assert a.value[0] == pytest.approx(1.0, abs=1e-6)
+    assert b.value[0] == pytest.approx(1.0, abs=1e-6)
+    assert 0 < w.value[0] < 1e7
     no_apmonitor.assert_clean(m)

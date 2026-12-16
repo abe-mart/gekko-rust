@@ -130,7 +130,8 @@ def test_cv_bias_in_control(no_apmonitor, ext):
     y2.value = y0
     u2.value = u.value[0]
     m2.solve(disp=False)
-    assert f_cycle == pytest.approx(m2.options.OBJFCNVAL, rel=1e-7)
+    # Two solves that each stop at tol = 1e-6 (adaptive barrier update, review N-14).
+    assert f_cycle == pytest.approx(m2.options.OBJFCNVAL, rel=1e-5)
     assert list(y.value) == pytest.approx(list(y2.value), abs=1e-6)  # reported unbiased
     no_apmonitor.assert_clean(m)
 

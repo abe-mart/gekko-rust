@@ -28,10 +28,57 @@ from. Two implementations:
 
 Unchanged from the interim method ([interior-point.md](interior-point.md) §2–3): starting point
 pushed inside the bounds (κ₁ = κ₂ = 1e-2), bound multipliers 1, least-squares λ₀ (discarded if
-‖λ₀‖∞ > 1e3), μ₀ = 0.1, monotone barrier update (κ_ε = 10, κ_μ = 0.2, θ_μ = 1.5, μ ≥ tol/10),
-τ = max(0.99, 1 − μ), the primal-dual system with Σ = V/S, fraction to the boundary for the
+‖λ₀‖∞ > 1e3), μ₀ = 0.1, the primal-dual system with Σ = V/S, fraction to the boundary for the
 primal and bound-multiplier steps, λ ← λ + α dλ, κ_Σ = 1e10 safeguard, and the same scaled
-optimality error E₀ ≤ tol (s_max = 100) as the only success test.
+optimality error E₀ ≤ tol (s_max = 100) as the only success test. The barrier update is §2.1.
+
+### 2.1 Barrier parameter update
+
+The default is IPOPT's adaptive strategy (`mu_strategy adaptive`, `fixed_mu_oracle
+average_compl`, `adaptive_mu_globalization obj-constr-filter`; Nocedal, Wächter & Waltz, SIAM J.
+Optim. 19 (2009) 1674–1693) with Mehrotra's probing oracle (`mu_oracle probing`). APMonitor runs
+IPOPT adaptively (its logs show μ jumping from 0.3 to 1.6e-7 in one iteration). With the monotone
+rule alone, Bryson–Denham (IMODE 6) needed 180 iterations and two restorations, and stopped at
+MAX_ITER once κ_d was added; adaptive takes 29, APMonitor 21 (review N-14).
+
+- **Free mode.** After the KKT matrix is factored, extra solves give the affine step (μ = 0) and
+  the centering step (μ = average complementarity ξ̄); the step for μ = σ ξ̄ is their
+  combination, and the step actually taken is solved again for the chosen μ.
+  - *Probing (default):* σ = min(100, (μ_aff / ξ̄)³), μ_aff the average complementarity after
+    the largest affine step that keeps the bounds (fraction to the boundary with τ = 1).
+  - *Quality function* (`MuStrategy::AdaptiveQualityFunction`, IPOPT's default oracle): σ
+    minimises q(σ) = (1 − α_d)² ‖∇L‖²/n + (1 − α_p)² ‖g‖²/m + ‖(s + α_p Δs)(v + α_d Δv)‖²/n_b,
+    with α_p, α_d the fraction-to-boundary steps; σ = 1 is compared with σ = 0.99 to choose the
+    side, then a golden-section search (at most 8 sections, relative tolerance 1e-2) on
+    [max(1e-6, μ_min/ξ̄), 0.99] or [1, min(100, μ_max/ξ̄)].
+  - μ is clipped to [μ_min, μ_max], μ_min = min(1e-11, 0.5 min(tol, 1e-4 s_f)),
+    μ_max = 1e3 ξ̄ at the first iterate. τ = max(0.99, 1 − E), E the scaled error. The
+    line-search filter is emptied every iteration (IPOPT resets the line search after each
+    oracle call); a running watchdog is kept.
+- **Progress test.** An iterate makes progress if (f + m, θ + m) is acceptable to the free mode's
+  own filter of (f, θ) pairs, m = 1e-5 min(1, E). A progressing iterate is added to it and the
+  free mode continues. Otherwise (or after a tiny step) the monotone mode starts with
+  μ = 0.8 ξ̄, clipped to [μ_min, μ_max].
+- **Monotone mode.** Each iteration first repeats the progress test and returns to the free mode
+  if it passes. Otherwise μ is decreased once (κ_μ = 0.2, θ_μ = 1.5, μ ≥ tol/10) when the barrier
+  error is ≤ κ_ε μ (κ_ε = 10) or after a tiny step, with τ = max(0.99, 1 − μ). The filter is
+  emptied whenever μ changes.
+- **Deviations.** The restoration phase always uses the monotone rule (IPOPT would use the
+  adaptive one there too when it is set globally). A problem without bounds skips the update.
+  If an oracle solve fails, the monotone mode starts. `MuStrategy::Monotone` (Python
+  `compiled.solve(mu_strategy="monotone")`) keeps the previous behaviour: the monotone rule
+  throughout, with as many decreases per iteration as the error allows.
+- **Why probing.** Which oracle APMonitor's IPOPT uses cannot be read from its output. On the
+  review's suites (2026-12-15) the two were even on random NLPs (quality function 0 Rust-only
+  failures and 4 worse of 200, probing 1 and 5) and on nonconvex MINLPs (7 and 6 worse of 150),
+  but probing solved every IMODE 6 reference model and matched APMonitor on every MPC fuzz case,
+  while the quality function stopped at MAX_ITER on the Jennings minimum-time benchmark
+  (17450 after 250 iterations; probing 50.0000, APMonitor 50.0023) and was 1.2e-4 worse on one
+  MPC case.
+- **Accuracy at the stop.** The success test is unchanged, but the adaptive path often stops as
+  soon as E₀ ≤ tol, so a bound-active variable can sit O(tol) inside its bound where the
+  monotone rule (which drove μ to tol/10 first) left it about ten times closer. Tests that
+  compared two solves at a tenth of tol were relaxed to tol (review N-14).
 
 The sparse least-squares system [I, Jᵀ; J, −1e-10] for λ₀ (and for the later λ resets) is analyzed
 once per run, first with the KKT matrix's elimination order (its pattern is a subset of the KKT
@@ -85,11 +132,18 @@ If the pivoted factor shows a different inertia, the inertia correction goes on 
 
 ## 4. Filter line search (W&B §2.3–2.4)
 
-θ(z) = ‖g(z)‖₁, φ_μ(z) = f(z) − μ Σ ln(bound distances). θ_max = 1e4 max(1, θ₀),
+θ(z) = ‖g(z)‖₁, φ_μ(z) = f(z) − μ Σ ln(bound distances) + κ_d μ Σ (distance to the one finite
+bound of a one-sided variable), κ_d = 1e-5 (W&B §3.7, IPOPT `kappa_d`; its gradient also enters
+the step and the barrier error, but not the termination test). Without the damping term a
+variable that the model leaves flat (an unused variable with `lb` only) doubled every iteration
+until the run ended `diverged` (review N-01, 2026-12-15). θ_max = 1e4 max(1, θ₀),
 θ_min = 1e-4 max(1, θ₀). The filter holds pairs (θⱼ, φⱼ); a point is acceptable if θ < θ_max
 and, for every pair, θ < θⱼ or φ < φⱼ. The filter is emptied whenever μ changes.
 
-Backtracking from α = α_max by halving. A trial point that is acceptable to the filter is
+Backtracking from α = α_max by halving. A trial point whose barrier objective rises above the
+reference by more than 10^(obj_max_inc + max(1, log10|φ|)) with obj_max_inc = 5 is rejected
+first (IPOPT `obj_max_inc`; review N-02: without it h-type steps took the objective from 274 to
+2.8e34 while θ fell, and the run diverged). A trial point that is acceptable to the filter is
 accepted
 
 - as an **f-type** step if θ ≤ θ_min and the switching condition α(−∇φᵀd)^{s_φ} > δ θ^{s_θ}

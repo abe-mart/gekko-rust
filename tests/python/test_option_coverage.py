@@ -541,4 +541,6 @@ def test_cv_default_set_point_on_repeated_solves(no_apmonitor, ext, level, optio
     for _ in range(5):
         _solve(m, no_apmonitor)
         got.append(m.options.OBJFCNVAL)
-    assert got == pytest.approx(expected, abs=1e-6)
+    # The ℓ₁ band slacks stop O(tol) above zero; their weights (40 here) carry that into the
+    # objective (adaptive barrier update, review N-14).
+    assert got == pytest.approx(expected, abs=1e-5)

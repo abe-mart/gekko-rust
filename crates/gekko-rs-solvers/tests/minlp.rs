@@ -252,6 +252,7 @@ fn abs3_switch_rows() {
             r.message
         );
         assert_eq!(r.x[0], b_want);
-        assert!((r.x[1] - y_want).abs() < 1e-8);
+        // y is exact only to the solve tolerance: the relaxation's b sits within O(tol) of its bound.
+        assert!((r.x[1] - y_want).abs() < 1e-6);
     }
 }
