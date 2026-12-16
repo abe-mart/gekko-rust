@@ -14,3 +14,8 @@ fuzz/target/
 fuzz/corpus/
 fuzz/artifacts/
 *.tar.gz
+
+# From the GitHub Rust template (initial commit of the GitHub repo)
+**/*.rs.bk
+**/mutants.out*/
+rustc-ice-*.txt
