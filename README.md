@@ -257,5 +257,4 @@ Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or th
 [MIT license](LICENSE-MIT), at your option.
 
 GEKKO is developed by the [BYU PRISM group](https://github.com/BYU-PRISM/GEKKO) under the MIT
-license. GEKKO-RS is an independent project and is not affiliated with or endorsed by the GEKKO or
-APMonitor authors.
+license.
