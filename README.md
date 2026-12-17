@@ -25,8 +25,7 @@
 
 **GEKKO-RS** runs ordinary [GEKKO](https://github.com/BYU-PRISM/GEKKO) models, for simulation,
 optimization, estimation and model predictive control, in a Rust engine inside your Python
-process. It never starts APMonitor and never contacts the APMonitor server. You keep your GEKKO
-code and add one line:
+process. You keep your GEKKO code and add one line:
 
 ```python
 m.options.SOLVER_EXTENSION = "RUST"
@@ -46,12 +45,12 @@ m.options.SOLVER_EXTENSION = "RUST"
   See [Compatibility](#compatibility).
 - **Honest about failure.** Unsupported features are rejected *before* solving with an error that
   names the feature. A failed solve sets `APPSTATUS = 0` and never leaves GEKKO's success values in
-  place. There is no silent fallback to APMonitor.
+  place.
 - **Usable from Rust alone.** The modeling, differentiation and solver crates have no Python or
   GEKKO dependency. [Build and solve models directly in Rust](docs/guide/rust-api.md).
 - **Clean-room and permissive.** Interior-point solver with filter line search, sparse LDLᵀ,
   automatic differentiation, collocation, Radau IIA and branch and bound, all written in Rust.
-  No APMonitor code, no HSL. Dual licensed MIT OR Apache-2.0.
+  No HSL dependency. Dual licensed MIT OR Apache-2.0.
 
 ## Quick start
 
@@ -259,4 +258,4 @@ Licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or th
 
 GEKKO is developed by the [BYU PRISM group](https://github.com/BYU-PRISM/GEKKO) under the MIT
 license. GEKKO-RS is an independent project and is not affiliated with or endorsed by the GEKKO or
-APMonitor authors. It does not include or run APMonitor.
+APMonitor authors.
