@@ -163,6 +163,13 @@ name = "gekko-rs-linalg"
 version = "0.0.1"
 
 [[package]]
+name = "gekko-rs-micro"
+version = "0.0.1"
+dependencies = [
+ "libm",
+]
+
+[[package]]
 name = "gekko-rs-solvers"
 version = "0.0.1"
 dependencies = [
