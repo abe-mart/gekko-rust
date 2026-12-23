@@ -1,0 +1,38 @@
+# Runs a generated gekko-rs-micro controller, on the PC or on an emulated Arduino Uno R4.
+# Kept out of the main workspace: it needs a bare-metal target and its own profile.
+[package]
+name = "gekko-rs-embedded"
+version = "0.0.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[features]
+default = ["host"]
+# The PC program (`host`).
+host = []
+# The firmware (`uno_r4`); build it with `--no-default-features --features firmware`.
+firmware = ["dep:cortex-m", "dep:cortex-m-rt"]
+
+[dependencies]
+gekko-rs-micro = { path = "../crates/gekko-rs-micro" }
+cortex-m = { version = "0.7", features = ["critical-section-single-core"], optional = true }
+cortex-m-rt = { version = "0.7", optional = true }
+
+[[bin]]
+name = "host"
+required-features = ["host"]
+
+[[bin]]
+name = "uno_r4"
+required-features = ["firmware"]
+test = false
+bench = false
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]
