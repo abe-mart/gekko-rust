@@ -60,9 +60,10 @@ for later phases may be empty-but-real until their phase.
 | `gekko-rs-autodiff` | `autodiff` | core | no |
 | `gekko-rs-linalg` | `sparse`, `dense`, `linear-solver` | — | no |
 | `gekko-rs-solvers` | `nonlinear`; later `transcription`, `integrators`, `optimal-control`, `estimation`, `runtime` as modules | core, autodiff, linalg | no |
+| `gekko-rs-micro` | — (ADR-0018): fixed-size `no_std` controller; `core::codegen` writes its problems | — | no |
 | `gekko-rs-gekko` | `gekko-frontend`, `compatibility`, `python-bindings` | core, autodiff, solvers | yes (`pyo3` behind the `python` feature) |
 
-Rules: nothing depends on `gekko-rs-gekko`; the four numerical crates never mention GEKKO,
+Rules: nothing depends on `gekko-rs-gekko`; the numerical crates never mention GEKKO,
 APMonitor or Python; `pyo3` appears only in `gekko-rs-gekko` (CI: `cargo tree -i pyo3`,
 `cargo deny` bans). Likely first splits: `dynamics` and `runtime` out of `solvers` in
 Phases 5 to 6.

@@ -72,6 +72,7 @@ nav:
       - Complementarity: numerical/complementarity.md
       - Object data: numerical/object-data.md
       - Grid smoothing: numerical/grid-smoothing.md
+      - Microcontrollers: numerical/micro-mpc.md
   - Architecture:
       - Overview: architecture/overview.md
       - Model schema: architecture/model-schema.md

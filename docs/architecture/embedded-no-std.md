@@ -2,7 +2,8 @@
 
 Status: analysis and throwaway spike, 2026-12-12. Nothing in the repository was changed to write this.
 Spike artifacts (patch, firmware probe, host harness) are in the project files under
-`gekko-rs/embedded-spike/`.
+`gekko-rs/embedded-spike/`. For chips too small for this plan (the Arduino Uno R4), a generated
+fixed-size controller exists instead: [micro-mpc.md](../numerical/micro-mpc.md).
 
 ## Summary
 

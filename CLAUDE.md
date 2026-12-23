@@ -31,6 +31,8 @@ and bound in IMODE 1–7 (ADR-0017, A-39), bspline data=True (A-40), axb/qobj (A
 EV_WGT_SLOPE/CV_WGT_SLOPE (A-42), MV and SV in IMODE 1/3 (A-43) and SENSITIVITY in IMODE 1/3
 (A-44), CVs in IMODE 1/3 and APMonitor's default set points (A-45) done; open: chemical
 library, hw_HIV call 2 (solver scaling), P4-C, P5-M. See roadmap §0.
+Side track: `generate_controller(m)` writes a fixed-size `f32` controller for microcontrollers
+(ADR-0018, [micro-mpc.md](docs/numerical/micro-mpc.md)); run only on an emulated Arduino Uno R4.
 Keep build output small (CONTRIBUTING.md "Keeping the project folder small").
 
 ## Read before working
@@ -106,7 +108,8 @@ Paste real command output into reports.
 ## Repository conventions
 
 - Layout follows SPEC §3 with crates consolidated per ADR-0010:
-  `crates/gekko-rs-{core,autodiff,linalg,solvers,gekko}`, Python package in `python/gekko_rust/`.
+  `crates/gekko-rs-{core,autodiff,linalg,solvers,micro,gekko}` (`micro`: ADR-0018, with its test
+  firmware in `embedded/`, a separate workspace), Python package in `python/gekko_rust/`.
 - Keep `examples/rust/` (ADR-0014) building with no Python: if a feature is reachable only through
   the GEKKO frontend, fix the core.
 - Grammar changes: update `docs/architecture/expression-grammar.md` and contract tests together (ADR-0013).

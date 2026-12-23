@@ -16,6 +16,7 @@ import gekko_rust
 | [`compile_model(m)`](#compile_model) | function | Compile to a [`CompiledModel`](#compiledmodel) for evaluation and derivatives |
 | [`solver_options(m)`](#solver_options) | function | The solver settings derived from `m.options` |
 | [`set_cspline(m, kind)`](#set_cspline) | function | Choose which cubic spline `m.cspline` builds |
+| [`generate_controller(m)`](#generate_controller) | function | Rust source of a small predictive controller for a microcontroller |
 | [`RustSolveResult`](#rustsolveresult) | class | Diagnostics of one solve, stored as `m._rust_result` |
 | [`CompiledModel`](#compiledmodel) | class | A compiled model: evaluation, exact derivatives |
 | [Exceptions](#exceptions) | classes | `GekkoRustError` and its subclasses, `SolveError`, `UnsupportedGekkoVersion` |
@@ -213,6 +214,18 @@ Chooses the cubic spline that `m.cspline` objects of model `m` build on the Rust
 
 The two are identical for equally spaced data. Any other `kind` raises `ValueError`.
 Background: [object-data.md](../numerical/object-data.md).
+
+## `generate_controller`
+
+```python
+gekko_rust.generate_controller(m) -> str
+```
+
+Returns Rust source of a controller for an IMODE 6 model that has not been solved yet
+(`NODES = 2`, `CV_TYPE = 2`). With the `gekko-rs-micro` crate it fits a chip like the Arduino Uno
+R4; so far it has run on an emulated one only. Raises `ModelError` listing every part of the model
+the controller cannot represent. Supported models and accuracy:
+[micro-mpc.md](../numerical/micro-mpc.md); building and emulating: `embedded/README.md`.
 
 ## `RustSolveResult`
 

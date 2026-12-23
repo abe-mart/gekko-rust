@@ -2111,3 +2111,21 @@ tests = [
   "tests/python/test_derivatives.py::test_derivatives_match_finite_differences",
 ]
 limitations = "Direct recovery from one HVP per color; the distance-2 or the star coloring, whichever needs fewer colors"
+
+
+# ======================================================================
+# Code generation (ADR-0018; docs/numerical/micro-mpc.md)
+# ======================================================================
+
+[[feature]]
+id = "codegen.microcontroller"
+category = "integration"
+gekko_api = "(GEKKO-RS only) gekko_rust.generate_controller(m)"
+status = "experimental"
+tests = [
+  "tests/python/test_micro.py::test_generated_controller_matches_the_full_solver",
+  "tests/python/test_micro.py::test_emulated_uno_r4_matches_the_full_solver",
+  "tests/python/test_micro.py::test_cycles_with_an_exact_model_all_converge",
+  "tests/python/test_micro.py::test_unsupported_model_parts_are_refused",
+]
+limitations = "IMODE 6 with NODES=2 and CV_TYPE=2; explicit ODEs and algebraic variables; no FV decisions, tables, integers, abs or parameter trajectories; run on an emulated Arduino Uno R4 only, never on hardware"
