@@ -252,6 +252,8 @@ pub struct Controller<
 const NEWTON_MAX: usize = 15;
 /// Newton stops when no state moves by more than this, relative to `max(1, |x|)`.
 const NEWTON_TOL: f32 = 2e-6;
+/// How often one Newton step may be halved.
+const HALVINGS_MAX: u8 = 12;
 /// Close to a step matrix that is singular (an unstable model with long steps), rounding keeps
 /// Newton's step above [`NEWTON_TOL`]. A step below this that no longer shrinks is accepted.
 const NEWTON_NOISE: f32 = 1e-4;
@@ -490,12 +492,19 @@ where
         self.targets();
         // Roll the warm start out, with the last solve's feedback gains so that rounding errors
         // do not grow along the horizon of an unstable model. If the model cannot follow it,
-        // hold the previous input.
+        // hold the previous input, and if that fails too, go to the middle of the input limits
+        // (a tank without inflow drains to a level where its model is singular, for example).
         let old_rho = self.rho;
         self.rho = old_rho.max(1e-3);
         let mut start = self.rollout(0.0);
-        if start.is_none() {
+        for middle in [false, true] {
+            if start.is_some() {
+                break;
+            }
             self.clear_warm_start();
+            if middle {
+                self.u = [Self::middle_inputs(&self.u_prev); N];
+            }
             self.rho = 1e-3;
             start = self.rollout(0.0);
         }
@@ -613,6 +622,18 @@ where
         }
     }
 
+    /// The middle between the input limits; the previous value of an input without two of them.
+    fn middle_inputs(u_prev: &[f32; NU]) -> [f32; NU] {
+        core::array::from_fn(|j| {
+            let middle = 0.5 * (P::U_MIN[j] + P::U_MAX[j]);
+            if middle.is_finite() {
+                middle
+            } else {
+                u_prev[j]
+            }
+        })
+    }
+
     /// Reference trajectories, in model units (bias subtracted).
     fn targets(&mut self) {
         let mut c = [0.0; NC];
@@ -718,7 +739,8 @@ where
     }
 
     /// One implicit Euler step `x = x_prev + h f(x, u, p)` by Newton's method from the guess in
-    /// `x`. `false` if it does not converge to a finite state.
+    /// `x`. A step to a point where the model is not defined (the square root of a negative
+    /// level, say) is halved until it is. `false` if it does not converge to a finite state.
     fn integrate(
         x_prev: &[f32; NX],
         u: &[f32; NU],
@@ -730,8 +752,26 @@ where
         let mut fx = [[0.0; NX]; NX];
         let mut fu = [[0.0; NU]; NX];
         let mut last = f32::INFINITY;
+        // The point before the last step, and that step; at first, from `x_prev` to the guess.
+        let mut from = *x_prev;
+        let mut step = [0.0; NX];
+        for i in 0..NX {
+            step[i] = x[i] - from[i];
+        }
         for _ in 0..NEWTON_MAX {
             P::dynamics(x, u, p, &mut f, &mut fx, &mut fu);
+            let mut halvings = 0;
+            while !(finite(&f) && fx.iter().all(finite)) {
+                halvings += 1;
+                if halvings > HALVINGS_MAX {
+                    return false;
+                }
+                for i in 0..NX {
+                    step[i] *= 0.5;
+                    x[i] = from[i] + step[i];
+                }
+                P::dynamics(x, u, p, &mut f, &mut fx, &mut fu);
+            }
             let mut r = [0.0; NX];
             for i in 0..NX {
                 r[i] = (x_prev[i] - x[i]) + h * f[i];
@@ -741,6 +781,8 @@ where
             };
             lu.solve(&mut r);
             let mut size = 0.0f32;
+            from = *x;
+            step = r;
             for i in 0..NX {
                 x[i] += r[i];
                 size = size.max(fabsf(r[i]) / fabsf(x[i]).max(1.0));

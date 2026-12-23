@@ -64,6 +64,11 @@ derivative or one algebraic variable each (implicit DAEs).
 5. **Warm start.** The next cycle starts from the plan shifted by one step, simulated with the
    last feedback gains. Without the gains, rounding errors of an open-loop unstable model grow
    along the horizon.
+6. **Other starts.** If the model cannot be simulated along that plan, the solver tries the previous
+   input held, then the middle of the input limits. A Newton step to a point where the model is
+   not defined is halved. Without this, a set-point drop that stopped both pumps of the quadruple
+   tank left the controller failing for good
+   (`test_set_point_drop_that_stops_the_pumps_does_not_end_in_model_failure`).
 
 Memory is linear in the horizon and work per iteration too.
 
@@ -114,11 +119,11 @@ same GEKKO model. Its own checks against APMonitor are in
 
 | Model | States × inputs × steps | Flash | Controller RAM | Peak stack | First solve | Later cycles, median (largest) |
 |---|---|---|---|---|---|---|
-| `cart_pole` | 4 × 1 × 30 | 58 KiB | 2.3 KiB | 1.7 KiB | 5.22 M (25 it.) | 0.81 M (2.03 M, 13 it.) |
-| `cstr` | 2 × 1 × 20 | 51 KiB | 1.1 KiB | 0.7 KiB | 1.13 M (26 it.) | 0.06 M (0.22 M, 7 it.) |
-| `fed_batch` | 4 × 1 × 24 | 57 KiB | 1.8 KiB | 1.6 KiB | 4.15 M (32 it.) | 1.31 M (1.57 M, 13 it.) |
-| `quad_tank` | 4 × 2 × 16 | 64 KiB | 2.2 KiB | 1.8 KiB | 0.49 M (3 it.) | 0.33 M (0.78 M, 5 it.) |
-| `tclab` | 4 × 2 × 20 | 68 KiB | 2.6 KiB | 1.9 KiB | 0.54 M (4 it.) | 0.26 M (0.49 M, 2 it.) |
+| `cart_pole` | 4 × 1 × 30 | 59 KiB | 2.3 KiB | 1.7 KiB | 5.49 M (25 it.) | 0.84 M (2.11 M, 13 it.) |
+| `cstr` | 2 × 1 × 20 | 52 KiB | 1.1 KiB | 0.7 KiB | 1.22 M (26 it.) | 0.07 M (0.23 M, 7 it.) |
+| `fed_batch` | 4 × 1 × 24 | 57 KiB | 1.8 KiB | 1.6 KiB | 4.38 M (32 it.) | 1.37 M (1.64 M, 13 it.) |
+| `quad_tank` | 4 × 2 × 16 | 65 KiB | 2.2 KiB | 1.8 KiB | 0.51 M (3 it.) | 0.34 M (0.81 M, 5 it.) |
+| `tclab` | 4 × 2 × 20 | 68 KiB | 2.6 KiB | 1.9 KiB | 0.55 M (4 it.) | 0.27 M (0.51 M, 2 it.) |
 
 Work is in millions of instructions. QEMU does not model time. Assuming 1 to 2.5 cycles per
 instruction at 48 MHz (an assumption, not a measurement; flash wait states are the unknown), a
@@ -131,6 +136,9 @@ program around the controller but no Arduino core.
   are unverified. The emulated machine (`mps2-an386`) has the same CPU core and instruction set
   and the R4's memory sizes, but nothing else in common.
 - One local optimum is found, as with the full solver. The two can differ on nonconvex problems.
+- Long horizons on an unstable model fail: the stirred reactor converges with 150 steps of 0.1 min
+  but not with 200 or 300. Simulating the whole horizon from its start is badly conditioned there, and
+  double precision does not cure it.
 - Ill-scaled models lose accuracy in `f32` before they do in the full solver. Compare a new model
   on the PC build first.
 - Unmeasured states are simulated by the model; there is no state estimator. For an unstable plant

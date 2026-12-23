@@ -165,6 +165,21 @@ def test_cycles_with_an_exact_model_all_converge(boards, name):
         assert abs(board.state()[states.index("t")] - 350) < 0.05
 
 
+@needs_cargo
+def test_set_point_drop_that_stops_the_pumps_does_not_end_in_model_failure(boards):
+    """With both pumps held off, the tank levels fall to where the model is singular, and every
+    start of the solver failed. The full solver's first move at that point is (1.6973, 0)."""
+    board = boards("quad_tank", False)
+    board.reset([13.553, 13.052, 1.2, 1.462], [0, 0])
+    r = board.step([12, 11], [13.553, 13.052])
+    assert r.status == "converged"
+    assert r.u == pytest.approx([1.6973, 0], abs=1e-3)
+    for _ in range(25):
+        r = board.step([12, 11], board.state()[:2])
+        assert r.status == "converged"
+    assert board.state()[:2] == pytest.approx([12, 11], abs=0.02)
+
+
 def test_committed_tclab_controller_is_current(no_apmonitor):
     """embedded/controllers/tclab.rs is what the generator writes today; if not, run
     ``python embedded/build_controller.py embedded/examples/tclab.py -o
