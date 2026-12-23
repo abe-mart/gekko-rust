@@ -24,10 +24,10 @@ python embedded/build_controller.py my_model.py -o my_controller.rs
 If the model uses something the controller cannot do, the command says what. To try it:
 
 ```python
-from build_controller import Board          # in embedded/
+from build_controller import Board  # in embedded/
 
-with Board("my_controller.rs", emulated=True) as board:   # emulated=False: a PC program
-    r = board.step([50.0, 40.0], [23.1, 22.9])            # set points, measurements
+with Board("my_controller.rs", emulated=True) as board:  # emulated=False: a PC program
+    r = board.step([50.0, 40.0], [23.1, 22.9])  # set points, measurements
     print(r.u, r.status)
 ```
 
