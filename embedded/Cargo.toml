@@ -24,6 +24,10 @@ name = "host"
 required-features = ["host"]
 
 [[bin]]
+name = "linearize"
+required-features = ["host"]
+
+[[bin]]
 name = "uno_r4"
 required-features = ["firmware"]
 test = false

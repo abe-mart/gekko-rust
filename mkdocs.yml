@@ -73,6 +73,7 @@ nav:
       - Object data: numerical/object-data.md
       - Grid smoothing: numerical/grid-smoothing.md
       - Microcontrollers: numerical/micro-mpc.md
+      - Linear control on an Uno R3: numerical/linear-mpc-uno-r3.md
   - Architecture:
       - Overview: architecture/overview.md
       - Model schema: architecture/model-schema.md

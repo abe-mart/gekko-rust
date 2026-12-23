@@ -33,10 +33,10 @@ def load_model(path):
     return module.model()
 
 
-def build(controller, emulated=False):
+def build(controller, emulated=False, program="host"):
     """Compile the generated source file ``controller``; return the program's path.
 
-    Every controller gets its own copy of the program, so several can be used at once.
+    ``program`` names the PC program. Every controller gets its own copy of the program, so several can be used at once.
     """
     controller = Path(controller).resolve()
     env = dict(os.environ, GEKKO_CONTROLLER=str(controller))
@@ -48,8 +48,8 @@ def build(controller, emulated=False):
         cmd += ["--bin", "uno_r4"]
         program = target_dir / TARGET / "release" / "uno_r4"
     else:
-        cmd += ["--bin", "host"]
-        program = target_dir / "release" / ("host.exe" if os.name == "nt" else "host")
+        cmd += ["--bin", program]
+        program = target_dir / "release" / (program + (".exe" if os.name == "nt" else ""))
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
     out = target_dir / "controllers" / f"{controller.stem}-{program.name}"
     out.parent.mkdir(parents=True, exist_ok=True)

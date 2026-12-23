@@ -51,6 +51,18 @@ if out.status.has_solution() { apply(out.u) } else { safe_state() }
 | `controllers/tclab.rs` | What the generator writes for the TCLab |
 | `src/bin/uno_r4.rs`, `memory.x` | Test firmware, linked to the R4's memory sizes |
 
+## Arduino Uno R3
+
+The controller above does not fit an R3. `uno_r3/` is an experiment that linearizes the same models
+instead; it fits, and controls the simulated TCLab as well as the full solver
+([docs/numerical/linear-mpc-uno-r3.md](../docs/numerical/linear-mpc-uno-r3.md)). It needs `gcc-avr`,
+`avr-libc`, `libsimavr-dev` and `libelf-dev`:
+
+```bash
+python embedded/uno_r3/build_linear.py embedded/examples/tclab.py -o controller.h
+python embedded/uno_r3/tclab_linear_loop.py
+```
+
 ## Before connecting a real R4 and TCLab
 
 - The [R4 datasheet](https://docs.arduino.cc/resources/datasheets/ABX00080-datasheet.pdf) lists at
