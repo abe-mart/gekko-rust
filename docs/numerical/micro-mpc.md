@@ -133,4 +133,7 @@ program around the controller but no Arduino core.
 - One local optimum is found, as with the full solver. The two can differ on nonconvex problems.
 - Ill-scaled models lose accuracy in `f32` before they do in the full solver. Compare a new model
   on the PC build first.
-- Unmeasured states are simulated by the model; there is no state estimator.
+- Unmeasured states are simulated by the model; there is no state estimator. For an unstable plant
+  the output bias is not enough. Against a continuous-time simulation of the stirred reactor, the
+  `cstr` example settles at 323.5 K, not at its 350 K set point. The full solver does the same: it is
+  the 0.1 min implicit Euler model and GEKKO's bias feedback, not the small solver.
