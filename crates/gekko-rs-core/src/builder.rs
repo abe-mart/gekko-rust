@@ -36,6 +36,11 @@ impl ModelBuilder {
         Self::default()
     }
 
+    /// Continue building an existing model.
+    pub(crate) fn from_model(m: Model) -> Self {
+        Self { m }
+    }
+
     // ---- entities -------------------------------------------------------------------------
 
     /// Add a variable with initial value and bounds (`None` = unbounded).

@@ -3101,6 +3101,96 @@ pub fn lower_dynamic_parts(
     Ok((model, t))
 }
 
+/// Rust source of a fixed-size controller for microcontrollers that solves this IMODE 6 model
+/// (`gekko_rs_core::codegen`, docs/numerical/micro-mpc.md). Options whose effect the controller
+/// does not reproduce are refused.
+pub fn micro_controller(raw: &RawModel) -> Result<String, ModelError> {
+    let mut diags = Vec::new();
+    let mut need = |name: &str, default: f64, want: f64, why: &str| {
+        let v = global(raw, name).unwrap_or(default);
+        if v != want {
+            diags.push(
+                unsupported(
+                    format!("a microcontroller controller needs {name}={want}, got {v}: {why}"),
+                    "micro.option",
+                )
+                .entity(format!("m.options.{name}"))
+                .remedy(format!("set m.options.{name} = {want}")),
+            );
+        }
+    };
+    need("IMODE", 3.0, 6.0, "it is a model predictive controller");
+    need("NODES", 2.0, 2.0, "it steps the model by implicit Euler");
+    need("TIME_SHIFT", 1.0, 1.0, "each cycle advances one step");
+    need("COLDSTART", 0.0, 0.0, "a cold start turns the inputs off");
+    need(
+        "CYCLECOUNT",
+        0.0,
+        0.0,
+        "generate it from a model that has not been solved yet",
+    );
+    for e in &raw.parameters {
+        if e.class == EntityClass::MV && fv_status(e) != 0.0 && fstatus(e) != 0.0 {
+            diags.push(
+                unsupported(
+                    "the controller starts each cycle from the input it applied last, which is FSTATUS=0",
+                    "micro.mv_fstatus",
+                )
+                .entity(e.name.clone())
+                .remedy("set FSTATUS = 0 on this MV"),
+            );
+        }
+    }
+    for e in raw.variables.iter().filter(|e| e.class == EntityClass::CV) {
+        let f = fstatus(e);
+        if fv_status(e) == 0.0 && f != 0.0 {
+            diags.push(
+                unsupported(
+                    "a measured CV without a set point (STATUS=0) is not supported on a microcontroller",
+                    "micro.cv_status",
+                )
+                .entity(e.name.clone())
+                .remedy("set STATUS = 1 with an SP, or FSTATUS = 0 if it is not measured"),
+            );
+        } else if f != 0.0 && f != 1.0 {
+            diags.push(
+                unsupported(
+                    format!("FSTATUS={f} (partial feedback) is not supported on a microcontroller"),
+                    "micro.cv_fstatus",
+                )
+                .entity(e.name.clone())
+                .remedy("set FSTATUS to 0 or 1"),
+            );
+        }
+    }
+    let model = match lower(raw, LowerPurpose::Solve) {
+        Ok(m) => m,
+        Err(e) => {
+            diags.extend(e.diagnostics);
+            return Err(ModelError { diagnostics: diags });
+        }
+    };
+    let feedback: Vec<bool> = model
+        .controls
+        .iter()
+        .map(|c| {
+            let name = &model.variables[c.var].name;
+            raw.variables
+                .iter()
+                .any(|e| &e.name == name && fstatus(e) != 0.0)
+        })
+        .collect();
+    let time = raw.time.clone().unwrap_or_default();
+    match gekko_rs_core::codegen::micro_controller(&model, &time, &feedback) {
+        Ok(s) if diags.is_empty() => Ok(s),
+        Ok(_) => Err(ModelError { diagnostics: diags }),
+        Err(e) => {
+            diags.extend(e.diagnostics);
+            Err(ModelError { diagnostics: diags })
+        }
+    }
+}
+
 /// Collect all diagnostics without producing a model (for `gekko_rust.check`).
 pub fn check(raw: &RawModel, purpose: LowerPurpose) -> Vec<Diagnostic> {
     match lower(raw, purpose) {

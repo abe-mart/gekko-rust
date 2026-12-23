@@ -7,6 +7,7 @@
 //! * [`model`] — the mathematical model IR (`ir/0`, see `docs/architecture/model-schema.md`).
 //! * [`builder`] — the only way to construct a [`model::Model`]; applies safe simplifications.
 //! * [`compile`] — turns a model into a reusable evaluation tape ([`compile::CompiledModel`]).
+//! * [`codegen`] — generates the source of a fixed-size controller for a microcontroller.
 //! * [`diag`] — structured diagnostics and errors shared by all layers.
 //! * [`table`] — data-defined functions (splines) that expressions can call.
 //! * [`transcribe`] — collocation on finite elements: a dynamic model becomes a static one.
@@ -16,6 +17,7 @@
 //! This crate must never depend on GEKKO, APMonitor, or Python (spec Rule 9).
 
 pub mod builder;
+pub mod codegen;
 pub mod compile;
 pub mod dae;
 pub mod diag;

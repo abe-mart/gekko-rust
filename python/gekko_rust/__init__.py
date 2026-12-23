@@ -12,6 +12,7 @@ Public API:
 * :func:`inspect` -- the ``raw-gekko/0`` dictionary for a GEKKO model.
 * :func:`check` -- list of diagnostics (empty = nothing unsupported or invalid found).
 * :func:`compile_model` -- compile to a :class:`CompiledModel`.
+* :func:`generate_controller` -- Rust source of a small MPC controller for a microcontroller.
 * :func:`solve` -- solve ``m`` in Rust and write results back (like ``m.solve()``).
 * :func:`set_cspline` -- choose APMonitor's (default) or the natural cubic spline for ``m.cspline``.
 * :func:`install_extension` -- make ``m.solve()`` honour ``m.options.SOLVER_EXTENSION = "RUST"``.
@@ -56,6 +57,7 @@ __all__ = [
     "UnsupportedGekkoVersion",
     "check",
     "compile_model",
+    "generate_controller",
     "inspect",
     "install_extension",
     "set_cspline",
@@ -93,3 +95,17 @@ def compile_model(m: Any) -> CompiledModel:
     evaluation. Never invokes APMonitor.
     """
     return _native.compile_raw(extract(m), "evaluate")
+
+
+def generate_controller(m: Any) -> str:
+    """Return Rust source of a fixed-size controller for the IMODE 6 model ``m``.
+
+    The source plus the ``gekko-rs-micro`` crate is a model predictive controller for a
+    microcontroller: single precision, no heap, sizes fixed by the model and ``m.time``. It solves
+    the problem ``m.solve()`` solves with ``NODES = 2`` and ``CV_TYPE = 2``. Call it on a model
+    that has not been solved yet; ``embedded/README.md`` shows how to build and emulate it.
+
+    Raises :class:`ModelError` listing every part of the model the controller cannot represent.
+    ``docs/numerical/micro-mpc.md`` has the supported subset.
+    """
+    return _native.micro_controller_raw(extract(m))

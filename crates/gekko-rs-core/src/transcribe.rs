@@ -790,7 +790,7 @@ type Point = (String, VariableId, f64, f64, f64);
 /// Step index of grid step `k` for EV_WGT_SLOPE and CV_WGT_SLOPE on an `np`-point horizon:
 /// `min(k, np − 2)`. APMonitor 1.0.3 weighs the last step like the one before it (probe
 /// 2026-12-11, `tools/reference/probes/weight_slope_probe.py`; contracts A-42).
-fn slope_index(k: usize, np: usize) -> f64 {
+pub(crate) fn slope_index(k: usize, np: usize) -> f64 {
     k.min(np.saturating_sub(2)) as f64
 }
 

@@ -1840,6 +1840,15 @@ fn check_raw<'py>(
     })
 }
 
+/// Rust source of a fixed-size controller for microcontrollers (docs/numerical/micro-mpc.md).
+#[pyfunction]
+fn micro_controller_raw(py: Python<'_>, raw: &Bound<'_, PyDict>) -> PyResult<String> {
+    guarded(|| {
+        let raw = raw_from_py(raw)?;
+        crate::lower::micro_controller(&raw).map_err(|e| model_error_to_py(py, &e))
+    })
+}
+
 /// Serialize a raw model dict to `raw-gekko/0` JSON (fixtures and bug reports; not a hot path).
 #[pyfunction]
 fn raw_to_json(raw: &Bound<'_, PyDict>) -> PyResult<String> {
@@ -1910,6 +1919,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(compile_raw, m)?)?;
     m.add_function(wrap_pyfunction!(check_raw, m)?)?;
     m.add_function(wrap_pyfunction!(raw_to_json, m)?)?;
+    m.add_function(wrap_pyfunction!(micro_controller_raw, m)?)?;
     m.add_function(wrap_pyfunction!(canonical_expression, m)?)?;
     Ok(())
 }
