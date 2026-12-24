@@ -1,0 +1,34 @@
+{
+ "id": "hcsr04",
+ "kind": "sensor",
+ "name": "HC-SR04 ultrasonic level",
+ "short": "HC-SR04",
+ "icon": "sonar",
+ "measures": "cm",
+ "pins": [
+  {
+   "role": "trigger",
+   "needs": "digital"
+  },
+  {
+   "role": "echo",
+   "needs": "digital"
+  }
+ ],
+ "params": [
+  {
+   "key": "empty",
+   "label": "Distance to the empty tank's floor",
+   "value": 30,
+   "unit": "cm"
+  }
+ ],
+ "range": [
+  -2,
+  400
+ ],
+ "read_ms": 25,
+ "about": "Looks down at the liquid. Level = distance to the floor minus distance to the surface.",
+ "setup": "pinMode({{pin.trigger}}, OUTPUT);\n    pinMode({{pin.echo}}, INPUT);",
+ "read": "digitalWrite({{pin.trigger}}, HIGH);\n    delayMicroseconds(10);\n    digitalWrite({{pin.trigger}}, LOW);\n    uint32_t echo = pulseIn({{pin.echo}}, HIGH, 25000); /* microseconds; 0: no echo */\n    return echo ? {{empty}} - echo * 0.01715f : NAN;"
+}

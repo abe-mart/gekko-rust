@@ -1,0 +1,59 @@
+{
+ "id": "analog_linear",
+ "kind": "sensor",
+ "name": "Analog sensor (straight line)",
+ "short": "Analog",
+ "icon": "gauge",
+ "measures": "any",
+ "pins": [
+  {
+   "role": "signal",
+   "needs": "analog"
+  }
+ ],
+ "params": [
+  {
+   "key": "v0",
+   "label": "Voltage at the low point",
+   "value": 0.5,
+   "unit": "V"
+  },
+  {
+   "key": "y0",
+   "label": "Reading at the low point",
+   "value": 0,
+   "unit": "unit"
+  },
+  {
+   "key": "v1",
+   "label": "Voltage at the high point",
+   "value": 4.5,
+   "unit": "V"
+  },
+  {
+   "key": "y1",
+   "label": "Reading at the high point",
+   "value": 25,
+   "unit": "unit"
+  },
+  {
+   "key": "samples",
+   "label": "Readings averaged",
+   "value": 16,
+   "unit": "",
+   "min": 1,
+   "max": 64,
+   "integer": true
+  }
+ ],
+ "range_from": [
+  "y0",
+  "y1"
+ ],
+ "volts_from": [
+  "v0",
+  "v1"
+ ],
+ "about": "Pressure transducer, tachometer, potentiometer: anything whose voltage follows a straight line.",
+ "read": "float volt = average({{pin.signal}}, {{samples}}) * ({{vref}} / {{adc_steps}});\n    return {{y0}} + (volt - {{v0}}) * (({{y1}} - {{y0}}) / ({{v1}} - {{v0}}));"
+}

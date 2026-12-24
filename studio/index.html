@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GEKKO Embedded Control Studio</title>
+<meta name="claude:search" content="A visual studio for putting a predictive controller on an Arduino. Pick a plant and a board, wire sensors and actuators to its pins on a drawing of the board, see which controllers fit its memory and speed, and download the firmware. A yellow workbench with a teal circuit board, coloured wires and a fit grid. Also: Arduino pin planner, MPC firmware generator, embedded control designer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=JetBrains+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>GEKKO Embedded Control Studio</h1>
+  <div class="tools">
+    <button id="undo" type="button">Undo</button>
+    <button id="redo" type="button">Redo</button>
+    <button id="save" type="button">Save project</button>
+    <label class="button" for="open">Open<input id="open" type="file" accept=".json,application/json"></label>
+  </div>
+</header>
+<main>
+  <section id="bench" aria-label="Board and wiring">
+    <div class="pickers">
+      <label for="model">Plant<select id="model"></select></label>
+      <label for="board">Board<select id="board"></select></label>
+      <label for="vref">Analog reference<select id="vref"><option value="5">5 V, the supply</option><option value="3.3">3.3 V, wired to AREF</option></select></label>
+    </div>
+    <div class="scroll"><svg id="drawing" role="group" aria-label="The board with its devices"></svg></div>
+    <div id="palette" class="palette" aria-label="Add a device"></div>
+  </section>
+  <aside>
+    <section id="inspector"></section>
+    <section id="checks" aria-live="polite"></section>
+    <section id="controller">
+      <h2>Which controller fits</h2>
+      <table id="grid"></table>
+      <button id="auto" type="button">Pick the best for me</button>
+      <div id="detail"></div>
+    </section>
+  </aside>
+  <section id="firmware">
+    <h2>Firmware</h2>
+    <div class="ship">
+      <div id="ship"></div>
+      <div class="code" id="code-box">
+        <div class="tabs"><button id="tab-sketch" type="button">Sketch</button><button id="tab-header" type="button">controller.h</button><button id="copy" type="button">Copy</button></div>
+        <pre id="code" tabindex="0"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+<footer id="foot"></footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

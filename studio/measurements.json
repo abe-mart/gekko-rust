@@ -1,0 +1,736 @@
+{
+ "generator_commit": "a9b038d",
+ "devices": {
+  "analog_linear": {
+   "flash": 8,
+   "ram": 0
+  },
+  "hbridge": {
+   "flash": 16,
+   "ram": 0
+  },
+  "hcsr04": {
+   "flash": 230,
+   "ram": -2
+  },
+  "led": {
+   "flash": 32,
+   "ram": 0
+  },
+  "pwm": {
+   "flash": 0,
+   "ram": 0
+  },
+  "tmp36": {
+   "flash": 0,
+   "ram": 0
+  }
+ },
+ "controllers": {
+  "tclab/10/rti": {
+   "header": "controllers/tclab-10-rti.h",
+   "avr": {
+    "flash": 20866,
+    "ram": 890,
+    "free": 672,
+    "ms_first": 138,
+    "ms_max": 93,
+    "ms_median": 80.0,
+    "cycles": 45,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 7066,
+    "ram": 616
+   }
+  },
+  "tclab/10/linear": {
+   "header": "controllers/tclab-10-linear.h",
+   "avr": {
+    "flash": 15062,
+    "ram": 644,
+    "free": 1217,
+    "ms_first": 49,
+    "ms_max": 32,
+    "ms_median": 9.0,
+    "cycles": 46,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 4952,
+    "ram": 368
+   }
+  },
+  "tclab/15/rti": {
+   "header": "controllers/tclab-15-rti.h",
+   "avr": {
+    "flash": 23418,
+    "ram": 1170,
+    "free": 392,
+    "ms_first": 193,
+    "ms_max": 156,
+    "ms_median": 122.0,
+    "cycles": 45,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 9602,
+    "ram": 896
+   }
+  },
+  "tclab/15/linear": {
+   "header": "controllers/tclab-15-linear.h",
+   "avr": {
+    "flash": 17612,
+    "ram": 804,
+    "free": 1057,
+    "ms_first": 63,
+    "ms_max": 52,
+    "ms_median": 13.0,
+    "cycles": 46,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 7488,
+    "ram": 528
+   }
+  },
+  "tclab/20/rti": {
+   "header": "controllers/tclab-20-rti.h",
+   "avr": {
+    "flash": 26780,
+    "ram": 1450,
+    "free": 112,
+    "ms_first": 258,
+    "ms_max": 227,
+    "ms_median": 169.0,
+    "cycles": 45,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 12974,
+    "ram": 1176
+   }
+  },
+  "tclab/20/linear": {
+   "header": "controllers/tclab-20-linear.h",
+   "avr": {
+    "flash": 20974,
+    "ram": 964,
+    "free": 897,
+    "ms_first": 84,
+    "ms_max": 68,
+    "ms_median": 17.0,
+    "cycles": 46,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 10820,
+    "ram": 688
+   }
+  },
+  "tclab/25/rti": {
+   "header": "controllers/tclab-25-rti.h",
+   "avr": {
+    "flash": 30932,
+    "ram": 1730,
+    "free": -168,
+    "ms_first": 323,
+    "ms_max": 305,
+    "ms_median": 219.0,
+    "cycles": 45,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 17130,
+    "ram": 1456
+   }
+  },
+  "tclab/25/linear": {
+   "header": "controllers/tclab-25-linear.h",
+   "avr": {
+    "flash": 25124,
+    "ram": 1124,
+    "free": 737,
+    "ms_first": 114,
+    "ms_max": 85,
+    "ms_median": 22.0,
+    "cycles": 45,
+    "final_error": 0.55,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 14960,
+    "ram": 848
+   }
+  },
+  "tclab/30/rti": {
+   "refused": "UnsupportedFeature: the controller does not fit: it needs 1733 bytes of RAM and a stack of at least 330, of 2048 bytes\n  hint: use fewer time steps, MV_STEP_HOR, fewer limits on variables, or method=\"linear\""
+  },
+  "tclab/30/linear": {
+   "header": "controllers/tclab-30-linear.h",
+   "avr": {
+    "flash": 30074,
+    "ram": 1284,
+    "free": 577,
+    "ms_first": 363,
+    "ms_max": 109,
+    "ms_median": 26.0,
+    "cycles": 45,
+    "final_error": 0.87,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 19900,
+    "ram": 1008
+   }
+  },
+  "single_heater/10/rti": {
+   "header": "controllers/single_heater-10-rti.h",
+   "avr": {
+    "flash": 16052,
+    "ram": 574,
+    "free": 1259,
+    "ms_first": 45,
+    "ms_max": 33,
+    "ms_median": 27.0,
+    "cycles": 46,
+    "final_error": 0.22,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 4548,
+    "ram": 316
+   }
+  },
+  "single_heater/10/linear": {
+   "header": "controllers/single_heater-10-linear.h",
+   "avr": {
+    "flash": 11692,
+    "ram": 452,
+    "free": 1445,
+    "ms_first": 15,
+    "ms_max": 13,
+    "ms_median": 3.0,
+    "cycles": 46,
+    "final_error": 0.22,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 2564,
+    "ram": 192
+   }
+  },
+  "single_heater/20/rti": {
+   "header": "controllers/single_heater-20-rti.h",
+   "avr": {
+    "flash": 17894,
+    "ram": 854,
+    "free": 979,
+    "ms_first": 82,
+    "ms_max": 66,
+    "ms_median": 55.0,
+    "cycles": 45,
+    "final_error": 0.42,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 6364,
+    "ram": 596
+   }
+  },
+  "single_heater/20/linear": {
+   "header": "controllers/single_heater-20-linear.h",
+   "avr": {
+    "flash": 13370,
+    "ram": 612,
+    "free": 1285,
+    "ms_first": 25,
+    "ms_max": 19,
+    "ms_median": 5.0,
+    "cycles": 46,
+    "final_error": 0.22,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 4192,
+    "ram": 352
+   }
+  },
+  "single_heater/30/rti": {
+   "header": "controllers/single_heater-30-rti.h",
+   "avr": {
+    "flash": 20510,
+    "ram": 1134,
+    "free": 699,
+    "ms_first": 126,
+    "ms_max": 105,
+    "ms_median": 88.0,
+    "cycles": 45,
+    "final_error": 0.42,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 8984,
+    "ram": 876
+   }
+  },
+  "single_heater/30/linear": {
+   "header": "controllers/single_heater-30-linear.h",
+   "avr": {
+    "flash": 15802,
+    "ram": 772,
+    "free": 1125,
+    "ms_first": 37,
+    "ms_max": 27,
+    "ms_median": 7.0,
+    "cycles": 46,
+    "final_error": 0.22,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 6608,
+    "ram": 512
+   }
+  },
+  "single_heater/40/rti": {
+   "header": "controllers/single_heater-40-rti.h",
+   "avr": {
+    "flash": 23934,
+    "ram": 1414,
+    "free": 419,
+    "ms_first": 172,
+    "ms_max": 161,
+    "ms_median": 124.0,
+    "cycles": 45,
+    "final_error": 0.42,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 12392,
+    "ram": 1156
+   }
+  },
+  "single_heater/40/linear": {
+   "header": "controllers/single_heater-40-linear.h",
+   "avr": {
+    "flash": 19046,
+    "ram": 932,
+    "free": 965,
+    "ms_first": 51,
+    "ms_max": 35,
+    "ms_median": 9.0,
+    "cycles": 46,
+    "final_error": 0.22,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 9840,
+    "ram": 672
+   }
+  },
+  "quad_tank/8/rti": {
+   "header": "controllers/quad_tank-8-rti.h",
+   "avr": {
+    "flash": 21178,
+    "ram": 820,
+    "free": 740,
+    "ms_first": 123,
+    "ms_max": 177,
+    "ms_median": 64.5,
+    "cycles": 61,
+    "final_error": 0.03,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 7194,
+    "ram": 548
+   }
+  },
+  "quad_tank/8/linear": {
+   "header": "controllers/quad_tank-8-linear.h",
+   "avr": {
+    "flash": 15340,
+    "ram": 658,
+    "free": 1195,
+    "ms_first": 18,
+    "ms_max": 14,
+    "ms_median": 10.0,
+    "cycles": 61,
+    "final_error": 0.03,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 5148,
+    "ram": 384
+   }
+  },
+  "quad_tank/12/rti": {
+   "header": "controllers/quad_tank-12-rti.h",
+   "avr": {
+    "flash": 23772,
+    "ram": 1060,
+    "free": 500,
+    "ms_first": 183,
+    "ms_max": 262,
+    "ms_median": 101.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 9722,
+    "ram": 788
+   }
+  },
+  "quad_tank/12/linear": {
+   "header": "controllers/quad_tank-12-linear.h",
+   "avr": {
+    "flash": 17966,
+    "ram": 818,
+    "free": 1035,
+    "ms_first": 27,
+    "ms_max": 22,
+    "ms_median": 14.0,
+    "cycles": 61,
+    "final_error": 0.03,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 7768,
+    "ram": 544
+   }
+  },
+  "quad_tank/16/rti": {
+   "header": "controllers/quad_tank-16-rti.h",
+   "avr": {
+    "flash": 27144,
+    "ram": 1300,
+    "free": 260,
+    "ms_first": 231,
+    "ms_max": 366,
+    "ms_median": 132.0,
+    "cycles": 60,
+    "final_error": 0.03,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 13122,
+    "ram": 1028
+   }
+  },
+  "quad_tank/16/linear": {
+   "header": "controllers/quad_tank-16-linear.h",
+   "avr": {
+    "flash": 21402,
+    "ram": 978,
+    "free": 875,
+    "ms_first": 34,
+    "ms_max": 27,
+    "ms_median": 17.0,
+    "cycles": 61,
+    "final_error": 0.03,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 11180,
+    "ram": 704
+   }
+  },
+  "tclab/10/nmpc": {
+   "arm": {
+    "flash": 64140,
+    "ram": 1340,
+    "stack": 1796,
+    "instructions_first": 211280,
+    "instructions_max": 256400,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "tclab/15/nmpc": {
+   "arm": {
+    "flash": 66636,
+    "ram": 1980,
+    "stack": 1908,
+    "instructions_first": 400200,
+    "instructions_max": 281720,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "tclab/20/nmpc": {
+   "arm": {
+    "flash": 69904,
+    "ram": 2620,
+    "stack": 1948,
+    "instructions_first": 554840,
+    "instructions_max": 505200,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "tclab/25/nmpc": {
+   "arm": {
+    "flash": 64716,
+    "ram": 3260,
+    "stack": 1796,
+    "instructions_first": 846240,
+    "instructions_max": 639760,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "tclab/30/nmpc": {
+   "arm": {
+    "flash": 66932,
+    "ram": 3900,
+    "stack": 1804,
+    "instructions_first": 860880,
+    "instructions_max": 753320,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "single_heater/10/nmpc": {
+   "arm": {
+    "flash": 50504,
+    "ram": 556,
+    "stack": 632,
+    "instructions_first": 36560,
+    "instructions_max": 52800,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "single_heater/20/nmpc": {
+   "arm": {
+    "flash": 51192,
+    "ram": 1076,
+    "stack": 664,
+    "instructions_first": 101520,
+    "instructions_max": 62480,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "single_heater/30/nmpc": {
+   "arm": {
+    "flash": 51352,
+    "ram": 1596,
+    "stack": 672,
+    "instructions_first": 154680,
+    "instructions_max": 100240,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "single_heater/40/nmpc": {
+   "arm": {
+    "flash": 53188,
+    "ram": 2116,
+    "stack": 664,
+    "instructions_first": 247320,
+    "instructions_max": 170280,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "quad_tank/8/nmpc": {
+   "arm": {
+    "flash": 63656,
+    "ram": 1144,
+    "stack": 1876,
+    "instructions_first": 249480,
+    "instructions_max": 382000,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "quad_tank/12/nmpc": {
+   "arm": {
+    "flash": 65632,
+    "ram": 1688,
+    "stack": 1884,
+    "instructions_first": 379720,
+    "instructions_max": 490960,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "quad_tank/16/nmpc": {
+   "arm": {
+    "flash": 66068,
+    "ram": 2232,
+    "stack": 1884,
+    "instructions_first": 508840,
+    "instructions_max": 808520,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "motor_speed/10/rti": {
+   "header": "controllers/motor_speed-10-rti.h",
+   "avr": {
+    "flash": 15242,
+    "ram": 608,
+    "free": 1267,
+    "ms_first": 42,
+    "ms_max": 25,
+    "ms_median": 15.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 4602,
+    "ram": 352
+   }
+  },
+  "motor_speed/10/linear": {
+   "header": "controllers/motor_speed-10-linear.h",
+   "avr": {
+    "flash": 12062,
+    "ram": 526,
+    "free": 1374,
+    "ms_first": 27,
+    "ms_max": 8,
+    "ms_median": 3.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 3106,
+    "ram": 268
+   }
+  },
+  "motor_speed/20/rti": {
+   "header": "controllers/motor_speed-20-rti.h",
+   "avr": {
+    "flash": 18722,
+    "ram": 928,
+    "free": 947,
+    "ms_first": 80,
+    "ms_max": 66,
+    "ms_median": 40.0,
+    "cycles": 58,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 8046,
+    "ram": 672
+   }
+  },
+  "motor_speed/20/linear": {
+   "header": "controllers/motor_speed-20-linear.h",
+   "avr": {
+    "flash": 15342,
+    "ram": 766,
+    "free": 1134,
+    "ms_first": 51,
+    "ms_max": 18,
+    "ms_median": 6.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 6378,
+    "ram": 508
+   }
+  },
+  "motor_speed/30/rti": {
+   "header": "controllers/motor_speed-30-rti.h",
+   "avr": {
+    "flash": 24020,
+    "ram": 1248,
+    "free": 627,
+    "ms_first": 123,
+    "ms_max": 109,
+    "ms_median": 97.0,
+    "cycles": 30,
+    "final_error": 8.61,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 13288,
+    "ram": 992
+   }
+  },
+  "motor_speed/30/linear": {
+   "header": "controllers/motor_speed-30-linear.h",
+   "avr": {
+    "flash": 20438,
+    "ram": 1006,
+    "free": 894,
+    "ms_first": 76,
+    "ms_max": 41,
+    "ms_median": 8.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 11456,
+    "ram": 748
+   }
+  },
+  "motor_speed/10/nmpc": {
+   "arm": {
+    "flash": 48608,
+    "ram": 432,
+    "stack": 440,
+    "instructions_first": 97440,
+    "instructions_max": 18240,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "motor_speed/20/nmpc": {
+   "arm": {
+    "flash": 49452,
+    "ram": 832,
+    "stack": 424,
+    "instructions_first": 206840,
+    "instructions_max": 51600,
+    "statuses": [
+     "converged"
+    ]
+   }
+  },
+  "motor_speed/30/nmpc": {
+   "arm": {
+    "flash": 49676,
+    "ram": 1232,
+    "stack": 448,
+    "instructions_first": 324640,
+    "instructions_max": 78040,
+    "statuses": [
+     "converged"
+    ]
+   }
+  }
+ }
+}

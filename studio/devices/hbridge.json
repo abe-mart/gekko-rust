@@ -1,0 +1,29 @@
+{
+ "id": "hbridge",
+ "kind": "actuator",
+ "name": "Motor on an H-bridge",
+ "short": "H-bridge",
+ "icon": "motor",
+ "drives": "any",
+ "pins": [
+  {
+   "role": "speed",
+   "needs": "pwm"
+  },
+  {
+   "role": "direction",
+   "needs": "digital"
+  }
+ ],
+ "params": [
+  {
+   "key": "full",
+   "label": "Value at full power",
+   "value": 100,
+   "unit": "unit"
+  }
+ ],
+ "about": "L298N, TB6612 and similar: one pin for power, one for direction.",
+ "setup": "pinMode({{pin.speed}}, OUTPUT);\n    pinMode({{pin.direction}}, OUTPUT);",
+ "write": "digitalWrite({{pin.direction}}, value < 0 ? HIGH : LOW);\n    analogWrite({{pin.speed}}, (int)(constrain(fabs(value) / {{full}}, 0.0f, 1.0f) * 255 + 0.5f));"
+}

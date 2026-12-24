@@ -1,0 +1,17 @@
+{
+ "id": "led",
+ "kind": "extra",
+ "name": "Status light",
+ "short": "LED",
+ "icon": "led",
+ "pins": [
+  {
+   "role": "signal",
+   "needs": "digital"
+  }
+ ],
+ "params": [],
+ "about": "On while the controller runs. Use a series resistor.",
+ "setup": "pinMode({{pin.signal}}, OUTPUT);",
+ "show": "digitalWrite({{pin.signal}}, running);"
+}

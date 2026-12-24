@@ -1,0 +1,50 @@
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c2023);--ink:light-dark(#10282b,#e9f3f2);--soft:light-dark(#4b6164,#a3b9ba);
+--bench:light-dark(#ffcf4a,#17393d);--bench-ink:light-dark(#2b2408,#e9f3f2);--card:light-dark(#fff,#0f282b);--line:light-dark(#c9d3d3,#33565a);
+--pcb:#00797f;--pcb-dark:#005a60;--sensor:light-dark(#0b4fb3,#7db4ff);--actuator:light-dark(#c4261d,#ff8d7e);--extra:light-dark(#3c3c3c,#d9d9d9);
+--ok:light-dark(#0a6b4e,#5fd6a8);--ok-bg:light-dark(#d5f0e4,#12483a);--tight:light-dark(#7a4d00,#ffcf4a);--tight-bg:light-dark(#ffe9ad,#4d3c0c);--no:light-dark(#a32018,#ff9f93);--no-bg:light-dark(#fbdeda,#4c2220)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(22px,2.6vw,30px);line-height:1.1;font-weight:700}h2{font-size:26px;line-height:1.15;font-weight:700}h3{font-size:19px;line-height:1.2;font-weight:600}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:14px max(16px,2vw)}
+.tools,.tabs{display:flex;flex-wrap:wrap;gap:8px}
+button,.button,select,input{font:inherit;color:inherit;min-height:44px;border-radius:6px;border:1.5px solid var(--line);background:var(--card);padding:0 14px}
+button,.button{cursor:pointer;font-weight:600;display:inline-flex;align-items:center;gap:8px}
+button:hover:not(:disabled),.button:hover{border-color:currentColor}button:disabled{opacity:.45;cursor:default}
+.primary{background:var(--pcb);border-color:var(--pcb);color:#fff}
+:focus-visible{outline:3px solid var(--sensor);outline-offset:2px}
+.button input{position:absolute;width:1px;height:1px;min-height:0;padding:0;opacity:0}.button:focus-within{outline:3px solid var(--sensor)}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,32vw);grid-template-areas:"bench side" "ship ship"}
+#bench{grid-area:bench;background:var(--bench);color:var(--bench-ink);padding:18px max(16px,2vw) 20px}
+aside{grid-area:side;padding:20px max(16px,2vw) 20px 24px;border-top:1.5px solid var(--line);display:grid;gap:26px;align-content:start}
+#firmware{grid-area:ship;border-top:1.5px solid var(--line)}
+#firmware{padding:32px max(16px,2vw)}
+.pickers{display:grid;grid-template-columns:repeat(3,minmax(0,230px));gap:14px}
+label{font-weight:600;font-size:15px;display:grid;gap:4px}label select,label input{width:100%;font-weight:500;font-size:16px;color:var(--ink)}
+.scroll{overflow-x:auto}pre{overflow:auto}
+svg{display:block;width:100%;min-width:600px;height:auto;touch-action:pan-x pan-y;user-select:none;font-family:Barlow,"Segoe UI",sans-serif}
+.dev{cursor:pointer}.dev:focus{outline:none}.dev:focus-visible .body{stroke:var(--sensor);stroke-width:14}
+.dev .body{fill:var(--card);stroke:var(--w);stroke-width:7}.dev.sel .body{stroke-width:18}.dev text{fill:var(--ink)}.dev .sub{fill:var(--soft)}.dev .glyph{fill:none;stroke:var(--w);stroke-width:11;stroke-linecap:round;stroke-linejoin:round}
+.sensor{--w:var(--sensor)}.actuator{--w:var(--actuator)}.extra{--w:var(--extra)}
+.wire{fill:none;stroke:var(--w);stroke-width:15;stroke-linecap:round;pointer-events:none}.halo{fill:none;stroke:#fff;stroke-width:25;stroke-linecap:round;pointer-events:none;opacity:.85}
+.dim{opacity:.35}.term{fill:var(--w);stroke:var(--card);stroke-width:7;cursor:grab;touch-action:none}.term.empty{fill:var(--card);stroke:var(--no);stroke-width:12}
+.pin{fill:#d9c37a}.pin.free{fill:#fff;stroke:#ffcf4a;stroke-width:14;cursor:pointer}.pin.now{fill:#ffcf4a;stroke:#fff;stroke-width:14}
+.silk{fill:#fff;font-size:52px;font-weight:600}.palette{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.palette button{color:var(--ink)}.palette svg{min-width:0;width:26px;height:26px;fill:none;stroke:var(--w);stroke-width:11;stroke-linecap:round;stroke-linejoin:round}
+.fields{display:grid;gap:12px;margin-top:12px}.fields p,.note{color:var(--soft);font-size:15px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+.top{display:flex;justify-content:space-between;align-items:start;gap:10px}.top button{flex:none}
+[hidden]{display:none!important}#bench .scroll{margin-top:18px}
+#checks ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:6px}#checks li{padding:8px 12px;border-radius:6px;font-size:15px}
+.ok{color:var(--ok);background:var(--ok-bg)}.tight,.warn{color:var(--tight);background:var(--tight-bg)}.no,.error{color:var(--no);background:var(--no-bg)}
+table{border-collapse:separate;border-spacing:4px;width:100%;margin:10px -4px 0}th{font-weight:600;text-align:start;font-size:16px}thead th{font-size:15px;color:var(--soft);text-align:center;font-weight:500}thead th:first-child{text-align:start}
+td{padding:0}td button{width:100%;min-width:46px;justify-content:center;border:3px solid transparent;padding:0 4px}td button.later{background:repeating-linear-gradient(135deg,var(--ok-bg) 0 8px,transparent 8px 16px)}
+td button[aria-pressed=true]{border-color:var(--ink)}#auto{margin:8px 0 20px}
+.bar{display:grid;grid-template-columns:5.5em 1fr;gap:2px 12px;margin-top:14px;font-size:16px}.bar b{font-weight:600}.bar i{grid-column:1/-1;height:12px;border-radius:3px;background:light-dark(#e4eaea,#1f4044);overflow:hidden}.bar i::before{content:"";display:block;height:100%;width:var(--p);background:var(--c)}.bar span{text-align:end}
+#detail ul{margin:14px 0 0;padding-left:20px}#detail .note{margin-top:14px}
+.ship{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:24px 48px;margin-top:16px;align-items:start}
+#ship ol{padding-left:22px;margin:18px 0 0;display:grid;gap:8px}#ship .note{margin-top:16px}
+.code pre{margin:10px 0 0;height:440px;background:#0c2023;color:#dcebea;border-radius:6px;padding:16px;font:14px/1.5 "JetBrains Mono",Consolas,monospace}code{font:14px "JetBrains Mono",Consolas,monospace;overflow-wrap:anywhere}
+.tabs button[aria-pressed=true]{border-color:var(--ink)}#copy{margin-left:auto}
+footer{background:var(--pcb-dark);color:#fff;padding:22px max(16px,2vw)}footer p{max-width:80ch}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"bench" "side" "ship"}aside{padding:20px max(16px,2vw)}.ship{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:560px){.pickers{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.pickers label:last-child{grid-column:1/-1}table{border-spacing:3px}th{font-size:14px}td button{min-width:46px;font-size:14px}}

@@ -1,0 +1,315 @@
+{
+ "id": "uno_r4",
+ "name": "Arduino Uno R4 Minima",
+ "width": 2700,
+ "height": 2100,
+ "usb": "C",
+ "pins": [
+  {
+   "id": "D0",
+   "label": "0",
+   "code": "0",
+   "x": 2500,
+   "y": 100,
+   "caps": [
+    "digital"
+   ],
+   "reserved": "the serial port",
+   "note": "Serial receive"
+  },
+  {
+   "id": "D1",
+   "label": "1",
+   "code": "1",
+   "x": 2400,
+   "y": 100,
+   "caps": [
+    "digital"
+   ],
+   "reserved": "the serial port",
+   "note": "Serial transmit"
+  },
+  {
+   "id": "D2",
+   "label": "2",
+   "code": "2",
+   "x": 2300,
+   "y": 100,
+   "caps": [
+    "digital"
+   ]
+  },
+  {
+   "id": "D3",
+   "label": "3",
+   "code": "3",
+   "x": 2200,
+   "y": 100,
+   "caps": [
+    "digital",
+    "pwm"
+   ]
+  },
+  {
+   "id": "D4",
+   "label": "4",
+   "code": "4",
+   "x": 2100,
+   "y": 100,
+   "caps": [
+    "digital"
+   ]
+  },
+  {
+   "id": "D5",
+   "label": "5",
+   "code": "5",
+   "x": 2000,
+   "y": 100,
+   "caps": [
+    "digital",
+    "pwm"
+   ]
+  },
+  {
+   "id": "D6",
+   "label": "6",
+   "code": "6",
+   "x": 1900,
+   "y": 100,
+   "caps": [
+    "digital",
+    "pwm"
+   ]
+  },
+  {
+   "id": "D7",
+   "label": "7",
+   "code": "7",
+   "x": 1800,
+   "y": 100,
+   "caps": [
+    "digital"
+   ]
+  },
+  {
+   "id": "D8",
+   "label": "8",
+   "code": "8",
+   "x": 1640,
+   "y": 100,
+   "caps": [
+    "digital"
+   ]
+  },
+  {
+   "id": "D9",
+   "label": "9",
+   "code": "9",
+   "x": 1540,
+   "y": 100,
+   "caps": [
+    "digital",
+    "pwm"
+   ]
+  },
+  {
+   "id": "D10",
+   "label": "10",
+   "code": "10",
+   "x": 1440,
+   "y": 100,
+   "caps": [
+    "digital",
+    "pwm"
+   ]
+  },
+  {
+   "id": "D11",
+   "label": "11",
+   "code": "11",
+   "x": 1340,
+   "y": 100,
+   "caps": [
+    "digital",
+    "pwm"
+   ]
+  },
+  {
+   "id": "D12",
+   "label": "12",
+   "code": "12",
+   "x": 1240,
+   "y": 100,
+   "caps": [
+    "digital"
+   ]
+  },
+  {
+   "id": "D13",
+   "label": "13",
+   "code": "13",
+   "x": 1140,
+   "y": 100,
+   "caps": [
+    "digital"
+   ],
+   "note": "On-board LED"
+  },
+  {
+   "id": "A0",
+   "label": "A0",
+   "code": "A0",
+   "x": 2000,
+   "y": 2000,
+   "caps": [
+    "analog",
+    "digital"
+   ]
+  },
+  {
+   "id": "A1",
+   "label": "A1",
+   "code": "A1",
+   "x": 2100,
+   "y": 2000,
+   "caps": [
+    "analog",
+    "digital"
+   ]
+  },
+  {
+   "id": "A2",
+   "label": "A2",
+   "code": "A2",
+   "x": 2200,
+   "y": 2000,
+   "caps": [
+    "analog",
+    "digital"
+   ]
+  },
+  {
+   "id": "A3",
+   "label": "A3",
+   "code": "A3",
+   "x": 2300,
+   "y": 2000,
+   "caps": [
+    "analog",
+    "digital"
+   ]
+  },
+  {
+   "id": "A4",
+   "label": "A4",
+   "code": "A4",
+   "x": 2400,
+   "y": 2000,
+   "caps": [
+    "analog",
+    "digital"
+   ]
+  },
+  {
+   "id": "A5",
+   "label": "A5",
+   "code": "A5",
+   "x": 2500,
+   "y": 2000,
+   "caps": [
+    "analog",
+    "digital"
+   ]
+  }
+ ],
+ "power": [
+  {
+   "label": "GND",
+   "x": 1040,
+   "y": 100
+  },
+  {
+   "label": "AREF",
+   "x": 940,
+   "y": 100
+  },
+  {
+   "label": "SDA",
+   "x": 840,
+   "y": 100
+  },
+  {
+   "label": "SCL",
+   "x": 740,
+   "y": 100
+  },
+  {
+   "label": "",
+   "x": 1100,
+   "y": 2000
+  },
+  {
+   "label": "IOREF",
+   "x": 1200,
+   "y": 2000
+  },
+  {
+   "label": "RST",
+   "x": 1300,
+   "y": 2000
+  },
+  {
+   "label": "3V3",
+   "x": 1400,
+   "y": 2000
+  },
+  {
+   "label": "5V",
+   "x": 1500,
+   "y": 2000
+  },
+  {
+   "label": "GND",
+   "x": 1600,
+   "y": 2000
+  },
+  {
+   "label": "GND",
+   "x": 1700,
+   "y": 2000
+  },
+  {
+   "label": "VIN",
+   "x": 1800,
+   "y": 2000
+  }
+ ],
+ "chip": "Renesas RA4M1",
+ "measured_as": "ra4m1",
+ "clock_mhz": 48,
+ "flash": 245760,
+ "ram": 32768,
+ "ram_reserved": 9472,
+ "pin_ma": 8,
+ "adc_steps": 1024,
+ "supply_v": 5,
+ "look": "qfp",
+ "methods": [
+  "nmpc",
+  "rti",
+  "linear"
+ ],
+ "code": {
+  "includes": [
+   "<WDT.h>"
+  ],
+  "watchdog_start": "WDT.begin(4000);",
+  "watchdog_reset": "WDT.refresh();",
+  "idle": "",
+  "external_reference": "analogReference(AR_EXTERNAL);"
+ },
+ "ide_board": "Arduino UNO R4 Boards > Arduino UNO R4 Minima",
+ "fqbn": "arduino:renesas_uno:minima",
+ "untested": "The sketch has not been built with the R4's Arduino core yet."
+}

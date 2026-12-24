@@ -1,0 +1,330 @@
+[
+ {
+  "id": "tclab",
+  "name": "TCLab, both heaters",
+  "about": "Two heaters and two sensors that warm each other.",
+  "file": "embedded/examples/tclab.py",
+  "interval_s": 10,
+  "steps": [
+   10,
+   15,
+   20,
+   25,
+   30
+  ],
+  "default_steps": 20,
+  "start": [
+   "tc1",
+   "tc2",
+   "tc1",
+   "tc2"
+  ],
+  "inputs": [
+   {
+    "id": "q1",
+    "name": "Heater 1",
+    "unit": "%",
+    "min": 0,
+    "max": 100,
+    "off": 0
+   },
+   {
+    "id": "q2",
+    "name": "Heater 2",
+    "unit": "%",
+    "min": 0,
+    "max": 100,
+    "off": 0
+   }
+  ],
+  "outputs": [
+   {
+    "id": "tc1",
+    "name": "Temperature 1",
+    "unit": "°C",
+    "sp": 50,
+    "sp_min": 20,
+    "sp_max": 65,
+    "trip": 75
+   },
+   {
+    "id": "tc2",
+    "name": "Temperature 2",
+    "unit": "°C",
+    "sp": 40,
+    "sp_min": 20,
+    "sp_max": 65,
+    "trip": 75
+   }
+  ],
+  "vref": 3.3,
+  "wiring": [
+   {
+    "type": "tmp36",
+    "signal": "tc1",
+    "pins": {
+     "signal": "A0"
+    },
+    "params": {}
+   },
+   {
+    "type": "tmp36",
+    "signal": "tc2",
+    "pins": {
+     "signal": "A2"
+    },
+    "params": {}
+   },
+   {
+    "type": "pwm",
+    "signal": "q1",
+    "pins": {
+     "signal": "D3"
+    },
+    "params": {
+     "full": 127.5
+    }
+   },
+   {
+    "type": "pwm",
+    "signal": "q2",
+    "pins": {
+     "signal": "D5"
+    },
+    "params": {
+     "full": 255
+    }
+   },
+   {
+    "type": "led",
+    "signal": null,
+    "pins": {
+     "signal": "D9"
+    },
+    "params": {}
+   }
+  ]
+ },
+ {
+  "id": "single_heater",
+  "name": "One heater",
+  "about": "The simplest loop: one heater, one sensor.",
+  "file": "studio/models/single_heater.py",
+  "interval_s": 10,
+  "steps": [
+   10,
+   20,
+   30,
+   40
+  ],
+  "default_steps": 20,
+  "start": [
+   "tc",
+   "tc"
+  ],
+  "inputs": [
+   {
+    "id": "q",
+    "name": "Heater",
+    "unit": "%",
+    "min": 0,
+    "max": 100,
+    "off": 0
+   }
+  ],
+  "outputs": [
+   {
+    "id": "tc",
+    "name": "Temperature",
+    "unit": "°C",
+    "sp": 50,
+    "sp_min": 20,
+    "sp_max": 65,
+    "trip": 75
+   }
+  ],
+  "vref": 3.3,
+  "wiring": [
+   {
+    "type": "tmp36",
+    "signal": "tc",
+    "pins": {
+     "signal": "A0"
+    },
+    "params": {}
+   },
+   {
+    "type": "pwm",
+    "signal": "q",
+    "pins": {
+     "signal": "D3"
+    },
+    "params": {
+     "full": 127.5
+    }
+   }
+  ]
+ },
+ {
+  "id": "quad_tank",
+  "name": "Quadruple tank",
+  "about": "Two pumps feed four tanks; the lower two are measured.",
+  "file": "embedded/examples/quad_tank.py",
+  "interval_s": 5,
+  "steps": [
+   8,
+   12,
+   16
+  ],
+  "default_steps": 16,
+  "start": [
+   "h1",
+   "h2",
+   1.8,
+   1.4
+  ],
+  "inputs": [
+   {
+    "id": "v1",
+    "name": "Pump 1",
+    "unit": "V",
+    "min": 0,
+    "max": 8,
+    "off": 0
+   },
+   {
+    "id": "v2",
+    "name": "Pump 2",
+    "unit": "V",
+    "min": 0,
+    "max": 8,
+    "off": 0
+   }
+  ],
+  "outputs": [
+   {
+    "id": "h1",
+    "name": "Level 1",
+    "unit": "cm",
+    "sp": 15,
+    "sp_min": 8,
+    "sp_max": 18,
+    "trip": 21
+   },
+   {
+    "id": "h2",
+    "name": "Level 2",
+    "unit": "cm",
+    "sp": 14,
+    "sp_min": 8,
+    "sp_max": 18,
+    "trip": 21
+   }
+  ],
+  "vref": 5,
+  "wiring": [
+   {
+    "type": "analog_linear",
+    "signal": "h1",
+    "pins": {
+     "signal": "A0"
+    },
+    "params": {
+     "y1": 25
+    }
+   },
+   {
+    "type": "analog_linear",
+    "signal": "h2",
+    "pins": {
+     "signal": "A1"
+    },
+    "params": {
+     "y1": 25
+    }
+   },
+   {
+    "type": "pwm",
+    "signal": "v1",
+    "pins": {
+     "signal": "D5"
+    },
+    "params": {
+     "full": 12
+    }
+   },
+   {
+    "type": "pwm",
+    "signal": "v2",
+    "pins": {
+     "signal": "D6"
+    },
+    "params": {
+     "full": 12
+    }
+   }
+  ]
+ },
+ {
+  "id": "motor_speed",
+  "name": "Motor speed",
+  "about": "A small DC motor with a fan: a fast loop.",
+  "file": "studio/models/motor_speed.py",
+  "interval_s": 0.05,
+  "steps": [
+   10,
+   20,
+   30
+  ],
+  "default_steps": 20,
+  "start": [
+   "w"
+  ],
+  "inputs": [
+   {
+    "id": "v",
+    "name": "Motor power",
+    "unit": "%",
+    "min": 0,
+    "max": 100,
+    "off": 0
+   }
+  ],
+  "outputs": [
+   {
+    "id": "w",
+    "name": "Speed",
+    "unit": "rev/s",
+    "sp": 30,
+    "sp_min": 0,
+    "sp_max": 45,
+    "trip": 58
+   }
+  ],
+  "vref": 5,
+  "wiring": [
+   {
+    "type": "analog_linear",
+    "signal": "w",
+    "pins": {
+     "signal": "A0"
+    },
+    "params": {
+     "v0": 0,
+     "y0": 0,
+     "v1": 5,
+     "y1": 60,
+     "samples": 8
+    }
+   },
+   {
+    "type": "pwm",
+    "signal": "v",
+    "pins": {
+     "signal": "D9"
+    },
+    "params": {}
+   }
+  ]
+ }
+]

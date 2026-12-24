@@ -1,0 +1,25 @@
+{
+ "id": "pwm",
+ "kind": "actuator",
+ "name": "Heater, pump or fan (PWM)",
+ "short": "PWM output",
+ "icon": "power",
+ "drives": "any",
+ "pins": [
+  {
+   "role": "signal",
+   "needs": "pwm"
+  }
+ ],
+ "params": [
+  {
+   "key": "full",
+   "label": "Value at full power",
+   "value": 100,
+   "unit": "unit"
+  }
+ ],
+ "about": "A MOSFET or transistor stage switched by the pin. The pin must not carry the load itself.",
+ "setup": "pinMode({{pin.signal}}, OUTPUT);",
+ "write": "analogWrite({{pin.signal}}, (int)(constrain(value / {{full}}, 0.0f, 1.0f) * 255 + 0.5f));"
+}

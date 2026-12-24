@@ -1,0 +1,32 @@
+{
+ "id": "tmp36",
+ "kind": "sensor",
+ "name": "TMP36 temperature sensor",
+ "short": "TMP36",
+ "icon": "temp",
+ "measures": "degC",
+ "pins": [
+  {
+   "role": "signal",
+   "needs": "analog"
+  }
+ ],
+ "params": [
+  {
+   "key": "samples",
+   "label": "Readings averaged",
+   "value": 64,
+   "unit": "",
+   "min": 1,
+   "max": 64,
+   "integer": true
+  }
+ ],
+ "range": [
+  0,
+  125
+ ],
+ "needs_reference": 3.3,
+ "about": "10 mV per °C, 500 mV at 0 °C. The sensor in the TCLab.",
+ "read": "return average({{pin.signal}}, {{samples}}) * ({{vref}} * 100 / {{adc_steps}}) - 50;"
+}
