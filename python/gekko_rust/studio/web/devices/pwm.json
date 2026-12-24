@@ -13,6 +13,12 @@
  ],
  "params": [
   {
+   "key": "zero",
+   "label": "Value at zero power",
+   "value": 0,
+   "unit": "unit"
+  },
+  {
    "key": "full",
    "label": "Value at full power",
    "value": 100,
@@ -21,5 +27,5 @@
  ],
  "about": "A MOSFET or transistor stage switched by the pin. The pin must not carry the load itself.",
  "setup": "pinMode({{pin.signal}}, OUTPUT);",
- "write": "analogWrite({{pin.signal}}, (int)(constrain(value / {{full}}, 0.0f, 1.0f) * 255 + 0.5f));"
+ "write": "analogWrite({{pin.signal}}, (int)(constrain((value - {{zero}}) / ({{full}} - {{zero}}), 0.0f, 1.0f) * 255 + 0.5f));"
 }

@@ -307,5 +307,15 @@
  ],
  "flash": 30720,
  "ide_board": "Arduino AVR Boards > Arduino Nano",
- "fqbn": "arduino:avr:nano"
+ "fqbn": "arduino:avr:nano",
+ "fqbn_choices": [
+  [
+   "arduino:avr:nano",
+   "New bootloader"
+  ],
+  [
+   "arduino:avr:nano:cpu=atmega328old",
+   "Old bootloader (many clones)"
+  ]
+ ]
 }

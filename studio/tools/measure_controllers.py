@@ -20,9 +20,8 @@ from pathlib import Path
 import numpy as np
 from bench import (
     CATALOG,
-    METHODS,
     ROOT,
-    STUDIO,
+    WEB,
     Bench,
     compile_sketch,
     gekko_model,
@@ -31,6 +30,7 @@ from bench import (
 from bench import header as generate_header
 
 import gekko_rust
+from gekko_rust.studio import models
 
 sys.path.insert(0, str(ROOT / "embedded"))
 import build_controller  # noqa: E402
@@ -50,7 +50,7 @@ def small(name, steps, method):
     except gekko_rust.ModelError as e:
         return {"refused": str(e)}
     file = f"controllers/{name}-{steps}-{method}.h.txt"
-    (STUDIO / file).write_text(text, encoding="utf-8")
+    (WEB / file).write_text(text, encoding="utf-8")
     out = {"header": file}
     try:
         with Bench(name, steps, method) as b:
@@ -77,7 +77,7 @@ def small(name, steps, method):
     with tempfile.TemporaryDirectory() as tmp:
         c, o = Path(tmp) / "c.c", Path(tmp) / "c.o"
         c.write_text(
-            f'#include "{STUDIO / file}"\nlmpc_t mpc;\nvoid i(void) {{ lmpc_init(&mpc); }}\n'
+            f'#include "{WEB / file}"\nlmpc_t mpc;\nvoid i(void) {{ lmpc_init(&mpc); }}\n'
             "void r(const float *x, const float *u) { lmpc_reset(&mpc, x, u); }\n"
             "int s(const float *a, const float *y, float *u) { return lmpc_step(&mpc, a, y, u); }\n"
         )
@@ -132,7 +132,7 @@ def device_costs():
     sensor, actuator = ({**w, "id": w["signal"]} for w in base["wiring"])
     f0, r0 = build([sensor, actuator])
     out = {}
-    for path in sorted((STUDIO / "devices").glob("*.json")):
+    for path in sorted((WEB / "devices").glob("*.json")):
         d = json.loads(path.read_text(encoding="utf-8"))
         free = {"analog": ["A0"], "pwm": ["D3"], "digital": ["D7", "D8"]}
         pins = {p["role"]: free[p["needs"]].pop(0) for p in d["pins"]}
@@ -149,8 +149,8 @@ def device_costs():
 
 
 def main():
-    (STUDIO / "controllers").mkdir(exist_ok=True)
-    out = STUDIO / "measurements.json"
+    (WEB / "controllers").mkdir(exist_ok=True)
+    out = WEB / "measurements.json"
     only = sys.argv[1:] or list(CATALOG)
     runs = [(name, n) for name in only for n in CATALOG[name]["steps"]]
     commit = subprocess.run(
@@ -164,7 +164,7 @@ def main():
         old = json.loads(out.read_text(encoding="utf-8"))["controllers"]
         result["controllers"] = {k: v for k, v in old.items() if k.split("/")[0] not in only}
     with ProcessPoolExecutor(4) as pool:
-        jobs = {(*r, k): pool.submit(small, *r, k) for r in runs for k in METHODS}
+        jobs = {(*r, k): pool.submit(small, *r, k) for r in runs for k in models.METHODS}
         for (name, steps, method), job in jobs.items():
             result["controllers"][f"{name}/{steps}/{method}"] = job.result()
     for name, steps in runs:  # cargo builds one at a time

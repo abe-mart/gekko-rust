@@ -25,6 +25,7 @@
       <label for="board">Board<select id="board"></select></label>
       <label for="vref">Analog reference<select id="vref"><option value="5">5 V, the supply</option><option value="3.3">3.3 V, wired to AREF</option></select></label>
     </div>
+    <div id="own" class="own" hidden><label class="button" for="open-model">Open your GEKKO model<input id="open-model" type="file" accept=".py"></label><button id="reload" type="button">Reload it</button><span id="own-status" role="status"></span></div>
     <div class="scroll"><svg id="drawing" role="group" aria-label="The board with its devices"></svg></div>
     <div id="palette" class="palette" aria-label="Add a device"></div>
   </section>

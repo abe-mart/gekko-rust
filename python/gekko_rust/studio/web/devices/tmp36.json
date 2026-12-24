@@ -20,6 +20,12 @@
    "min": 1,
    "max": 64,
    "integer": true
+  },
+  {
+   "key": "offset",
+   "label": "Added to °C (273.15 for K)",
+   "value": 0,
+   "unit": ""
   }
  ],
  "range": [
@@ -28,5 +34,5 @@
  ],
  "needs_reference": 3.3,
  "about": "10 mV per °C, 500 mV at 0 °C. The sensor in the TCLab.",
- "read": "return average({{pin.signal}}, {{samples}}) * ({{vref}} * 100 / {{adc_steps}}) - 50;"
+ "read": "return average({{pin.signal}}, {{samples}}) * ({{vref}} * 100 / {{adc_steps}}) - (50 - {{offset}});"
 }

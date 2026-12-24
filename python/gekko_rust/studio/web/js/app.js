@@ -3,10 +3,12 @@ import { METHODS, checkWiring, choose, fit, format, freePins, pinProblem } from 
 import { GLYPHS, draw, pinAt } from './drawing.js';
 import { defaultDevices, makeSketch } from './sketch.js';
 import { zip } from './zip.js';
+import { api, local } from './local.js';
 
 const BOARDS = ['uno_r3', 'uno_r4', 'nano'];
 const DEVICES = ['tmp36', 'analog_linear', 'hcsr04', 'pwm', 'hbridge', 'led'];
 const KEY = 'gekko-embedded-studio';
+const TIME_UNITS = [[1, 'seconds'], [60, 'minutes'], [3600, 'hours'], [0.001, 'milliseconds']];
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -26,17 +28,24 @@ let past = [];
 let future = [];
 let downloads = null;
 let message = '';
+let arduino = null; // local app: { found, core, ports }
+let port = '';
+let bootloader = 0; // for boards with fqbn_choices
+let busy = ''; // what the Arduino tools are doing
+let reading = false; // a model file
+let said = null; // { ok, text }: how that ended
 
 /** The project as check.js and sketch.js want it, with the limits set here in place of the catalog's. */
 function project() {
   const model = structuredClone(models.find((m) => m.id === state.model));
-  for (const o of model.outputs) Object.assign(o, state.limits[o.id]);
+  for (const s of [...model.outputs, ...model.inputs]) Object.assign(s, state.limits[s.id]);
+  if (model.own) model.interval_s = model.interval * state.time_unit;
   return { board: boards[state.board], model, vref: state.vref, devices: state.devices };
 }
 
 function freshState(model, board) {
   const m = models.find((x) => x.id === model);
-  return { model, board, vref: m.vref, auto: true, method: 'rti', steps: m.default_steps, limits: {}, devices: defaultDevices(m) };
+  return { model, board, vref: m.vref, time_unit: 1, auto: true, method: 'rti', steps: m.default_steps, limits: {}, devices: defaultDevices(m) };
 }
 
 /** A project from a file or an earlier visit, keeping only what makes sense. */
@@ -45,14 +54,15 @@ function clean(raw) {
   if (!m || !boards[raw.board] || !Array.isArray(raw.devices)) return null;
   const s = freshState(m.id, raw.board);
   s.vref = raw.vref === 3.3 ? 3.3 : 5;
+  if (TIME_UNITS.some(([v]) => v === raw.time_unit)) s.time_unit = raw.time_unit;
   s.auto = raw.auto !== false;
   if (METHODS[raw.method]) s.method = raw.method;
   if (m.steps.includes(raw.steps)) s.steps = raw.steps;
-  for (const o of m.outputs) {
+  for (const o of [...m.outputs, ...m.inputs]) {
     const l = raw.limits?.[o.id];
     if (!l) continue;
     s.limits[o.id] = {};
-    for (const k of ['sp', 'trip']) if (Number.isFinite(l[k])) s.limits[o.id][k] = l[k];
+    for (const k of ['sp', 'trip', 'sp_min', 'sp_max', 'off']) if (Number.isFinite(l[k])) s.limits[o.id][k] = l[k];
   }
   const signals = [...m.outputs, ...m.inputs].map((x) => x.id);
   s.devices = raw.devices.filter((d) => types[d?.type]).slice(0, 10).map((d, i) => {
@@ -110,14 +120,12 @@ function select(id, newRole) {
 function render() {
   const p = project();
   const problems = checkWiring(p, types);
-  for (const o of p.model.outputs) {
-    if (!(o.sp >= o.sp_min && o.sp <= o.sp_max)) problems.push({ level: 'error', text: `${o.name}: the set point goes from ${o.sp_min} to ${o.sp_max} ${o.unit}.` });
-    if (!(o.trip > o.sp)) problems.push({ level: 'error', text: `${o.name}: the stop limit must be above the set point.` });
-  }
   const ship = fit(state.method, state.steps, p, types, measurements);
   $('model').value = state.model;
   $('board').value = state.board;
   $('vref').value = state.vref;
+  $('reload').hidden = !p.model.own;
+  $('own-status').textContent = reading ? 'Reading the model and making its controllers.' : message;
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
   renderDrawing();
@@ -145,7 +153,7 @@ function renderInspector(p) {
   const box = $('inspector');
   if (!d) {
     box.innerHTML = `<h2>${esc(p.model.name)}</h2><p class="note">${esc(p.model.about)} A new move every ${format.ms(p.model.interval_s * 1000)}.</p>
-      <p class="note" style="margin-top:10px">Select a device to edit it. Drag the end of its wire to another pin.</p>`;
+      <p class="note" style="margin-top:10px">Select a device to edit it. Drag the end of its wire to another pin.</p>${p.model.own ? `<div class="fields"><label for="time-unit">The model's time is in<select id="time-unit">${options(TIME_UNITS, state.time_unit)}</select></label></div>` : ''}`;
     return;
   }
   const t = types[d.type];
@@ -156,10 +164,11 @@ function renderInspector(p) {
     return [q.id, by ? `${q.id}, in use` : q.id, Boolean(by)];
   });
   box.innerHTML = `<div class="top"><h2>${esc(t.name)}</h2><button id="remove" type="button">Remove</button></div><p class="note">${esc(t.about)}</p><div class="fields">
-    ${signals.length ? `<label for="signal">${t.kind === 'sensor' ? 'Measures' : 'Drives'}<select id="signal">${options([['', 'Choose'], ...signals.map((s) => [s.id, `${s.name} (${s.id})`])], d.signal ?? '')}</select></label>` : ''}
+    ${signals.length ? `<label for="signal">${t.kind === 'sensor' ? 'Measures' : 'Drives'}<select id="signal">${options([['', 'Choose'], ...signals.map((s) => [s.id, s.name === s.id ? s.id : `${s.name} (${s.id})`])], d.signal ?? '')}</select></label>` : ''}
     <div class="two">${t.pins.map((r) => `<label for="pin-${r.role}">${t.pins.length > 1 ? `${esc(r.role[0].toUpperCase() + r.role.slice(1))} pin` : 'Pin'}<select id="pin-${r.role}" data-role="${r.role}">${options([['', 'Choose'], ...pinOptions(r)], d.pins[r.role] ?? '')}</select></label>`).join('')}</div>
     <div class="two">${t.params.map((q) => number(`param-${q.key}`, q.label, d.params[q.key] ?? q.value, q.unit === 'unit' ? signal?.unit : q.unit)).join('')}</div>
-    ${t.kind === 'sensor' && signal ? `<div class="two">${number('limit-sp', 'Set point at start', signal.sp, signal.unit)}${number('limit-trip', 'Switch off above', signal.trip, signal.unit)}</div>` : ''}</div>`;
+    ${t.kind === 'sensor' && signal ? `<div class="two">${number('limit-sp', 'Set point at start', signal.sp, signal.unit)}${number('limit-trip', 'Switch off above', signal.trip ?? '', signal.unit)}${p.model.own ? number('limit-sp_min', 'Lowest set point', signal.sp_min, signal.unit) + number('limit-sp_max', 'Highest set point', signal.sp_max, signal.unit) : ''}</div>` : ''}
+    ${t.kind === 'actuator' && signal && p.model.own ? `<div class="two">${number('limit-off', 'Value when stopped', signal.off, signal.unit)}</div>` : ''}</div>`;
 }
 
 function renderChecks(p, problems) {
@@ -192,14 +201,14 @@ function renderDetail(p, f) {
   };
   const seconds = f.steps === p.model.default_steps ? '' : ` The model file looks ${p.model.default_steps} steps ahead.`;
   $('detail').innerHTML = `<h3>${METHODS[f.method].name}, ${f.steps} steps</h3><p class="note">${METHODS[f.method].about}${seconds}</p>
-    ${f.flash ? bar('Flash', f.flash, p.board.flash, format.kb) : ''}${f.ram ? bar('RAM', f.ram, p.board.ram, format.kb) : ''}${f.time ? bar('Time', f.time, interval, format.ms, 'up to ') : ''}
+    ${f.flash ? bar('Flash', f.flash, p.board.flash, format.kb) : ''}${f.ram ? bar('RAM', f.ram, p.board.ram, format.kb) : ''}${f.time ? bar('Time', f.time, interval, format.ms, f.estimated ? 'about ' : 'up to ') : ''}
     ${f.reasons.length ? `<ul>${f.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
     ${f.verdict !== 'no' && !f.exportable ? '<p class="note">It should fit, but the studio cannot write firmware for it yet. The generated Rust code still needs a bridge to an Arduino sketch.</p>' : ''}
-    ${f.flash ? `<p class="note">${p.board.measured_as === 'atmega328p' ? 'From a simulated chip running the whole sketch against a simulated plant.' : `Estimated from the compiled controller and the size of an Arduino sketch.${f.time_scaled ? ' The time is that of an Uno R3, scaled by clock speed.' : ''}`} Not confirmed on a real board.</p>` : ''}`;
+    ${f.flash ? `<p class="note">${f.estimated ? 'Estimated from the generated controller. A build gives the exact flash. Times are rough.' : p.board.measured_as === 'atmega328p' ? 'From a simulated chip running the whole sketch against a simulated plant.' : `Estimated from the compiled controller and the size of an Arduino sketch.${f.time_scaled ? ' The time is that of an Uno R3, scaled by clock speed.' : ''}`} Not confirmed on a real board.</p>` : ''}`;
 }
 
 const headers = {};
-const loadHeader = (path) => (headers[path] ??= fetch(path).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${path}: ${r.status}`)))));
+const loadHeader = (path) => (headers[path] ??= (local ? api.text(path) : fetch(path).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${path}: ${r.status}`))))));
 
 function files(p) {
   return { folder: 'mpc', sketch: makeSketch({ ...p }, types) };
@@ -211,12 +220,12 @@ function renderShip(p, problems, f) {
   const canSave = downloads || !insideClaude;
   $('ship').innerHTML = blocked
     ? `<p>${blocked}</p>`
-    : `${canSave ? '<button id="download" class="primary" type="button">Download firmware (.zip)</button>' : '<p>Copy both files into a folder named <code>mpc</code>, as <code>mpc.ino</code> and <code>controller.h</code>.</p>'}
-      <ol><li>Unpack it and open <code>mpc/mpc.ino</code> in the Arduino IDE.</li><li>Choose ${esc(p.board.ide_board)} and the port, then Upload.</li>
+    : `${local ? flashPanel(p) : ''}${canSave ? `<button id="download" class="${local ? '' : 'primary'}" type="button" ${local ? 'style="margin-top:12px"' : ''}>Download firmware (.zip)</button>` : '<p>Copy both files into a folder named <code>mpc</code>, as <code>mpc.ino</code> and <code>controller.h</code>.</p>'}
+      ${local ? '' : `<ol><li>Unpack it and open <code>mpc/mpc.ino</code> in the Arduino IDE.</li><li>Choose ${esc(p.board.ide_board)} and the port, then Upload.</li>
       <li>Open the serial monitor at 115200 baud, line ending Newline. All outputs stay off until you type <code>g</code>. <code>x</code> stops.</li></ol>
-      <p class="note">Or, with the Arduino CLI: <code>arduino-cli compile -b ${p.board.fqbn} -u -p PORT mpc</code></p>
+      <p class="note">Or, with the Arduino CLI: <code>arduino-cli compile -b ${p.board.fqbn} -u -p PORT mpc</code></p>`}
       <p class="note">${p.board.untested ? `${esc(p.board.untested)} ` : ''}No generated firmware has run on a real board yet. Stay with the plant, and keep a way to cut its power.</p>`;
-  if (message) $('ship').insertAdjacentHTML('beforeend', `<p role="status" style="margin-top:12px">${esc(message)}</p>`);
+  if (message && !local) $('ship').insertAdjacentHTML('beforeend', `<p role="status" style="margin-top:12px">${esc(message)}</p>`);
   $('tab-sketch').setAttribute('aria-pressed', tab === 'sketch');
   $('tab-header').setAttribute('aria-pressed', tab === 'header');
   $('code-box').hidden = Boolean(blocked);
@@ -226,6 +235,79 @@ function renderShip(p, problems, f) {
   else {
     code.textContent = 'Loading';
     loadHeader(f.header).then((text) => tab === 'header' && (code.textContent = text), (e) => (code.textContent = `Could not load it. ${e.message}`));
+  }
+}
+
+const fqbn = (board) => board.fqbn_choices?.[bootloader]?.[0] ?? board.fqbn;
+
+function flashPanel(p) {
+  const off = busy ? 'disabled' : '';
+  const result = busy ? `<p role="status">${esc(busy)}</p>` : said ? `<p role="status" class="said ${said.ok ? 'ok' : 'error'}">${esc(said.text)}</p>` : '';
+  if (!arduino) return `<div class="flash">${result || '<p>Looking for the Arduino tools.</p>'}</div>`;
+  if (!arduino.found) return `<div class="flash"><p>To flash from here, install the <a href="https://www.arduino.cc/en/software">Arduino IDE 2</a>, then check again.</p><div class="row"><button id="ports" type="button" ${off}>Check again</button></div>${result}</div>`;
+  if (!arduino.core) return `<div class="flash"><p>The Arduino tools have no compiler for this board yet.</p><div class="row"><button id="install" class="primary" type="button" ${off}>Download it from Arduino</button></div>${result}</div>`;
+  const ports = arduino.ports.map((x) => [x.address, `${x.address}, ${x.board || 'unknown board'}`, !x.suits]);
+  if (!arduino.ports.some((x) => x.address === port && x.suits)) port = arduino.ports.find((x) => x.suits)?.address ?? '';
+  return `<div class="flash"><div class="row"><label for="port">Port<select id="port">${options(ports.length ? ports : [['', 'No board found']], port)}</select></label><button id="ports" type="button" ${off}>Refresh</button></div>
+    ${p.board.fqbn_choices ? `<label for="bootloader">Bootloader<select id="bootloader">${options(p.board.fqbn_choices.map(([, text], i) => [i, text]), bootloader)}</select></label>` : ''}
+    <div class="row"><button id="flash" class="primary" type="button" ${port ? off : 'disabled'}>Build and flash</button><button id="build" type="button" ${off}>Only build</button></div>
+    <p class="note">Flashing replaces the program on the board. Then open a serial monitor at 115200 baud, line ending Newline: <code>g</code> starts, <code>x</code> stops.</p>${result}</div>`;
+}
+
+/** Runs one request of the local app, with its progress and its outcome on the page. */
+async function work(text, request) {
+  if (busy) return;
+  busy = text;
+  said = null;
+  render();
+  try {
+    said = await request();
+  } catch (e) {
+    said = { ok: false, text: e.message };
+  }
+  busy = '';
+  render();
+}
+
+const lookForBoards = () => work('Looking for boards.', async () => void (arduino = await api.post('arduino', { fqbn: fqbn(boards[state.board]) })));
+
+function build(target) {
+  const p = project();
+  const f = fit(state.method, state.steps, p, types, measurements);
+  const request = { fqbn: fqbn(p.board), header: f.header, sketch: files(p).sketch, port: target };
+  return work(target ? `Building, then flashing ${target}. Keep the cable in.` : 'Building.', async () => {
+    const r = await api.post('build', request);
+    const sizes = `${format.kb(r.flash)} of flash and ${format.kb(r.ram)} of RAM before the stack`;
+    return { ok: true, text: r.uploaded ? `Flashed. The program takes ${sizes}. The board waits with its outputs off until you type g in the serial monitor.` : `It builds. The program takes ${sizes}.` };
+  });
+}
+
+function addOwn(own) {
+  const { model, controllers } = own;
+  models = [...models.filter((m) => m.id !== model.id), model];
+  for (const k of Object.keys(measurements.controllers)) if (k.startsWith(`${model.id}/`)) delete measurements.controllers[k];
+  Object.assign(measurements.controllers, controllers);
+  for (const e of Object.values(controllers)) delete headers[e.header];
+  listModels();
+}
+
+const listModels = () => ($('model').innerHTML = options([...models.map((x) => [x.id, x.name]), ...(local ? [] : [['own', 'Your own GEKKO model: local app only', true]])], state?.model));
+
+async function openModel(action, request) {
+  if (reading) return;
+  reading = true;
+  message = '';
+  render();
+  try {
+    const own = await api.post(action, request);
+    addOwn(own);
+    reading = false;
+    // Read again: keep the wiring and settings that still make sense.
+    const next = state.model === own.model.id ? clean(state) : freshState(own.model.id, state.board);
+    change(() => (state = next));
+  } catch (e) {
+    reading = false;
+    say(e.message);
   }
 }
 
@@ -261,10 +343,24 @@ function assignPin(pin) {
 
 function bind() {
   $('model').onchange = (e) => change(() => (state = freshState(e.target.value, state.board)));
-  $('board').onchange = (e) => change((s) => {
+  $('board').onchange = (e) => {
+    change((s) => {
     s.board = e.target.value;
+    bootloader = 0;
     for (const d of s.devices) for (const [r, pin] of Object.entries(d.pins)) if (!boards[s.board].pins.some((p) => p.id === pin)) delete d.pins[r];
-  });
+    });
+    if (local) lookForBoards();
+  };
+  $('open-model').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) openModel('open', { name: file.name, text: await file.text() });
+  };
+  $('reload').onclick = () => openModel('load', { id: state.model });
+  $('ship').onchange = (e) => {
+    if (e.target.id === 'port') port = e.target.value;
+    if (e.target.id === 'bootloader') bootloader = Number(e.target.value);
+  };
   $('vref').onchange = (e) => change((s) => (s.vref = Number(e.target.value)));
   $('undo').onclick = () => step(past, future);
   $('redo').onclick = () => step(future, past);
@@ -364,7 +460,8 @@ function bind() {
     const { id, value } = e.target;
     const d = device();
     const v = value === '' ? '' : Number(value);
-    if (id === 'signal') change(() => (d.signal = value || null));
+    if (id === 'time-unit') change((s) => (s.time_unit = v));
+    else if (id === 'signal') change(() => (d.signal = value || null));
     else if (id.startsWith('pin-')) {
       const r = e.target.dataset.role;
       change(() => (value ? (d.pins[r] = value) : delete d.pins[r]));
@@ -391,7 +488,17 @@ function bind() {
     setTimeout(() => ($('copy').textContent = 'Copy'), 1500);
   };
   $('ship').onclick = async (e) => {
-    if (e.target.id !== 'download') return;
+    const { id } = e.target;
+    if (id === 'ports') return lookForBoards();
+    if (id === 'flash') return build(port);
+    if (id === 'build') return build();
+    if (id === 'install') {
+      return work('Downloading the compiler. This takes a few minutes.', async () => {
+        arduino = await api.post('install', { fqbn: fqbn(boards[state.board]) });
+        return { ok: true, text: 'Installed.' };
+      });
+    }
+    if (id !== 'download') return;
     const p = project();
     const f = fit(state.method, state.steps, p, types, measurements);
     let data;
@@ -420,21 +527,33 @@ async function start(saved) {
   types = Object.fromEntries(d.map((x) => [x.id, x]));
   models = m;
   measurements = r;
+  if (local) {
+    $('inspector').textContent = 'Starting. Your own models take a moment.';
+    for (const own of (await api.post('own_models')).models) {
+      if (own.error) message += `${own.name}: ${own.error}\n`;
+      else addOwn(own);
+    }
+  }
   let earlier = saved?.state;
   try {
     earlier ??= JSON.parse(localStorage.getItem(KEY));
   } catch {
     // Nothing usable remembered.
   }
-  state = clean(earlier) ?? freshState('tclab', 'uno_r3');
-  $('model').innerHTML = options([...models.map((x) => [x.id, x.name]), ['own', 'Your own GEKKO model: not yet', true]], state.model);
+  const own = models.filter((x) => x.own).pop();
+  state = clean(earlier);
+  if (own && state?.model !== own.id) state = freshState(own.id, state?.board ?? 'uno_r3');
+  state ??= freshState('tclab', 'uno_r3');
+  listModels();
+  $('own').hidden = !local;
   $('board').innerHTML = options(b.map((x) => [x.id, x.name]), state.board);
   $('palette').innerHTML = d.map((t) => `<button type="button" id="add-${t.id}" class="${t.kind}" data-type="${t.id}" title="${esc(t.about)}"><svg viewBox="0 0 100 100" aria-hidden="true">${GLYPHS[t.icon]}</svg>Add ${esc(t.short)}</button>`).join('');
-  $('foot').innerHTML = `<p>First version, to react to. Four example plants with controllers made ahead of time by GEKKO-RS (revision ${esc(r.generator_commit)}). Sizes and times come from simulation and estimates, not from real boards.</p>`;
+  $('foot').innerHTML = `<p>First version. Four example plants with controllers made ahead of time by GEKKO-RS (revision ${esc(r.generator_commit)}). Sizes and times come from simulation and estimates, not from real boards.</p>`;
   bind();
   update();
   const bench = $('drawing').parentElement;
   bench.scrollLeft = bench.scrollWidth; // on a phone: the pins in use are mostly on the right
+  if (local) lookForBoards();
   window.claude?.use?.('downloads').then((x) => {
     downloads = x;
     render();

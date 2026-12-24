@@ -53,27 +53,32 @@ export function fit(method, steps, project, deviceTypes, measurements) {
     out.flash = a.flash + extra.flash;
     const free = a.free - extra.ram;
     out.ram = board.ram - free;
-    out.time = a.ms_max + readMs;
+    out.time = (a.ms ?? a.ms_max) + readMs;
     if (a.ms_first + readMs > interval && out.time <= interval) fail(`The first move comes late, after ${ms(a.ms_first + readMs)}`, 'tight');
     if (free < 0) fail(`Needs ${-free} bytes more RAM`);
     else if (free < 150) fail(`Only ${free} bytes of RAM never used`, 'tight');
-    if (a.stopped.length) fail('It stopped in the simulated run');
+    if (a.stopped?.length) fail('It stopped in the simulated run');
   } else {
     const a = entry.arm;
     out.flash = a.flash + R4_SKETCH.flash + extra.flash;
     out.ram = a.ram + R4_SKETCH.ram + board.ram_reserved + Math.max(0, (a.stack ?? 1024) - 1024);
-    if (method === 'nmpc') {
+    if (method === 'nmpc' && a.instructions_max) {
       out.time = (Math.max(a.instructions_first, a.instructions_max) * R4_CYCLES) / (board.clock_mhz * 1e3) + readMs;
-    } else if (entry.avr && !entry.avr.too_large_to_link) {
+    } else if (method !== 'nmpc' && !entry.avr.too_large_to_link) {
       // Not timed on this chip. The same C code on the R3, scaled by the clock alone: a 32-bit chip
       // with floating-point hardware also needs fewer cycles, so this should be on the high side.
-      out.time = (entry.avr.ms_max * 16) / board.clock_mhz + readMs;
+      out.time = ((entry.avr.ms ?? entry.avr.ms_max) * 16) / board.clock_mhz + readMs;
       out.time_scaled = true;
     }
     if (out.ram > board.ram) fail(`Needs ${kb(out.ram - board.ram)} more RAM`);
   }
   if (out.flash > board.flash) fail(`Needs ${kb(out.flash - board.flash)} more flash`);
-  if (out.time > interval) {
+  if (entry.estimated) {
+    // Own models: times are rough, and several times longer while many limits are active.
+    out.estimated = true;
+    if (out.time > interval) fail(`Probably too slow: about ${ms(out.time)}, and the model wants a move every ${ms(interval)}`);
+    else if (4 * out.time > interval) fail(`May be too slow while many limits are active: about ${ms(out.time)} without, of ${ms(interval)}`, 'tight');
+  } else if (out.time > interval) {
     fail(`Too slow: up to ${ms(out.time)}, and the model wants a move every ${ms(interval)}`);
   } else if (out.time > 0.7 * interval) fail(`Little time to spare: up to ${ms(out.time)} of ${ms(interval)}`, 'tight');
   out.exportable = method !== 'nmpc' && Boolean(entry.header);
@@ -151,11 +156,24 @@ export function checkWiring(project, deviceTypes) {
     }
     if (t.kind === 'actuator' && signal) {
       const full = Number(d.params.full ?? 100);
-      if (!(full > 0)) add('error', `${t.short}: "Value at full power" must be above 0.`, d);
+      const zero = Number(d.params.zero ?? 0);
+      if (!(full > zero)) add('error', `${t.short}: "Value at full power" must be above ${zero}.`, d);
       else if (full < signal.max) add('warn', `${t.short} reaches ${full} ${signal.unit}, but the controller plans with up to ${signal.max}.`, d);
-      if (signal.min < 0 && d.type === 'pwm') add('error', `${signal.name} goes below zero. It needs an H-bridge.`, d);
+      if (signal.min < zero && d.type === 'pwm') add('error', `${signal.name} goes down to ${signal.min}, below "Value at zero power".${signal.min < 0 ? ' A motor that turns both ways needs an H-bridge.' : ''}`, d);
     }
   }
+  for (const o of model.outputs) {
+    const unit = o.unit && ` ${o.unit}`;
+    if (!(o.sp_min < o.sp_max)) add('error', `${o.name}: the lowest set point must be below the highest.`);
+    else if (!(o.sp >= o.sp_min && o.sp <= o.sp_max)) add('error', `${o.name}: the set point goes from ${o.sp_min} to ${o.sp_max}${unit}.`);
+    if (o.trip === null || !Number.isFinite(o.trip)) add('error', `${o.name}: say above which reading everything switches off.`);
+    else if (!(o.trip > o.sp)) add('error', `${o.name}: the stop limit must be above the set point.`);
+  }
+  for (const i of model.inputs) {
+    if (!Number.isFinite(i.off) || i.off < i.min || i.off > i.max) add('error', `${i.name}: the value when stopped goes from ${i.min} to ${i.max}.`);
+  }
+  if (!(model.interval_s >= 0.001)) add('error', 'The time step is below a millisecond. Check the time unit.');
+  if (model.interval_s > 86400) add('error', 'The time step is above a day. Check the time unit.');
   return out;
 }
 

@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-STUDIO = Path(__file__).resolve().parents[2] / "studio"
+ROOT = Path(__file__).resolve().parents[2]
+STUDIO = ROOT / "python/gekko_rust/studio"
 CORE = Path(os.environ.get("ARDUINO_AVR", "/usr/share/arduino/hardware/arduino/avr"))
 if not (
     all(shutil.which(p) for p in ("node", "cc", "avr-gcc"))
@@ -24,14 +25,14 @@ if not (
     pytest.skip("Node.js, avr-gcc, simavr or the Arduino core missing", allow_module_level=True)
 pytest.importorskip("scipy")
 
-sys.path.insert(0, str(STUDIO / "tools"))
+sys.path.insert(0, str(ROOT / "studio/tools"))
 import bench  # noqa: E402
 
-MEASURED = json.loads((STUDIO / "measurements.json").read_text(encoding="utf-8"))
+MEASURED = json.loads((STUDIO / "web/measurements.json").read_text(encoding="utf-8"))
 
 
 def test_rules_of_the_page():
-    subprocess.run(["node", "--test", str(STUDIO / "tests/check.test.mjs")], check=True)
+    subprocess.run(["node", "--test", str(ROOT / "studio/tests/check.test.mjs")], check=True)
 
 
 @pytest.mark.parametrize("name", ["single_heater", "quad_tank", "motor_speed"])

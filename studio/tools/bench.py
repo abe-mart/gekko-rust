@@ -4,7 +4,6 @@ Used by ``measure_controllers.py`` and the tests. Needs what ``embedded/uno_r3/s
 """
 
 import functools
-import importlib.util
 import json
 import subprocess
 import sys
@@ -14,43 +13,37 @@ from pathlib import Path
 import numpy as np
 
 import gekko_rust
+from gekko_rust.studio import models
 
-STUDIO = Path(__file__).resolve().parents[1]
-ROOT = STUDIO.parent
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parents[1]
+STUDIO = ROOT / "python/gekko_rust/studio"
+WEB = STUDIO / "web"
 sys.path.insert(0, str(ROOT / "embedded" / "uno_r3"))
 import sketch as tclab_sketch  # noqa: E402
 
 CATALOG = {
-    m["id"]: m for m in json.loads((STUDIO / "models/catalog.json").read_text(encoding="utf-8"))
+    m["id"]: m for m in json.loads((WEB / "models/catalog.json").read_text(encoding="utf-8"))
 }
-METHODS = {"rti": "pseudo_nmpc", "linear": "linear"}
 PWM_PINS = ("D3", "D5", "D6", "D9", "D10", "D11")
 
 
 def gekko_model(name, steps):
     """The model from the catalog with this horizon."""
-    path = ROOT / CATALOG[name]["file"]
-    spec = importlib.util.spec_from_file_location(path.stem, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    if path.is_relative_to(STUDIO):
-        return module.model(steps)
-    m = module.model()
-    t = np.asarray(m.time, float)
-    extra = t[-1] + (t[-1] - t[-2]) * np.arange(1, steps + 1)
-    m.time = np.concatenate([t, extra])[: steps + 1]
+    m = models.load(STUDIO / CATALOG[name]["file"])
+    models.set_steps(m, np.asarray(m.time, float), steps)
     return m
 
 
 @functools.lru_cache
 def header(name, steps, method):
     m = gekko_model(name, steps)
-    return gekko_rust.generate_controller(m, "uno_r3", method=METHODS[method])
+    return gekko_rust.generate_controller(m, "uno_r3", method=models.METHODS[method])
 
 
 def generate_sketch(name, board="uno_r3", **project):
     text = json.dumps({"board": board, "model": name, **project})
-    cmd = ["node", str(STUDIO / "tools/make_sketch.mjs")]
+    cmd = ["node", str(TOOLS / "make_sketch.mjs")]
     r = subprocess.run(cmd, input=text, capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         raise RuntimeError(r.stderr)
@@ -132,7 +125,7 @@ class Bench:
         built = compile_sketch(folder, ino.replace(old, new), header(name, steps, method))
         self.elf, self.flash, self.static_ram = built
         simulator = folder / "simulator"
-        cmd = ["cc", "-O2", "-o", simulator, STUDIO / "tools/simulator.c", "-lsimavr", "-lelf"]
+        cmd = ["cc", "-O2", "-o", simulator, TOOLS / "simulator.c", "-lsimavr", "-lelf"]
         subprocess.run(cmd, check=True)
         self._p = subprocess.Popen(
             [simulator, self.elf, str(round(self.model["vref"] * 1000))],

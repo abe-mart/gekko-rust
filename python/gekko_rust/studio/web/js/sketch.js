@@ -29,7 +29,7 @@ function fill(code, device, type, board, vref) {
 
 /** The values a reading can have, or null if any is possible. */
 export function readingRange(device, type) {
-  if (type.range) return type.range;
+  if (type.range) return type.range.map((v) => v + Number(device.params.offset ?? 0));
   if (!type.range_from) return null;
   const v = type.range_from.map((k) => Number(device.params[k] ?? type.params.find((p) => p.key === k).value));
   const [lo, hi] = [Math.min(...v), Math.max(...v)];
@@ -58,7 +58,7 @@ export function makeSketch(project, deviceTypes) {
     .map((d) => {
       const s = [...model.outputs, ...model.inputs].find((x) => x.id === d.signal);
       const pins = Object.entries(d.pins).map(([role, pin]) => `${role} ${pin}`).join(', ');
-      return ` *     ${s ? `${s.name} (${s.id})` : 'Extra'}: ${typeOf(d).name}, ${pins}`;
+      return ` *     ${s ? (s.name === s.id ? s.id : `${s.name} (${s.id})`) : 'Extra'}: ${typeOf(d).name}, ${pins}`;
     })
     .join('\n');
   const usesAverage = sensors.some((d) => typeOf(d).read.includes('average('));

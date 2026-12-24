@@ -3,7 +3,7 @@
   "id": "tclab",
   "name": "TCLab, both heaters",
   "about": "Two heaters and two sensors that warm each other.",
-  "file": "embedded/examples/tclab.py",
+  "file": "examples/tclab.py",
   "interval_s": 10,
   "steps": [
    10,
@@ -109,7 +109,7 @@
   "id": "single_heater",
   "name": "One heater",
   "about": "The simplest loop: one heater, one sensor.",
-  "file": "studio/models/single_heater.py",
+  "file": "examples/single_heater.py",
   "interval_s": 10,
   "steps": [
    10,
@@ -169,7 +169,7 @@
   "id": "quad_tank",
   "name": "Quadruple tank",
   "about": "Two pumps feed four tanks; the lower two are measured.",
-  "file": "embedded/examples/quad_tank.py",
+  "file": "examples/quad_tank.py",
   "interval_s": 5,
   "steps": [
    8,
@@ -269,7 +269,7 @@
   "id": "motor_speed",
   "name": "Motor speed",
   "about": "A small DC motor with a fan: a fast loop.",
-  "file": "studio/models/motor_speed.py",
+  "file": "examples/motor_speed.py",
   "interval_s": 0.05,
   "steps": [
    10,

@@ -21,6 +21,8 @@ aside{grid-area:side;padding:20px max(16px,2vw) 20px 24px;border-top:1.5px solid
 #firmware{padding:32px max(16px,2vw)}
 .pickers{display:grid;grid-template-columns:repeat(3,minmax(0,230px));gap:14px}
 label{font-weight:600;font-size:15px;display:grid;gap:4px}label select,label input{width:100%;font-weight:500;font-size:16px;color:var(--ink)}
+.own{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}.own .button,.own button{color:var(--ink)}.own .button{position:relative}#own-status{flex:1 1 240px;font-weight:500;white-space:pre-line}
+.flash{display:grid;gap:12px}.flash .row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}.flash .row label{flex:1 1 200px}.said{white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 12px;border-radius:6px;max-height:260px;overflow:auto}
 .scroll{overflow-x:auto}pre{overflow:auto}
 svg{display:block;width:100%;min-width:600px;height:auto;touch-action:pan-x pan-y;user-select:none;font-family:Barlow,"Segoe UI",sans-serif}
 .dev{cursor:pointer}.dev:focus{outline:none}.dev:focus-visible .body{stroke:var(--sensor);stroke-width:14}

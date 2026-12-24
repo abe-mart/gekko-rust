@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { checkWiring, choose, fit, freePins } from '../js/check.js';
-import { defaultDevices, makeSketch } from '../js/sketch.js';
+import { checkWiring, choose, fit, freePins } from '../../python/gekko_rust/studio/web/js/check.js';
+import { defaultDevices, makeSketch } from '../../python/gekko_rust/studio/web/js/sketch.js';
 
-const json = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
-const all = (dir) => Object.fromEntries(readdirSync(new URL(`../${dir}`, import.meta.url)).map((f) => json(`${dir}/${f}`)).map((x) => [x.id, x]));
+const json = (path) => JSON.parse(readFileSync(new URL(`../../python/gekko_rust/studio/web/${path}`, import.meta.url), 'utf8'));
+const all = (dir) => Object.fromEntries(readdirSync(new URL(`../../python/gekko_rust/studio/web/${dir}`, import.meta.url)).map((f) => json(`${dir}/${f}`)).map((x) => [x.id, x]));
 const boards = all('boards');
 const types = all('devices');
 const models = json('models/catalog.json');
