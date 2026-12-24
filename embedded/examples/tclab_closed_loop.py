@@ -53,12 +53,12 @@ class Lab:
         lsb = 330 / 1024  # 3.3 V reference, 10 bits, 10 mV per degree
         return (np.round((noisy + 50) / lsb) * lsb - 50).tolist()
 
-    def advance(self, q):
+    def advance(self, q, step=STEP):
         q = np.clip(q, 0, 100)
         fan = self.t >= FAN_ON
-        s = solve_ivp(self._rhs, (0, STEP), self.x, args=(q, fan), rtol=1e-8, atol=1e-8)
+        s = solve_ivp(self._rhs, (0, step), self.x, args=(q, fan), rtol=1e-8, atol=1e-8)
         self.x = s.y[:, -1]
-        self.t += STEP
+        self.t += step
 
 
 def set_points(t):

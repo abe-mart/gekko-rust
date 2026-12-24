@@ -114,4 +114,17 @@ difference: 1.5e-3 (linear), 1.7e-3 (pseudo-NMPC, linear models) and 0.2 (nonlin
   limits that nearly coincide, the inputs can still be off by about 1e-3 of their range.
 - At most 250 limited quantities over the horizon. Flash grows with their square.
 - Parameters of linear models are fixed when the tables are generated.
-- No Arduino sketch or hardware test yet.
+- No hardware test yet.
+
+## Arduino sketch for the TCLab
+
+[`embedded/uno_r3/tclab_mpc/`](../../embedded/uno_r3/tclab_mpc/README.md) controls a TCLab on its own: sensors,
+heaters, a fixed 10 s cycle, safety stops and a log on the serial port. `embedded/uno_r3/sketch.py` builds
+it with the Arduino core and runs it on a simulated ATmega328P whose analog inputs and PWM outputs
+are connected to the simulated lab, for 1500 s with set point changes and the fan:
+
+- 26.7 KB flash, 1438 bytes of static RAM, 124 bytes of RAM never used;
+- about 170 ms per cycle (258 ms in the first).
+
+`tests/python/test_tclab_sketch.py` covers settling, timing, memory, implausible and hot sensors, commands
+and a hanging program.

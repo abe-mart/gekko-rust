@@ -81,6 +81,10 @@ python embedded/uno_r3/compare_controllers.py       # all examples: size, time, 
 python embedded/uno_r3/compare_small.py nonlinear   # random models against the full solver
 ```
 
+For a real TCLab, [`uno_r3/tclab_mpc/`](uno_r3/tclab_mpc/README.md) is an Arduino sketch, ready to flash.
+So far it has only run in simulation (`python embedded/uno_r3/sketch.py`, which also needs
+`arduino-core-avr`).
+
 ## Before connecting a real R4 and TCLab
 
 - The [R4 datasheet](https://docs.arduino.cc/resources/datasheets/ABX00080-datasheet.pdf) lists at

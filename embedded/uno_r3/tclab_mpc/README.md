@@ -1,0 +1,72 @@
+# TCLab under MPC on an Arduino Uno R3
+
+`tclab_mpc.ino` reads the two sensors, runs the generated controller (`controller.h`, pseudo-NMPC)
+every 10 s and drives the two heaters. The computer only shows the log.
+
+**Tested in simulation only** (`../sketch.py`): the program built with the Arduino core, on a
+simulated ATmega328P with a simulated lab on its pins. Nobody has run it on a real board yet, so stay
+with the lab during the first runs.
+
+## Which board
+
+Open Tools > Board and Tools > Port in the Arduino IDE: the port's name usually includes the board.
+
+- **Uno R3**: as below.
+- **Leonardo** (some kits may have one): the pseudo-NMPC version is about 1.3 KB too large. Generate the
+  linear one, which fits by size but has not been run, not even in simulation:
+  `python embedded/build_controller.py embedded/examples/tclab.py --board uno_r3 --method linear -o embedded/uno_r3/tclab_mpc/controller.h`
+
+## Run it
+
+1. Close any Python program that uses the TCLab: it holds the serial port. Flashing replaces the
+   TCLab's own firmware, so the `tclab` Python package stops working until you restore it (below).
+2. Put `tclab_mpc.ino` and `controller.h` together in a folder named `tclab_mpc` and open the
+   `.ino` in the [Arduino IDE](https://www.arduino.cc/en/software).
+3. Choose Tools > Board > Arduino Uno and the port, then Upload. The IDE should report about 26 to
+   27 KB of 32 KB flash and about 1.4 KB of 2 KB RAM. A warning about low memory is expected: in simulation,
+   124 bytes were never used.
+4. Connect the heaters' power supply. Let the lab cool to room temperature first.
+5. Open the serial monitor: **115200 baud**, line ending **Newline**. It should say
+   `# TCLab MPC ready`. Opening it restarts the board, so the heaters are off.
+6. Type `g` to start. `s 45 35` changes the set points (20 to 65 °C, at the start 50 and 40).
+   `x` stops and turns the heaters off.
+
+Every 10 s it writes `time_s,sp1,sp2,t1,t2,q1,q2,status,solve_ms`. To plot a run, copy these lines
+into a `.csv` file.
+
+## What to expect
+
+- Both readings near room temperature at the start. In simulation they settle within 1 °C of 50 and
+  40 °C in about 150 s.
+- `status` 1 is normal: the controller does one correction per cycle, by design. `solve_ms` is about
+  170, or 260 in the first cycle.
+- If both heaters go to 100 and nothing warms up, the heater supply is not connected.
+- If a temperature is wrong by many degrees before the start, type nothing and unplug the heater supply.
+
+## Safety
+
+The heaters stay off until `g`. They turn off, until the next `g`, when
+
+- a sensor passes 75 °C or reads outside 0 to 125 °C (checked every second),
+- the controller reports that it has no plan,
+- the program hangs: a watchdog restarts the board after 4 s.
+
+These limits rely on the sensors. A sensor that is stuck at a plausible value, or a loose input that
+happens to read like one, is not detected. The program also keeps heating if the serial cable's
+computer goes to sleep while the board still has power: unplug the heater supply when you leave.
+
+## Restore the TCLab firmware
+
+Flash [TCLab-sketch](https://github.com/jckantor/TCLab-sketch) the same way.
+
+## Another set point range, model or plant
+
+Edit `embedded/examples/tclab.py` and regenerate (command at the top of the `.ino`). `INTERVAL` in the
+sketch must equal the model's first time step. For another plant, replace the pins, `measure`, `heat` and
+the starting states in `start`; `controller.h` lists the order of states, inputs and outputs.
+
+## Where the wiring comes from
+
+Sensors on A0 and A2, heaters on pins 3 and 5, LED on 9, 3.3 V external reference, and full heater power
+at a duty of 200/255 and 100/255: the
+[TCLab firmware v2](https://github.com/APMonitor/arduino/blob/master/0_Test_Device/Python/tclab_v2/tclab_v2.ino).

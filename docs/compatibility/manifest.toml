@@ -2131,5 +2131,6 @@ tests = [
   "tests/python/test_small_mpc.py::test_agrees_with_the_full_solver_on_linear_models",
   "tests/python/test_small_mpc.py::test_tclab_on_a_simulated_uno_r3",
   "tests/python/test_small_mpc.py::test_what_does_not_fit_an_uno_r3_is_refused",
+  "tests/python/test_tclab_sketch.py::test_reaches_the_set_points_on_time_and_within_memory",
 ]
 limitations = "IMODE 6 with NODES=2 and CV_TYPE=2; explicit ODEs and algebraic variables; no FV decisions, tables, integers, abs or parameter trajectories; for an Arduino Uno R3 an approximate controller (linear models or pseudo-NMPC) with at most 250 limited quantities; run on emulated chips only, never on hardware"
