@@ -74,7 +74,7 @@ class Bench:
         )
         self.lab = r4.Lab()
         self.duty = (0.0, 0.0)
-        self.log = []  # every line the sketch wrote
+        self.log = []  # what the sketch wrote, by line
         self.sp = None
         self.sensors = None  # millivolts, instead of the lab's
 
@@ -90,23 +90,26 @@ class Bench:
 
     def second(self, text=""):
         """One second, after typing ``text``. Returns the lines written."""
+        return [line.strip() for line in self.step(1000, text).splitlines() if line.strip()]
+
+    def step(self, ms, text=""):
+        """Some milliseconds, after typing ``text`` and a newline. Returns what was written."""
         noisy = self.lab.x[2:] + self.lab.rng.normal(0, 0.15, 2)
         mv = self.sensors or (500 + 10 * noisy)
-        self._p.stdin.write(f"1000 {mv[0]:.0f} {mv[1]:.0f} {text}\n")
+        self._p.stdin.write(f"{ms} {mv[0]:.0f} {mv[1]:.0f} {text}\n")
         self._p.stdin.flush()
-        lines = []
-        while not (line := self._p.stdout.readline()).startswith("="):
+        written = ""
+        while not (line := self._p.stdout.readline()).startswith("= "):
             if not line:
                 raise RuntimeError("the simulated chip stopped")
-            if line.strip():
-                lines.append(line.strip())
+            written += line
+        written = written[:-1]  # the simulator's own newline
         *duty, sp = line[1:].split()
         self.duty, self.sp = tuple(map(float, duty)), int(sp)
         # What the shield turns a duty into, in percent of the model's heaters.
-        q = (self.duty[0] * 255 / 2, self.duty[1] * 255)
-        self.lab.advance(q, 1.0)
-        self.log += lines
-        return lines
+        self.lab.advance((self.duty[0] * 255 / 2, self.duty[1] * 255), ms / 1000)
+        self.log += [part.strip() for part in written.splitlines() if part.strip()]
+        return written
 
     def run(self, seconds):
         return [line for _ in range(int(seconds)) for line in self.second()]

@@ -1,7 +1,8 @@
 # TCLab under MPC on an Arduino Uno R3
 
 `tclab_mpc.ino` reads the two sensors, runs the generated controller (`controller.h`, pseudo-NMPC)
-every 10 s and drives the two heaters. The computer only shows the log.
+every 10 s and drives the two heaters. The computer only shows the log, or reads and steers it through the
+Python package `tclab`.
 
 **Tested in simulation only** (`../sketch.py`): the program built with the Arduino core, on a
 simulated ATmega328P with a simulated lab on its pins. Nobody has run it on a real board yet, so stay
@@ -12,27 +13,49 @@ with the lab during the first runs.
 Open Tools > Board and Tools > Port in the Arduino IDE: the port's name usually includes the board.
 
 - **Uno R3**: as below.
-- **Leonardo** (some kits may have one): the pseudo-NMPC version is about 1.3 KB too large. Generate the
+- **Leonardo** (some kits may have one): the pseudo-NMPC version is too large. Generate the
   linear one, which fits by size but has not been run, not even in simulation:
   `python embedded/build_controller.py embedded/examples/tclab.py --board uno_r3 --method linear -o embedded/uno_r3/tclab_mpc/controller.h`
 
 ## Run it
 
 1. Close any Python program that uses the TCLab: it holds the serial port. Flashing replaces the
-   TCLab's own firmware, so the `tclab` Python package stops working until you restore it (below).
+   TCLab's own firmware; `tclab` keeps working with this sketch.
 2. Put `tclab_mpc.ino` and `controller.h` together in a folder named `tclab_mpc` and open the
    `.ino` in the [Arduino IDE](https://www.arduino.cc/en/software).
-3. Choose Tools > Board > Arduino Uno and the port, then Upload. The IDE should report about 26 to
-   27 KB of 32 KB flash and about 1.4 KB of 2 KB RAM. A warning about low memory is expected: in simulation,
-   124 bytes were never used.
+3. Choose Tools > Board > Arduino Uno and the port, then Upload. The IDE should report about 28 KB
+   of 32 KB flash and about 1.5 KB of 2 KB RAM. A warning about low memory is expected: in simulation,
+   89 bytes were never used.
 4. Connect the heaters' power supply. Let the lab cool to room temperature first.
-5. Open the serial monitor: **115200 baud**, line ending **Newline**. It should say
-   `# TCLab MPC ready`. Opening it restarts the board, so the heaters are off.
+5. Open the serial monitor: **115200 baud**, line ending **Newline**. Opening it restarts the board, so
+   the heaters are off. The board says nothing until you type; `?` lists the commands.
 6. Type `g` to start. `s 45 35` changes the set points (20 to 65 °C, at the start 50 and 40).
    `x` stops and turns the heaters off.
 
 Every 10 s it writes `time_s,sp1,sp2,t1,t2,q1,q2,status,solve_ms`. To plot a run, copy these lines
 into a `.csv` file.
+
+## Use it from Python
+
+Close the serial monitor first: only one program can hold the port.
+
+```bash
+pip install tclab
+python run_from_python.py
+```
+
+[`run_from_python.py`](run_from_python.py) sets the set points, starts the controller and prints
+temperatures and heater levels. Its `MPCLab` is `tclab.TCLab` plus `start()`, `stop()`, `state` and
+`set_points(45, 35)`. The board still does the control.
+
+`tclab.TCLab` itself works too: `T1`, `T2`, `Q1()`, `Q2()`, `LED()`, `P1`, `P2`, `scan()`.
+
+- Setting a heater, as in `lab.Q1(50)`, **stops the controller**: heating is then by hand.
+- `P1` and `P2` only scale heating by hand. The controller always uses 200 and 100, as in its model.
+- Connecting restarts an Uno, and `close()` or the end of a `with` block turns the heaters off. So the
+  controller runs while your program does; to leave it running without one, start it with `g`.
+
+The commands for other programs are listed at the top of the `.ino`.
 
 ## What to expect
 
@@ -45,9 +68,10 @@ into a `.csv` file.
 
 ## Safety
 
-The heaters stay off until `g`. They turn off, until the next `g`, when
+The heaters stay off until you start the controller or set one by hand. They turn off, until you do so
+again, when
 
-- a sensor passes 75 °C or reads outside 0 to 125 °C (checked every second),
+- a sensor passes 75 °C or reads outside 0 to 125 °C (checked every second, also when heating by hand),
 - the controller reports that it has no plan,
 - the program hangs: a watchdog restarts the board after 4 s.
 

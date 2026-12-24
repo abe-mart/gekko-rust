@@ -123,8 +123,12 @@ heaters, a fixed 10 s cycle, safety stops and a log on the serial port. `embedde
 it with the Arduino core and runs it on a simulated ATmega328P whose analog inputs and PWM outputs
 are connected to the simulated lab, for 1500 s with set point changes and the fan:
 
-- 26.7 KB flash, 1438 bytes of static RAM, 124 bytes of RAM never used;
+- 28.2 KB flash, 1465 bytes of static RAM, 89 bytes of RAM never used;
 - about 170 ms per cycle (258 ms in the first).
+
+It also answers the commands of the Python package `tclab`, so that package can read the lab, heat by
+hand, and set set points while the board controls. This is tested with the real package on the simulated
+board's serial port.
 
 `tests/python/test_tclab_sketch.py` covers settling, timing, memory, implausible and hot sensors, commands
 and a hanging program.
