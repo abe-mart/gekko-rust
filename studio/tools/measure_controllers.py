@@ -51,7 +51,7 @@ def small(name, steps, method):
         return {"refused": str(e)}
     file = f"controllers/{name}-{steps}-{method}.h.txt"
     (WEB / file).write_text(text, encoding="utf-8")
-    out = {"header": file}
+    out = {"header": file, "difference": models.difference(text, method)}
     try:
         with Bench(name, steps, method) as b:
             fast = b.model["interval_s"] < 1

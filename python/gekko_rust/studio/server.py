@@ -16,6 +16,7 @@ import shutil
 import sys
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -85,7 +86,8 @@ class Studio:
         return self.load({"id": self.add(path)})
 
     def load(self, request):
-        """Read a model file (again) and make its controllers."""
+        """Read a model file (again) and make its controllers, for the set points in the
+        page's ``limits`` where it has any, otherwise for those the model tells."""
         name = request["id"]
         path = self.sources[name]
         title = path.stem.replace("_", " ")
@@ -94,7 +96,21 @@ class Studio:
                 model = models.run("describe", path)
                 out = self.folder / "controllers" / name
                 out.mkdir(parents=True, exist_ok=True)
-                made = models.run("make", path, out=str(out), steps=model["steps"])
+                for o in model["outputs"]:
+                    wanted = request.get("limits", {}).get(o["id"], {})
+                    for k in ("sp", "sp_min", "sp_max"):
+                        if wanted.get(k) is not None:
+                            o[k] = float(wanted[k])
+                    o["prepared"] = [o["sp_min"], o["sp_max"]]
+
+                def make(steps):  # the generator's simulated runs take up to 20 s per controller
+                    way = models.way(model["outputs"])
+                    return models.run("make", path, out=str(out), steps=[steps], set_points=way)
+
+                made = {}
+                with ThreadPoolExecutor(4) as pool:
+                    for part in pool.map(make, model["steps"]):
+                        made.update(part)
             except models.ModelFileError as e:
                 self.loaded[name] = {"id": name, "name": title, "error": str(e)}
                 raise
@@ -141,6 +157,7 @@ class Studio:
                     out=str(file.parent),
                     steps=[int(m[2])],
                     methods=[m[3]],
+                    set_points=models.way(example["outputs"]),
                 )
         return file.read_text(encoding="utf-8")
 

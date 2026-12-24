@@ -19,8 +19,8 @@ import traceback
 from contextlib import redirect_stdout
 from pathlib import Path
 
-METHODS = {"rti": "pseudo_nmpc", "linear": "linear"}
-TIMEOUT = 180  # s
+METHODS = {"rti": "rti_nmpc", "linear": "linear"}
+TIMEOUT = 600  # s
 
 
 class ModelFileError(Exception):
@@ -71,6 +71,11 @@ def set_steps(m, time, steps):
 
     more = time[-1] + (time[-1] - time[-2]) * np.arange(1, steps + 1)
     m.time = np.concatenate([time, more])[: steps + 1]
+
+
+def way(outputs):
+    """The set points to prepare a controller for: the one at the start, all highest, all lowest."""
+    return [[o[k] for o in outputs] for k in ("sp", "sp_max", "sp_min")]
 
 
 def _constant(text, name):
@@ -155,12 +160,23 @@ def describe(path):
 SIZES = {"float": 4, "int32_t": 4, "int16_t": 2, "uint16_t": 2, "uint8_t": 1, "int8_t": 1}
 
 
+def difference(header, method):
+    """How far the controller's moves are from the full nonlinear controller's in the generator's
+    simulated run through the set points: % of the inputs' range, on average."""
+    if method == "rti":
+        return float(re.search(r"differ from full NMPC by ([\d.]+) %", header)[1])
+    points = re.search(r"#define LMPC_POINTS (\d+)\n", header)[1]
+    line = rf"\* {points} operating point\(s\):.*; ([\d.]+) % on average in closed loop"
+    found = re.search(line, header)
+    return float(found[1]) if found else None
+
+
 def estimate(header, method):
     """What a sketch with this controller needs on an Uno R3, and the controller alone on an R4.
 
     The tables are counted exactly. Code, stack and time are fits to ``web/measurements.json``; the
-    test compares them. The time is for a first cycle without much trouble with limits: with many
-    active limits a cycle can take several times as long.
+    test compares them. The time is the longest of a run that starts far from its set points, without
+    the first cycle. That one, or one with many active limits, can take several times as long.
     """
     d = {k: int(v) for k, v in re.findall(r"#define LMPC_(\w+) (\d+)\n", header)}
     tables = 0
@@ -172,11 +188,14 @@ def estimate(header, method):
         tables += n
     nx, own = d["NX"], int(re.search(r"RAM: (\d+) bytes", header)[1])
     if method == "rti":
-        code, arm = 12000 + 1600 * nx, 2500 + 500 * nx
-        stack, ms = 130 + 23 * nx * nx, (3.5 + 0.7 * nx * nx) * d["N"]
+        # One expf is in every header, for soft limits.
+        functions = len(re.findall(r"\b(?:exp|log|pow|tanh)f\(", header)) > 1
+        code, arm = 12600 + 1650 * nx, 2800 + 540 * nx
+        stack = 150 + 22.5 * nx * nx + (130 if functions else 0)
+        ms = (2 + 0.65 * nx * nx) * d["N"] * d["ITERATIONS"] ** 0.7  # rarely all of them
     else:
-        code, arm = 10000 + 550 * nx, 1450 + 150 * nx
-        stack, ms = 145 + 3.5 * nx * nx, 1.2 * d["M"]
+        code, arm = 10650 + 400 * nx, 1650 + 150 * nx
+        stack, ms = 145 + 2 * nx * nx, 0.8 * d["M"]
     ram = own + 245 + 16 * d["NY"]
     avr = {
         "flash": code + tables,
@@ -195,8 +214,10 @@ def estimate_full(text):
     return {"arm": {"flash": 44000 + 6500 * nx, "ram": ram, "stack": stack}, "estimated": True}
 
 
-def make(path, out, steps=None, methods=("nmpc", "rti", "linear")):
-    """Write controllers to the folder ``out``; return what each needs, by "steps/method"."""
+def make(path, out, steps=None, methods=("nmpc", "rti", "linear"), set_points=None):
+    """Write controllers to the folder ``out``; return what each needs, by "steps/method".
+
+    ``set_points`` is what ``way`` gives; without it, only the model's own set points count."""
     import numpy as np
 
     import gekko_rust
@@ -211,10 +232,16 @@ def make(path, out, steps=None, methods=("nmpc", "rti", "linear")):
                 if method == "nmpc":
                     entry = estimate_full(gekko_rust.generate_controller(m, "uno_r4"))
                 else:
-                    text = gekko_rust.generate_controller(m, "uno_r3", method=METHODS[method])
+                    text = gekko_rust.generate_controller(
+                        m, "uno_r3", method=METHODS[method], set_points=set_points
+                    )
                     file = Path(out) / f"{n}-{method}.h"
                     file.write_text(text, encoding="utf-8")
-                    entry = {**estimate(text, method), "file": file.name}
+                    entry = {
+                        **estimate(text, method),
+                        "difference": difference(text, method),
+                        "file": file.name,
+                    }
             except gekko_rust.ModelError as e:
                 entry = {"refused": str(e)}
             result[f"{n}/{method}"] = entry

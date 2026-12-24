@@ -305,6 +305,7 @@
    "<WDT.h>"
   ],
   "watchdog_start": "WDT.begin(4000);",
+  "watchdog_ms": 4000,
   "watchdog_reset": "WDT.refresh();",
   "idle": "",
   "external_reference": "analogReference(AR_EXTERNAL);"

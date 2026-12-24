@@ -38,7 +38,10 @@ def gekko_model(name, steps):
 @functools.lru_cache
 def header(name, steps, method):
     m = gekko_model(name, steps)
-    return gekko_rust.generate_controller(m, "uno_r3", method=models.METHODS[method])
+    way = models.way(CATALOG[name]["outputs"])
+    return gekko_rust.generate_controller(
+        m, "uno_r3", method=models.METHODS[method], set_points=way
+    )
 
 
 def generate_sketch(name, board="uno_r3", **project):
@@ -108,7 +111,7 @@ class Bench:
     runs faster by the same factor. Times that the sketch logs are chip times.
     """
 
-    LONGEST = 0.5  # s
+    LONGEST = 1.5  # s
 
     def __init__(self, name, steps, method):
         self.model = CATALOG[name]

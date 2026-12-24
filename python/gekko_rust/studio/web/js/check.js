@@ -9,7 +9,7 @@ const R4_CYCLES = 2.0;
 
 export const METHODS = {
   nmpc: { name: 'Full nonlinear', about: 'Solves the whole nonlinear problem every cycle.' },
-  rti: { name: 'Real-time iteration', about: 'Simulates the nonlinear model and improves its plan once per cycle.' },
+  rti: { name: 'Real-time iteration', about: 'Simulates the nonlinear model and improves its plan one or a few times per cycle.' },
   linear: { name: 'Linear', about: 'Uses linear models stored on the PC. Best near its set points.' },
 };
 
@@ -72,12 +72,16 @@ export function fit(method, steps, project, deviceTypes, measurements) {
     }
     if (out.ram > board.ram) fail(`Needs ${kb(out.ram - board.ram)} more RAM`);
   }
+  const longest = Math.max(out.time ?? 0, ((entry.avr?.ms_first ?? 0) * 16) / board.clock_mhz + readMs);
+  if (longest > 0.9 * board.code.watchdog_ms) fail(`A cycle takes about ${ms(longest)}. The watchdog restarts the board after ${ms(board.code.watchdog_ms)}`);
+  if (entry.difference >= 5) fail(`In simulated runs over the set points, its moves are off by ${Math.round(entry.difference)} % of their range on average, compared with full nonlinear control`, 'tight');
   if (out.flash > board.flash) fail(`Needs ${kb(out.flash - board.flash)} more flash`);
   if (entry.estimated) {
-    // Own models: times are rough, and several times longer while many limits are active.
+    // Own models: times are rough, and several times longer in the first cycle or with many active limits.
     out.estimated = true;
     if (out.time > interval) fail(`Probably too slow: about ${ms(out.time)}, and the model wants a move every ${ms(interval)}`);
-    else if (4 * out.time > interval) fail(`May be too slow while many limits are active: about ${ms(out.time)} without, of ${ms(interval)}`, 'tight');
+    else if (4 * out.time > interval) fail(`May be too slow in the first cycle or while many limits are active: otherwise about ${ms(out.time)} of ${ms(interval)}`, 'tight');
+    if (4 * out.time > board.code.watchdog_ms && longest <= 0.9 * board.code.watchdog_ms) fail(`A slow cycle may exceed the ${ms(board.code.watchdog_ms)} after which the watchdog restarts the board`, 'tight');
   } else if (out.time > interval) {
     fail(`Too slow: up to ${ms(out.time)}, and the model wants a move every ${ms(interval)}`);
   } else if (out.time > 0.7 * interval) fail(`Little time to spare: up to ${ms(out.time)} of ${ms(interval)}`, 'tight');
@@ -165,7 +169,10 @@ export function checkWiring(project, deviceTypes) {
   for (const o of model.outputs) {
     const unit = o.unit && ` ${o.unit}`;
     if (!(o.sp_min < o.sp_max)) add('error', `${o.name}: the lowest set point must be below the highest.`);
-    else if (!(o.sp >= o.sp_min && o.sp <= o.sp_max)) add('error', `${o.name}: the set point goes from ${o.sp_min} to ${o.sp_max}${unit}.`);
+    else if (o.prepared && (o.sp_min < o.prepared[0] || o.sp_max > o.prepared[1])) {
+      add('warn', `${o.name}: the controllers were made for set points from ${o.prepared[0]} to ${o.prepared[1]}${unit}. Press "Reload it" to make them for the new range.`);
+    }
+    if (o.sp_min < o.sp_max && !(o.sp >= o.sp_min && o.sp <= o.sp_max)) add('error', `${o.name}: the set point goes from ${o.sp_min} to ${o.sp_max}${unit}.`);
     if (o.trip === null || !Number.isFinite(o.trip)) add('error', `${o.name}: say above which reading everything switches off.`);
     else if (!(o.trip > o.sp)) add('error', `${o.name}: the stop limit must be above the set point.`);
   }

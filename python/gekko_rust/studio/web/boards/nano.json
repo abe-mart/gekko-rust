@@ -297,6 +297,7 @@
    "<avr/wdt.h>"
   ],
   "watchdog_start": "wdt_enable(WDTO_4S);",
+  "watchdog_ms": 4000,
   "watchdog_reset": "wdt_reset();",
   "idle": "set_sleep_mode(SLEEP_MODE_IDLE); /* until the next timer tick or character */\n    sleep_mode();",
   "external_reference": "analogReference(EXTERNAL);"

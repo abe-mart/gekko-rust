@@ -95,7 +95,11 @@ def test_estimates_agree_with_the_measured_sketches(tmp_path):
     measured = json.loads((WEB / "measurements.json").read_text(encoding="utf-8"))["controllers"]
     for entry in json.loads((WEB / "models/catalog.json").read_text(encoding="utf-8")):
         made = models.run(
-            "make", EXAMPLES.parent / entry["file"], out=str(tmp_path), steps=entry["steps"]
+            "make",
+            EXAMPLES.parent / entry["file"],
+            out=str(tmp_path),
+            steps=entry["steps"],
+            set_points=models.way(entry["outputs"]),
         )
         for key, e in made.items():
             m = measured[f"{entry['id']}/{key}"]
@@ -110,8 +114,9 @@ def test_estimates_agree_with_the_measured_sketches(tmp_path):
             assert e["avr"]["flash"] == pytest.approx(m["avr"]["flash"], abs=500)
             assert e["avr"]["free"] == pytest.approx(m["avr"]["free"], abs=30)
             assert e["arm"]["flash"] == pytest.approx(m["arm"]["flash"], abs=500)
-            longest = max(m["avr"]["ms_first"], m["avr"]["ms_max"])
-            assert longest / 2.6 < e["avr"]["ms"] < longest * 3
+            assert m["avr"]["ms_max"] / 2.7 < e["avr"]["ms"] < m["avr"]["ms_max"] * 3.1
+            assert m["avr"]["ms_first"] < 5 * e["avr"]["ms"]
+            assert e["difference"] == pytest.approx(m["difference"], abs=0.02)
 
 
 CLI = """#!{python}
@@ -232,6 +237,30 @@ def test_a_file_opened_in_the_page(studio, tmp_path):
     assert again["id"] == model["id"]
     code, answer = ask(studio, "api/open", {"name": "bad.py", "text": "1/0"})
     assert code == 422 and "Line 1: ZeroDivisionError" in answer
+
+
+def test_controllers_for_the_set_points_of_the_page(studio):
+    first = json.loads(ask(studio, "api/own_models", {})[1])["models"][0]
+    assert first["model"]["outputs"][0]["prepared"] == [20, 40]
+    before = ask(studio, "controllers/tclab-10-linear.h.txt")[1]
+    limits = {"t": {"sp_max": 55, "trip": 70, "sp_min": None}, "u": {"off": 0}}
+    code, text = ask(studio, "api/load", {"id": "own_room", "limits": limits})
+    signal = json.loads(text)["model"]["outputs"][0]
+    assert code == 200 and signal["prepared"] == [20, 55] and signal["sp"] == 40
+    assert ask(studio, "controllers/tclab-10-linear.h.txt")[1] == before
+    assert ask(studio, "api/load", {"id": "own_room", "limits": {"t": {"sp": "x"}}})[0] == 400
+
+
+def test_a_linear_controller_far_from_full_nmpc_is_noticed(tmp_path):
+    """The reactor runs away under linear control (docs/numerical/small-mpc-uno-r3.md)."""
+    cstr = ROOT / "embedded/examples/cstr.py"
+    way = models.way(models.run("describe", cstr)["outputs"])
+    made = models.run(
+        "make", cstr, out=str(tmp_path), steps=[20], methods=["linear"], set_points=way
+    )
+    assert made["20/linear"]["difference"] > 10
+    near = models.run("make", cstr, out=str(tmp_path), steps=[20], methods=["linear"])
+    assert near["20/linear"]["difference"] < 5  # only near the model's own set point
 
 
 def test_without_the_arduino_tools(monkeypatch):

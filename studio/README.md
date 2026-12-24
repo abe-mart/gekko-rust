@@ -26,9 +26,10 @@ What the model needs:
 - every actuator an `m.MV` with `lb`, `ub`, `STATUS = 1` and `FSTATUS = 0`;
 - every sensor an `m.CV` with `STATUS = 1` and a set point.
 
-The page then asks what a model does not say: the unit of its time, the range of the set points, and above
-which reading everything switches off. After changing the file, press "Reload it" (for a file named on
-the command line) or open it again.
+The page then asks what a model does not say: the unit of its time, the range of the set points, and
+above which reading everything switches off. The controllers are prepared for the whole range of the set
+points, in simulated runs that take up to a minute; after changing the range, press "Reload it". After
+changing the file, press it too (for a file named on the command line) or open it again.
 
 ## Design
 
@@ -62,10 +63,13 @@ new chip needs a way to measure or estimate controllers on it, in `measure_contr
 | Examples, Uno R3 and Nano | the whole sketch with the default wiring, in closed loop on simavr | the same run |
 | Examples, Uno R4, full nonlinear | controller on QEMU, plus the size of an Arduino sketch | instructions × 2 cycles, an estimate |
 | Examples, Uno R4, the other two | controller compiled for its chip, plus the size of an Arduino sketch | the R3's, scaled by clock speed only |
-| Your own models | tables counted, code and stack fitted to the examples: within 500 bytes of flash and 30 of RAM there | fitted to the examples, up to 3 times off there; several times longer while many limits are active |
+| Your own models | tables counted, code and stack fitted to the examples: within 500 bytes of flash and 30 of RAM there | fitted to the examples, up to 3 times off there; several times longer in the first cycle or with many active limits |
 
-"Tight": less than 150 bytes of RAM never used, more than 70 % of the interval (your own models: 25 %), or a
-late first move. The numbers are in `web/measurements.json`. Measure again after every change of the
+"Tight": less than 150 bytes of RAM never used, more than 70 % of the interval (your own models: 25 %), a
+late first move, or moves that differ by 5 % or more of the inputs' range from those of full nonlinear
+control, in the generator's simulated run over the set point range. That last one finds linear
+controllers that would fail away from the first set point. "No" includes cycles longer than the watchdog
+allows (4 s). The numbers are in `web/measurements.json`. Measure again after every change of the
 generator (about 4 minutes):
 
 ```bash

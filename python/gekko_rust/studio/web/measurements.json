@@ -1,16 +1,16 @@
 {
- "generator_commit": "a9b038d",
+ "generator_commit": "570a7db",
  "devices": {
   "analog_linear": {
-   "flash": 8,
+   "flash": -38,
    "ram": 0
   },
   "hbridge": {
-   "flash": 16,
+   "flash": 36,
    "ram": 0
   },
   "hcsr04": {
-   "flash": 230,
+   "flash": 190,
    "ram": -2
   },
   "led": {
@@ -29,419 +29,556 @@
  "controllers": {
   "tclab/10/rti": {
    "header": "controllers/tclab-10-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 20866,
-    "ram": 890,
-    "free": 672,
-    "ms_first": 138,
-    "ms_max": 93,
-    "ms_median": 80.0,
-    "cycles": 45,
-    "final_error": 0.55,
+    "flash": 22126,
+    "ram": 886,
+    "free": 657,
+    "ms_first": 183,
+    "ms_max": 116,
+    "ms_median": 84.0,
+    "cycles": 46,
+    "final_error": 0.87,
     "stopped": []
    },
    "arm": {
-    "flash": 7066,
-    "ram": 616
+    "flash": 7774,
+    "ram": 612
    }
   },
   "tclab/10/linear": {
    "header": "controllers/tclab-10-linear.h.txt",
+   "difference": 0.01,
    "avr": {
-    "flash": 15062,
-    "ram": 644,
-    "free": 1217,
-    "ms_first": 49,
-    "ms_max": 32,
-    "ms_median": 9.0,
+    "flash": 21090,
+    "ram": 640,
+    "free": 1231,
+    "ms_first": 140,
+    "ms_max": 38,
+    "ms_median": 11.0,
     "cycles": 46,
     "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 4952,
-    "ram": 368
+    "flash": 11020,
+    "ram": 364
    }
   },
   "tclab/15/rti": {
    "header": "controllers/tclab-15-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 23418,
-    "ram": 1170,
-    "free": 392,
-    "ms_first": 193,
-    "ms_max": 156,
-    "ms_median": 122.0,
-    "cycles": 45,
-    "final_error": 0.55,
+    "flash": 24684,
+    "ram": 1166,
+    "free": 377,
+    "ms_first": 263,
+    "ms_max": 181,
+    "ms_median": 127.0,
+    "cycles": 46,
+    "final_error": 0.87,
     "stopped": []
    },
    "arm": {
-    "flash": 9602,
-    "ram": 896
+    "flash": 10314,
+    "ram": 892
    }
   },
   "tclab/15/linear": {
    "header": "controllers/tclab-15-linear.h.txt",
+   "difference": 0.01,
    "avr": {
-    "flash": 17612,
-    "ram": 804,
-    "free": 1057,
-    "ms_first": 63,
-    "ms_max": 52,
-    "ms_median": 13.0,
+    "flash": 28720,
+    "ram": 800,
+    "free": 1071,
+    "ms_first": 69,
+    "ms_max": 55,
+    "ms_median": 15.0,
     "cycles": 46,
     "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 7488,
-    "ram": 528
+    "flash": 18652,
+    "ram": 524
    }
   },
   "tclab/20/rti": {
    "header": "controllers/tclab-20-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 26780,
-    "ram": 1450,
-    "free": 112,
-    "ms_first": 258,
-    "ms_max": 227,
-    "ms_median": 169.0,
+    "flash": 28038,
+    "ram": 1446,
+    "free": 97,
+    "ms_first": 355,
+    "ms_max": 250,
+    "ms_median": 179.0,
     "cycles": 45,
     "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 12974,
-    "ram": 1176
+    "flash": 13686,
+    "ram": 1172
    }
   },
   "tclab/20/linear": {
    "header": "controllers/tclab-20-linear.h.txt",
+   "difference": 0.44,
    "avr": {
-    "flash": 20974,
-    "ram": 964,
-    "free": 897,
-    "ms_first": 84,
-    "ms_max": 68,
-    "ms_median": 17.0,
+    "flash": 30014,
+    "ram": 960,
+    "free": 911,
+    "ms_first": 98,
+    "ms_max": 70,
+    "ms_median": 18.0,
     "cycles": 46,
     "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 10820,
-    "ram": 688
+    "flash": 19904,
+    "ram": 684
    }
   },
   "tclab/25/rti": {
    "header": "controllers/tclab-25-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 30932,
-    "ram": 1730,
-    "free": -168,
-    "ms_first": 323,
-    "ms_max": 305,
-    "ms_median": 219.0,
-    "cycles": 45,
-    "final_error": 0.55,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 17130,
-    "ram": 1456
-   }
-  },
-  "tclab/25/linear": {
-   "header": "controllers/tclab-25-linear.h.txt",
-   "avr": {
-    "flash": 25124,
-    "ram": 1124,
-    "free": 737,
-    "ms_first": 114,
-    "ms_max": 85,
-    "ms_median": 22.0,
-    "cycles": 45,
-    "final_error": 0.55,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 14960,
-    "ram": 848
-   }
-  },
-  "tclab/30/rti": {
-   "refused": "UnsupportedFeature: the controller does not fit: it needs 1733 bytes of RAM and a stack of at least 330, of 2048 bytes\n  hint: use fewer time steps, MV_STEP_HOR, fewer limits on variables, or method=\"linear\""
-  },
-  "tclab/30/linear": {
-   "header": "controllers/tclab-30-linear.h.txt",
-   "avr": {
-    "flash": 30074,
-    "ram": 1284,
-    "free": 577,
-    "ms_first": 363,
-    "ms_max": 109,
-    "ms_median": 26.0,
+    "flash": 32190,
+    "ram": 1726,
+    "free": -183,
+    "ms_first": 1189,
+    "ms_max": 338,
+    "ms_median": 233.0,
     "cycles": 45,
     "final_error": 0.87,
     "stopped": []
    },
    "arm": {
-    "flash": 19900,
-    "ram": 1008
+    "flash": 17838,
+    "ram": 1452
+   }
+  },
+  "tclab/25/linear": {
+   "header": "controllers/tclab-25-linear.h.txt",
+   "difference": 0.61,
+   "avr": {
+    "flash": 24984,
+    "ram": 1120,
+    "free": 749,
+    "ms_first": 255,
+    "ms_max": 92,
+    "ms_median": 21.0,
+    "cycles": 46,
+    "final_error": 1.19,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 14988,
+    "ram": 844
+   }
+  },
+  "tclab/30/rti": {
+   "refused": "UnsupportedFeature: the controller does not fit: it needs 1729 bytes of RAM and a stack of at least 330, of 2048 bytes\n  hint: use fewer time steps, MV_STEP_HOR, fewer limits on variables, or method=\"linear\""
+  },
+  "tclab/30/linear": {
+   "header": "controllers/tclab-30-linear.h.txt",
+   "difference": 0.43,
+   "avr": {
+    "flash": 29934,
+    "ram": 1280,
+    "free": 589,
+    "ms_first": 130,
+    "ms_max": 100,
+    "ms_median": 25.0,
+    "cycles": 46,
+    "final_error": 1.19,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 19928,
+    "ram": 1004
    }
   },
   "single_heater/10/rti": {
    "header": "controllers/single_heater-10-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 16052,
-    "ram": 574,
-    "free": 1259,
-    "ms_first": 45,
-    "ms_max": 33,
-    "ms_median": 27.0,
+    "flash": 16924,
+    "ram": 570,
+    "free": 1262,
+    "ms_first": 89,
+    "ms_max": 36,
+    "ms_median": 28.0,
     "cycles": 46,
-    "final_error": 0.22,
+    "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 4548,
-    "ram": 316
+    "flash": 5032,
+    "ram": 312
    }
   },
   "single_heater/10/linear": {
    "header": "controllers/single_heater-10-linear.h.txt",
+   "difference": 0.07,
    "avr": {
-    "flash": 11692,
-    "ram": 452,
-    "free": 1445,
-    "ms_first": 15,
+    "flash": 13126,
+    "ram": 448,
+    "free": 1447,
+    "ms_first": 16,
     "ms_max": 13,
-    "ms_median": 3.0,
+    "ms_median": 4.0,
     "cycles": 46,
     "final_error": 0.22,
     "stopped": []
    },
    "arm": {
-    "flash": 2564,
-    "ram": 192
+    "flash": 3712,
+    "ram": 188
    }
   },
   "single_heater/20/rti": {
    "header": "controllers/single_heater-20-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 17894,
-    "ram": 854,
-    "free": 979,
-    "ms_first": 82,
-    "ms_max": 66,
-    "ms_median": 55.0,
-    "cycles": 45,
-    "final_error": 0.42,
+    "flash": 18774,
+    "ram": 850,
+    "free": 978,
+    "ms_first": 235,
+    "ms_max": 76,
+    "ms_median": 58.0,
+    "cycles": 46,
+    "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 6364,
-    "ram": 596
+    "flash": 6836,
+    "ram": 592
    }
   },
   "single_heater/20/linear": {
    "header": "controllers/single_heater-20-linear.h.txt",
+   "difference": 0.09,
    "avr": {
-    "flash": 13370,
-    "ram": 612,
-    "free": 1285,
-    "ms_first": 25,
-    "ms_max": 19,
-    "ms_median": 5.0,
+    "flash": 16432,
+    "ram": 608,
+    "free": 1287,
+    "ms_first": 30,
+    "ms_max": 22,
+    "ms_median": 6.0,
     "cycles": 46,
     "final_error": 0.22,
     "stopped": []
    },
    "arm": {
-    "flash": 4192,
-    "ram": 352
+    "flash": 6976,
+    "ram": 348
    }
   },
   "single_heater/30/rti": {
    "header": "controllers/single_heater-30-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 20510,
-    "ram": 1134,
-    "free": 699,
-    "ms_first": 126,
-    "ms_max": 105,
-    "ms_median": 88.0,
-    "cycles": 45,
-    "final_error": 0.42,
+    "flash": 21384,
+    "ram": 1130,
+    "free": 698,
+    "ms_first": 450,
+    "ms_max": 122,
+    "ms_median": 92.0,
+    "cycles": 46,
+    "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 8984,
-    "ram": 876
+    "flash": 9456,
+    "ram": 872
    }
   },
   "single_heater/30/linear": {
    "header": "controllers/single_heater-30-linear.h.txt",
+   "difference": 0.06,
    "avr": {
-    "flash": 15802,
-    "ram": 772,
-    "free": 1125,
-    "ms_first": 37,
-    "ms_max": 27,
-    "ms_median": 7.0,
+    "flash": 21282,
+    "ram": 768,
+    "free": 1127,
+    "ms_first": 107,
+    "ms_max": 32,
+    "ms_median": 8.0,
     "cycles": 46,
     "final_error": 0.22,
     "stopped": []
    },
    "arm": {
-    "flash": 6608,
-    "ram": 512
+    "flash": 11796,
+    "ram": 508
    }
   },
   "single_heater/40/rti": {
    "header": "controllers/single_heater-40-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 23934,
-    "ram": 1414,
-    "free": 419,
-    "ms_first": 172,
-    "ms_max": 161,
-    "ms_median": 124.0,
-    "cycles": 45,
-    "final_error": 0.42,
+    "flash": 24810,
+    "ram": 1410,
+    "free": 418,
+    "ms_first": 644,
+    "ms_max": 184,
+    "ms_median": 132.0,
+    "cycles": 46,
+    "final_error": 0.55,
     "stopped": []
    },
    "arm": {
-    "flash": 12392,
-    "ram": 1156
+    "flash": 12868,
+    "ram": 1152
    }
   },
   "single_heater/40/linear": {
    "header": "controllers/single_heater-40-linear.h.txt",
+   "difference": 0.1,
    "avr": {
-    "flash": 19046,
-    "ram": 932,
-    "free": 965,
-    "ms_first": 51,
-    "ms_max": 35,
-    "ms_median": 9.0,
+    "flash": 27748,
+    "ram": 928,
+    "free": 967,
+    "ms_first": 52,
+    "ms_max": 42,
+    "ms_median": 10.0,
     "cycles": 46,
     "final_error": 0.22,
     "stopped": []
    },
    "arm": {
-    "flash": 9840,
-    "ram": 672
+    "flash": 18248,
+    "ram": 668
    }
   },
   "quad_tank/8/rti": {
    "header": "controllers/quad_tank-8-rti.h.txt",
+   "difference": 0.3,
    "avr": {
-    "flash": 21178,
-    "ram": 820,
-    "free": 740,
-    "ms_first": 123,
-    "ms_max": 177,
-    "ms_median": 64.5,
+    "flash": 22402,
+    "ram": 816,
+    "free": 726,
+    "ms_first": 214,
+    "ms_max": 165,
+    "ms_median": 48.0,
     "cycles": 61,
     "final_error": 0.03,
     "stopped": []
    },
    "arm": {
-    "flash": 7194,
-    "ram": 548
+    "flash": 7874,
+    "ram": 544
    }
   },
   "quad_tank/8/linear": {
    "header": "controllers/quad_tank-8-linear.h.txt",
+   "difference": 0.12,
    "avr": {
-    "flash": 15340,
-    "ram": 658,
-    "free": 1195,
-    "ms_first": 18,
+    "flash": 30960,
+    "ram": 654,
+    "free": 1217,
+    "ms_first": 13,
     "ms_max": 14,
-    "ms_median": 10.0,
+    "ms_median": 13.0,
+    "cycles": 61,
+    "final_error": 0.09,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 20920,
+    "ram": 380
+   }
+  },
+  "quad_tank/12/rti": {
+   "header": "controllers/quad_tank-12-rti.h.txt",
+   "difference": 0.3,
+   "avr": {
+    "flash": 25006,
+    "ram": 1056,
+    "free": 486,
+    "ms_first": 317,
+    "ms_max": 244,
+    "ms_median": 71.0,
     "cycles": 61,
     "final_error": 0.03,
     "stopped": []
    },
    "arm": {
-    "flash": 5148,
-    "ram": 384
+    "flash": 10458,
+    "ram": 784
    }
   },
-  "quad_tank/12/rti": {
-   "header": "controllers/quad_tank-12-rti.h.txt",
+  "quad_tank/12/linear": {
+   "header": "controllers/quad_tank-12-linear.h.txt",
+   "difference": 0.44,
    "avr": {
-    "flash": 23772,
-    "ram": 1060,
-    "free": 500,
-    "ms_first": 183,
-    "ms_max": 262,
+    "flash": 29538,
+    "ram": 814,
+    "free": 1057,
+    "ms_first": 15,
+    "ms_max": 16,
+    "ms_median": 15.0,
+    "cycles": 61,
+    "final_error": 0.09,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 19504,
+    "ram": 540
+   }
+  },
+  "quad_tank/16/rti": {
+   "header": "controllers/quad_tank-16-rti.h.txt",
+   "difference": 0.3,
+   "avr": {
+    "flash": 28366,
+    "ram": 1296,
+    "free": 246,
+    "ms_first": 405,
+    "ms_max": 521,
     "ms_median": 101.0,
+    "cycles": 61,
+    "final_error": 0.03,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 13802,
+    "ram": 1024
+   }
+  },
+  "quad_tank/16/linear": {
+   "header": "controllers/quad_tank-16-linear.h.txt",
+   "difference": 0.96,
+   "avr": {
+    "flash": 30688,
+    "ram": 974,
+    "free": 897,
+    "ms_first": 19,
+    "ms_max": 27,
+    "ms_median": 18.0,
+    "cycles": 61,
+    "final_error": 0.09,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 20656,
+    "ram": 700
+   }
+  },
+  "motor_speed/10/rti": {
+   "header": "controllers/motor_speed-10-rti.h.txt",
+   "difference": 0.0,
+   "avr": {
+    "flash": 16068,
+    "ram": 604,
+    "free": 1275,
+    "ms_first": 41,
+    "ms_max": 26,
+    "ms_median": 15.0,
     "cycles": 60,
     "final_error": 0.0,
     "stopped": []
    },
    "arm": {
-    "flash": 9722,
-    "ram": 788
+    "flash": 4958,
+    "ram": 348
    }
   },
-  "quad_tank/12/linear": {
-   "header": "controllers/quad_tank-12-linear.h.txt",
+  "motor_speed/10/linear": {
+   "header": "controllers/motor_speed-10-linear.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 17966,
-    "ram": 818,
-    "free": 1035,
-    "ms_first": 27,
-    "ms_max": 22,
-    "ms_median": 14.0,
-    "cycles": 61,
-    "final_error": 0.03,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 7768,
-    "ram": 544
-   }
-  },
-  "quad_tank/16/rti": {
-   "header": "controllers/quad_tank-16-rti.h.txt",
-   "avr": {
-    "flash": 27144,
-    "ram": 1300,
-    "free": 260,
-    "ms_first": 231,
-    "ms_max": 366,
-    "ms_median": 132.0,
+    "flash": 15670,
+    "ram": 522,
+    "free": 1379,
+    "ms_first": 29,
+    "ms_max": 10,
+    "ms_median": 4.0,
     "cycles": 60,
-    "final_error": 0.03,
+    "final_error": 0.0,
     "stopped": []
    },
    "arm": {
-    "flash": 13122,
-    "ram": 1028
+    "flash": 6404,
+    "ram": 264
    }
   },
-  "quad_tank/16/linear": {
-   "header": "controllers/quad_tank-16-linear.h.txt",
+  "motor_speed/20/rti": {
+   "header": "controllers/motor_speed-20-rti.h.txt",
+   "difference": 0.0,
    "avr": {
-    "flash": 21402,
-    "ram": 978,
-    "free": 875,
-    "ms_first": 34,
-    "ms_max": 27,
-    "ms_median": 17.0,
-    "cycles": 61,
-    "final_error": 0.03,
+    "flash": 19550,
+    "ram": 924,
+    "free": 955,
+    "ms_first": 81,
+    "ms_max": 61,
+    "ms_median": 34.0,
+    "cycles": 60,
+    "final_error": 0.0,
     "stopped": []
    },
    "arm": {
-    "flash": 11180,
-    "ram": 704
+    "flash": 8406,
+    "ram": 668
+   }
+  },
+  "motor_speed/20/linear": {
+   "header": "controllers/motor_speed-20-linear.h.txt",
+   "difference": 0.0,
+   "avr": {
+    "flash": 25490,
+    "ram": 762,
+    "free": 1139,
+    "ms_first": 55,
+    "ms_max": 18,
+    "ms_median": 7.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 16228,
+    "ram": 504
+   }
+  },
+  "motor_speed/30/rti": {
+   "header": "controllers/motor_speed-30-rti.h.txt",
+   "difference": 0.0,
+   "avr": {
+    "flash": 24844,
+    "ram": 1244,
+    "free": 635,
+    "ms_first": 127,
+    "ms_max": 105,
+    "ms_median": 58.0,
+    "cycles": 44,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 13644,
+    "ram": 988
+   }
+  },
+  "motor_speed/30/linear": {
+   "header": "controllers/motor_speed-30-linear.h.txt",
+   "difference": 0.39,
+   "avr": {
+    "flash": 30884,
+    "ram": 1002,
+    "free": 897,
+    "ms_first": 81,
+    "ms_max": 38,
+    "ms_median": 9.0,
+    "cycles": 60,
+    "final_error": 0.0,
+    "stopped": []
+   },
+   "arm": {
+    "flash": 21656,
+    "ram": 744
    }
   },
   "tclab/10/nmpc": {
@@ -449,7 +586,7 @@
     "flash": 64140,
     "ram": 1340,
     "stack": 1796,
-    "instructions_first": 211280,
+    "instructions_first": 211320,
     "instructions_max": 256400,
     "statuses": [
      "converged"
@@ -474,7 +611,7 @@
     "ram": 2620,
     "stack": 1948,
     "instructions_first": 554840,
-    "instructions_max": 505200,
+    "instructions_max": 505160,
     "statuses": [
      "converged"
     ]
@@ -510,7 +647,7 @@
     "ram": 556,
     "stack": 632,
     "instructions_first": 36560,
-    "instructions_max": 52800,
+    "instructions_max": 52760,
     "statuses": [
      "converged"
     ]
@@ -533,7 +670,7 @@
     "flash": 51352,
     "ram": 1596,
     "stack": 672,
-    "instructions_first": 154680,
+    "instructions_first": 154720,
     "instructions_max": 100240,
     "statuses": [
      "converged"
@@ -588,114 +725,6 @@
     ]
    }
   },
-  "motor_speed/10/rti": {
-   "header": "controllers/motor_speed-10-rti.h.txt",
-   "avr": {
-    "flash": 15242,
-    "ram": 608,
-    "free": 1267,
-    "ms_first": 42,
-    "ms_max": 25,
-    "ms_median": 15.0,
-    "cycles": 60,
-    "final_error": 0.0,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 4602,
-    "ram": 352
-   }
-  },
-  "motor_speed/10/linear": {
-   "header": "controllers/motor_speed-10-linear.h.txt",
-   "avr": {
-    "flash": 12062,
-    "ram": 526,
-    "free": 1374,
-    "ms_first": 27,
-    "ms_max": 8,
-    "ms_median": 3.0,
-    "cycles": 60,
-    "final_error": 0.0,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 3106,
-    "ram": 268
-   }
-  },
-  "motor_speed/20/rti": {
-   "header": "controllers/motor_speed-20-rti.h.txt",
-   "avr": {
-    "flash": 18722,
-    "ram": 928,
-    "free": 947,
-    "ms_first": 80,
-    "ms_max": 66,
-    "ms_median": 40.0,
-    "cycles": 58,
-    "final_error": 0.0,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 8046,
-    "ram": 672
-   }
-  },
-  "motor_speed/20/linear": {
-   "header": "controllers/motor_speed-20-linear.h.txt",
-   "avr": {
-    "flash": 15342,
-    "ram": 766,
-    "free": 1134,
-    "ms_first": 51,
-    "ms_max": 18,
-    "ms_median": 6.0,
-    "cycles": 60,
-    "final_error": 0.0,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 6378,
-    "ram": 508
-   }
-  },
-  "motor_speed/30/rti": {
-   "header": "controllers/motor_speed-30-rti.h.txt",
-   "avr": {
-    "flash": 24020,
-    "ram": 1248,
-    "free": 627,
-    "ms_first": 123,
-    "ms_max": 109,
-    "ms_median": 97.0,
-    "cycles": 30,
-    "final_error": 8.61,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 13288,
-    "ram": 992
-   }
-  },
-  "motor_speed/30/linear": {
-   "header": "controllers/motor_speed-30-linear.h.txt",
-   "avr": {
-    "flash": 20438,
-    "ram": 1006,
-    "free": 894,
-    "ms_first": 76,
-    "ms_max": 41,
-    "ms_median": 8.0,
-    "cycles": 60,
-    "final_error": 0.0,
-    "stopped": []
-   },
-   "arm": {
-    "flash": 11456,
-    "ram": 748
-   }
-  },
   "motor_speed/10/nmpc": {
    "arm": {
     "flash": 48608,
@@ -726,7 +755,7 @@
     "ram": 1232,
     "stack": 448,
     "instructions_first": 324640,
-    "instructions_max": 78040,
+    "instructions_max": 78080,
     "statuses": [
      "converged"
     ]

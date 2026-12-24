@@ -125,7 +125,7 @@ function render() {
   $('board').value = state.board;
   $('vref').value = state.vref;
   $('reload').hidden = !p.model.own;
-  $('own-status').textContent = reading ? 'Reading the model and making its controllers.' : message;
+  $('own-status').textContent = reading ? 'Reading the model and making its controllers. This can take a minute.' : message;
   $('undo').disabled = !past.length;
   $('redo').disabled = !future.length;
   renderDrawing();
@@ -356,7 +356,7 @@ function bind() {
     e.target.value = '';
     if (file) openModel('open', { name: file.name, text: await file.text() });
   };
-  $('reload').onclick = () => openModel('load', { id: state.model });
+  $('reload').onclick = () => openModel('load', { id: state.model, limits: state.limits });
   $('ship').onchange = (e) => {
     if (e.target.id === 'port') port = e.target.value;
     if (e.target.id === 'bootloader') bootloader = Number(e.target.value);
@@ -528,7 +528,7 @@ async function start(saved) {
   models = m;
   measurements = r;
   if (local) {
-    $('inspector').textContent = 'Starting. Your own models take a moment.';
+    $('inspector').textContent = 'Starting. Your own models can take a minute.';
     for (const own of (await api.post('own_models')).models) {
       if (own.error) message += `${own.name}: ${own.error}\n`;
       else addOwn(own);

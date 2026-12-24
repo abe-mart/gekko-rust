@@ -55,6 +55,20 @@ test('what fits', () => {
   assert.deepEqual([nmpc.verdict, nmpc.exportable], ['ok', false]);
 });
 
+test('controllers that may not work are not called a fit', () => {
+  const p = project('tclab');
+  const with_ = (entry) => fit('rti', 15, p, types, { ...measurements, controllers: { 'tclab/15/rti': { header: 'x', ...entry } } });
+  const avr = { flash: 20000, ram: 900, free: 500, ms: 100 };
+  assert.equal(with_({ avr }).verdict, 'ok');
+  assert.match(with_({ avr, difference: 19 }).reasons[0], /off by 19 %/);
+  assert.match(with_({ avr: { ...avr, ms_first: 3900 } }).reasons[0], /watchdog/);
+  assert.equal(with_({ avr: { ...avr, ms: 4100 }, estimated: true }).verdict, 'no');
+  assert.equal(with_({ avr: { ...avr, ms: 1500 }, estimated: true }).verdict, 'tight');
+  const wider = structuredClone(p);
+  Object.assign(wider.model.outputs[0], { prepared: [30, 50], sp_max: 60 });
+  assert.match(checkWiring(wider, types)[0].text, /made for set points from 30 to 50/);
+});
+
 test('the automatic choice can always be exported, and is no longer than the model asks', () => {
   for (const m of models) {
     for (const b of Object.keys(boards)) {
