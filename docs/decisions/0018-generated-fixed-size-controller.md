@@ -50,7 +50,8 @@ tool, with the TCLab as the first example, not a TCLab controller.
 
 The owner asked for the same call to serve an Uno R3 (32 KB flash, 2 KB RAM, 8 bits), where the
 controller above does not fit. `board="uno_r3"` therefore generates an approximate controller
-([small-mpc-uno-r3.md](../numerical/small-mpc-uno-r3.md)): pseudo-NMPC, or the linearized
+([small-mpc-uno-r3.md](../numerical/small-mpc-uno-r3.md)): real-time iteration NMPC
+(called pseudo-NMPC at first), or the linearized
 quadratic program rejected above for the R4.
 
 - The generator is `gekko-rs-solvers::small_mpc`: it needs the full solver for its operating points.

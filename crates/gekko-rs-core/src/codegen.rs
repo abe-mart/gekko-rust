@@ -1136,6 +1136,18 @@ impl MicroProblem {
         nu: &[f64],
         eta: &[f64],
     ) -> Result<PointValues, ModelError> {
+        self.evaluate_with(x, u, &self.p, nu, eta)
+    }
+
+    /// [`MicroProblem::evaluate`] with other parameter values.
+    pub fn evaluate_with(
+        &self,
+        x: &[f64],
+        u: &[f64],
+        p: &[f64],
+        nu: &[f64],
+        eta: &[f64],
+    ) -> Result<PointValues, ModelError> {
         let m = self.evaluator.model();
         let (s, d) = (&self.symbolic, &self.derivatives);
         // Algebraic variables are eliminated: their values are not used.
@@ -1147,7 +1159,7 @@ impl MicroProblem {
         let inputs = s.inputs.iter().map(|(p, _)| p);
         for (p, &value) in inputs
             .zip(u)
-            .chain(s.params.iter().zip(&self.p))
+            .chain(s.params.iter().zip(p))
             .chain(d.nu.iter().zip(nu))
             .chain(d.eta.iter().zip(eta))
         {

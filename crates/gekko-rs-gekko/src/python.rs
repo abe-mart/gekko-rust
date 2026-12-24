@@ -1850,10 +1850,11 @@ fn micro_controller_raw(py: Python<'_>, raw: &Bound<'_, PyDict>) -> PyResult<Str
 }
 
 /// C header of a controller for an Arduino Uno R3 (docs/numerical/small-mpc-uno-r3.md). `method` is
-/// "pseudo_nmpc" or "linear". `points` (state, last inputs, set points), `max_sweeps`, `iterations`
-/// and `check_size` are for tests.
+/// "rti_nmpc" or "linear". `unknowns` and `noise` are pairs of a name and a size. `points` (state,
+/// last inputs, set points), `max_sweeps`, `iterations`, `check_size`, `estimate` and
+/// `simulation_tolerance` are for tests.
 #[pyfunction]
-#[pyo3(signature = (raw, method, set_points, points=vec![], max_sweeps=40, iterations=1, check_size=true))]
+#[pyo3(signature = (raw, method, set_points, points=vec![], max_sweeps=40, iterations=None, check_size=true, unknowns=vec![], noise=vec![], estimate=true, simulation_tolerance=1e-2))]
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn small_controller_raw(
     py: Python<'_>,
@@ -1862,14 +1863,18 @@ fn small_controller_raw(
     set_points: Vec<Vec<f64>>,
     points: Vec<(Vec<f64>, Vec<f64>, Vec<f64>)>,
     max_sweeps: u16,
-    iterations: u8,
+    iterations: Option<u8>,
     check_size: bool,
+    unknowns: Vec<(String, f64)>,
+    noise: Vec<(String, f64)>,
+    estimate: bool,
+    simulation_tolerance: f64,
 ) -> PyResult<String> {
     use gekko_rs_solvers::small_mpc::{generate, Method, SmallMpcOptions};
     guarded(|| {
         let raw = raw_from_py(raw)?;
         let method = match method {
-            "pseudo_nmpc" => Method::PseudoNmpc,
+            "rti_nmpc" => Method::RtiNmpc,
             "linear" => Method::Linear,
             other => {
                 return Err(PyValueError::new_err(format!("unknown method {other:?}")));
@@ -1881,6 +1886,10 @@ fn small_controller_raw(
             max_sweeps,
             iterations,
             check_size,
+            unknowns,
+            noise,
+            estimate,
+            simulation_tolerance,
             ..SmallMpcOptions::new(method)
         };
         py.allow_threads(|| generate(&crate::lower::micro_problem(&raw)?, &options))

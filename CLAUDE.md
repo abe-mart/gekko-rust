@@ -33,6 +33,7 @@ EV_WGT_SLOPE/CV_WGT_SLOPE (A-42), MV and SV in IMODE 1/3 (A-43) and SENSITIVITY 
 library, hw_HIV call 2 (solver scaling), P4-C, P5-M. See roadmap §0.
 Side track: `generate_controller(m, board)` writes a fixed-size `f32` controller for an Arduino Uno
 R4 (ADR-0018, [micro-mpc.md](docs/numerical/micro-mpc.md)) or R3 (C,
+real-time iteration NMPC with a state estimator,
 [small-mpc-uno-r3.md](docs/numerical/small-mpc-uno-r3.md)); run only on emulated chips.
 Keep build output small (CONTRIBUTING.md "Keeping the project folder small").
 

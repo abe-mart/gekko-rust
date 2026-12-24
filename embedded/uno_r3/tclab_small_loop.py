@@ -24,7 +24,7 @@ def run(simulated=True, cycles=r4.CYCLES, nonlinear=False, full=True):
     of both loops, solver diagnostics; and ``(flash, controller RAM, stack)``."""
     rows = []
     set_points = [r4.set_points(t) for t in (0, 500, 1300)]
-    text = generate(tclab.model(), "pseudo_nmpc" if nonlinear else "linear", set_points)
+    text = generate(tclab.model(), "rti_nmpc" if nonlinear else "linear", set_points)
     with SmallBoard(text, simulated) as board:
         lab, full_lab = r4.Lab(), r4.Lab()
         y = lab.measure()
@@ -51,7 +51,7 @@ def run(simulated=True, cycles=r4.CYCLES, nonlinear=False, full=True):
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("--pc", action="store_true", help="run the controller as a PC program")
-    a.add_argument("--nonlinear", action="store_true", help="pseudo-NMPC")
+    a.add_argument("--nonlinear", action="store_true", help="RTI-NMPC")
     args = a.parse_args()
     c, (flash, ram, stack) = run(not args.pc, nonlinear=args.nonlinear)
     print(f"{len(c['q'])} cycles, statuses: {sorted(set(c['status'].tolist()))}")

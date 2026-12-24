@@ -1,6 +1,6 @@
 # TCLab under MPC on an Arduino Uno R3
 
-`tclab_mpc.ino` reads the two sensors, runs the generated controller (`controller.h`, pseudo-NMPC)
+`tclab_mpc.ino` reads the two sensors, runs the generated controller (`controller.h`, real-time iteration NMPC)
 every 10 s and drives the two heaters. The computer only shows the log, or reads and steers it through the
 Python package `tclab`.
 
@@ -13,7 +13,7 @@ with the lab during the first runs.
 Open Tools > Board and Tools > Port in the Arduino IDE: the port's name usually includes the board.
 
 - **Uno R3**: as below.
-- **Leonardo** (some kits may have one): the pseudo-NMPC version is too large. Generate the
+- **Leonardo** (some kits may have one): the nonlinear version is too large. Generate the
   linear one, which fits by size but has not been run, not even in simulation:
   `python embedded/build_controller.py embedded/examples/tclab.py --board uno_r3 --method linear -o embedded/uno_r3/tclab_mpc/controller.h`
 
@@ -23,9 +23,9 @@ Open Tools > Board and Tools > Port in the Arduino IDE: the port's name usually 
    TCLab's own firmware; `tclab` keeps working with this sketch.
 2. Put `tclab_mpc.ino` and `controller.h` together in a folder named `tclab_mpc` and open the
    `.ino` in the [Arduino IDE](https://www.arduino.cc/en/software).
-3. Choose Tools > Board > Arduino Uno and the port, then Upload. The IDE should report about 28 KB
+3. Choose Tools > Board > Arduino Uno and the port, then Upload. The IDE should report about 29 KB
    of 32 KB flash and about 1.5 KB of 2 KB RAM. A warning about low memory is expected: in simulation,
-   89 bytes were never used.
+   78 bytes were never used.
 4. Connect the heaters' power supply. Let the lab cool to room temperature first.
 5. Open the serial monitor: **115200 baud**, line ending **Newline**. Opening it restarts the board, so
    the heaters are off. The board says nothing until you type; `?` lists the commands.
@@ -62,7 +62,7 @@ The commands for other programs are listed at the top of the `.ino`.
 - Both readings near room temperature at the start. In simulation they settle within 1 °C of 50 and
   40 °C in about 150 s.
 - `status` 1 is normal: the controller does one correction per cycle, by design. `solve_ms` is about
-  170, or 260 in the first cycle.
+  220, or up to 840 in the first cycle.
 - If both heaters go to 100 and nothing warms up, the heater supply is not connected.
 - If a temperature is wrong by many degrees before the start, type nothing and unplug the heater supply.
 

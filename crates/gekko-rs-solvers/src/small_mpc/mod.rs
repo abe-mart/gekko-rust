@@ -8,10 +8,13 @@
 //! integer arithmetic. `small_mpc.h` explains the two kinds of controller and the number format;
 //! the generated header contains it, so that it needs nothing else.
 
+mod estimate;
+mod follow;
 mod plan;
 mod point;
 mod select;
 
+use estimate::{Estimator, Unknown};
 use gekko_rs_core::codegen::MicroProblem;
 use gekko_rs_core::diag::{Diagnostic, ErrorKind, ModelError};
 use point::Point;
@@ -24,16 +27,20 @@ pub const FLASH: usize = 32256;
 /// RAM of an Uno R3, in bytes.
 pub const RAM: usize = 2048;
 /// Code besides the tables, and stack, below what any measured controller needs
-/// (docs/numerical/small-mpc-uno-r3.md): `(linear, pseudo-NMPC)`.
-const CODE: (usize, usize) = (6000, 11000);
+/// (docs/numerical/small-mpc-uno-r3.md): `(linear, RTI-NMPC)`.
+const CODE: (usize, usize) = (6000, 14000);
 const STACK: (usize, usize) = (180, 330);
 /// Flash for tables when the generator chooses the operating points.
 const BUDGET: usize = 22000;
+/// The same for RTI-NMPC. A single point may take more.
+const BUDGET_NONLINEAR: usize = 11000;
+/// Above this, a plan around a feedback must be needed.
+const BUDGET_FEEDBACK: usize = 15000;
 /// Tolerance on every limited quantity, relative to its range.
 const TOLERANCE: f64 = 1e-4;
 /// The integer solver keeps rows in units this much finer than multipliers.
 const FINE: f64 = 128.0;
-/// Least curvature relative to the largest. Pseudo-NMPC corrects the plan with the gradient of the
+/// Least curvature relative to the largest. RTI-NMPC corrects the plan with the gradient of the
 /// nonlinear problem, which an ill-conditioned matrix would amplify.
 const CURVATURE: (f64, f64) = (1e-7, 1e-3);
 
@@ -43,7 +50,7 @@ pub enum Method {
     /// Linear models at a few operating points; each cycle uses the nearest.
     Linear,
     /// The board simulates the nonlinear model and corrects the plan with a stored matrix.
-    PseudoNmpc,
+    RtiNmpc,
 }
 
 /// Settings of [`generate`].
@@ -51,17 +58,25 @@ pub enum Method {
 pub struct SmallMpcOptions {
     /// The kind of controller.
     pub method: Method,
-    /// Set points to expect, one row each (default: the model's). The linear controller gets
-    /// operating points along the way through them, pseudo-NMPC one for the first.
+    /// Set points to expect, one row each (default: the model's). The stored points are chosen
+    /// along the way through them.
     pub set_points: Vec<Vec<f64>>,
     /// Operating points `(state, last inputs, set points)` instead of those the generator chooses.
     pub points: Vec<(Vec<f64>, Vec<f64>, Vec<f64>)>,
     /// Passes over all limits per solve.
     pub max_sweeps: u16,
-    /// Corrections of the plan per cycle (pseudo-NMPC).
-    pub iterations: u8,
+    /// Most corrections of the plan per cycle (RTI-NMPC; default: by an estimate of the error).
+    pub iterations: Option<u8>,
     /// Refuse a controller that cannot fit an Uno R3.
     pub check_size: bool,
+    /// Whether RTI-NMPC estimates the states from the outputs, or only a bias of each output.
+    pub estimate: bool,
+    /// Parameters to track, each with how much it may change over one horizon.
+    pub unknowns: Vec<(String, f64)>,
+    /// Standard deviation of the noise of measured outputs (default: from the model).
+    pub noise: Vec<(String, f64)>,
+    /// Relative size of the last Newton step per time step of the simulated plan.
+    pub simulation_tolerance: f64,
 }
 
 impl SmallMpcOptions {
@@ -72,14 +87,19 @@ impl SmallMpcOptions {
             set_points: Vec::new(),
             points: Vec::new(),
             max_sweeps: 40,
-            iterations: 1,
+            iterations: None,
             check_size: true,
+            estimate: true,
+            unknowns: Vec::new(),
+            noise: Vec::new(),
+            simulation_tolerance: 1e-2,
         }
     }
 }
 
 /// Which limited quantities ("rows") there are: the free inputs, then the later moves if any is
 /// limited, then the limited outputs step by step.
+#[derive(Clone)]
 struct Layout {
     nu: usize,
     /// Step and input of each free input.
@@ -98,6 +118,9 @@ struct Layout {
     /// Value and length that a row is measured from and against.
     offset: Vec<f64>,
     width: Vec<f64>,
+    /// Feedback from the state one step before to the inputs (one row each) that the plan is made
+    /// around; the free variables are then what is added to it, and get rows of their own at the end.
+    feedback: Option<Vec<Vec<f64>>>,
 }
 
 fn invalid(message: impl Into<String>, remedy: &str) -> ModelError {
@@ -157,6 +180,7 @@ impl Layout {
             upper: Vec::new(),
             offset: Vec::new(),
             width: Vec::new(),
+            feedback: None,
             free,
             input,
             before,
@@ -183,7 +207,12 @@ impl Layout {
                 l.row(lo, hi, middle(lo, hi), width(lo, hi));
             }
         }
-        let (rows, small) = (l.rows(), s.states.len().max(s.outputs.len()));
+        l.check(s)?;
+        Ok(l)
+    }
+
+    fn check(&self, s: &MicroProblem) -> Result<(), ModelError> {
+        let (rows, small) = (self.rows(), s.states.len().max(s.outputs.len()));
         if rows > 250 || small > 250 {
             return Err(invalid(
                 format!(
@@ -192,7 +221,26 @@ impl Layout {
                 "use fewer time steps, MV_STEP_HOR, or fewer limits on variables",
             ));
         }
-        Ok(l)
+        Ok(())
+    }
+
+    /// The same rows for a plan around a feedback.
+    fn with_feedback(mut self, f: Vec<Vec<f64>>) -> Self {
+        self.feedback = Some(f);
+        for i in 0..self.z() {
+            self.row(
+                f64::NEG_INFINITY,
+                f64::INFINITY,
+                self.offset[i],
+                self.width[i],
+            );
+        }
+        self
+    }
+
+    /// Rows that can have limits.
+    fn limits(&self) -> usize {
+        self.rows() - if self.feedback.is_some() { self.z() } else { 0 }
     }
 
     fn row(&mut self, lower: f64, upper: f64, offset: f64, width: f64) {
@@ -247,28 +295,83 @@ pub fn generate(s: &MicroProblem, o: &SmallMpcOptions) -> Result<SmallController
             "list the values in the order in which the model creates its CVs",
         ));
     }
-    let layout = Layout::new(s)?;
+    let mut layout = Layout::new(s)?;
     let set_points = if o.set_points.is_empty() {
         vec![s.sp.clone()]
     } else {
         o.set_points.clone()
     };
-    let nonlinear = o.method == Method::PseudoNmpc;
+    let nonlinear = o.method == Method::RtiNmpc;
     let least = if nonlinear { CURVATURE.1 } else { CURVATURE.0 };
     let mut report = Vec::new();
+    // The way through the set points, where the nonlinear controller can go it.
+    let (wanted, met) = if nonlinear {
+        select::drive(s, &layout, &set_points, select::cycles(s))?
+    } else {
+        Default::default()
+    };
+    let feedback = if nonlinear {
+        select::feedback(s, &layout, &met)?
+    } else {
+        None
+    };
+    let estimator = if nonlinear && o.estimate {
+        Estimator::new(s, &met, &o.unknowns, &o.noise, &mut report)?
+    } else {
+        None
+    };
+    let estimator = estimator.as_ref();
+    let mut iterations = o.iterations.unwrap_or(1);
+    let choose = |layout: &Layout| {
+        let size = |points: &[Point]| {
+            let mut t = Tables::default();
+            write_header(s, layout, points, estimator, o, &[], &mut t).map(|()| t.bytes)
+        };
+        select::choose_nonlinear(s, layout, (&set_points, &wanted, &met), least, o, size)
+    };
+    let mut chosen = None;
+    if let Some(f) = feedback {
+        let around = layout.clone().with_feedback(f);
+        if around.check(s).is_ok() {
+            // Some models only grow, or do as well without it: then the limits are easier to hold.
+            let mut pays = true;
+            if o.points.is_empty() {
+                let with = choose(&around)?;
+                let small = !o.check_size || with.bytes <= BUDGET_FEEDBACK;
+                if !small || with.exact > 0.02 {
+                    let without = choose(&layout)?;
+                    pays = with.error < if small { 2.0 } else { 0.5 } * without.error;
+                    chosen = Some(if pays { with } else { without });
+                } else {
+                    chosen = Some(with);
+                }
+            }
+            if pays {
+                report.push("Plans around a state feedback, because the model is unstable".into());
+                layout = around;
+            }
+        }
+    }
     let points = if !o.points.is_empty() {
         o.points
             .iter()
             .map(|(x, w, sp)| solved_point(s, &layout, x, w, sp, least))
             .collect::<Result<Vec<_>, _>>()?
     } else if nonlinear {
-        vec![solved_point(s, &layout, x0, u0, &set_points[0], least)?]
+        let c = chosen.map_or_else(|| choose(&layout), Ok)?;
+        report.push(c.report);
+        iterations = c.corrections;
+        c.points
     } else {
         select::choose(s, &layout, &set_points, o.max_sweeps, BUDGET, &mut report)?
     };
     let mut t = Tables::default();
-    write_header(s, &layout, &points, o, &report, &mut t)?;
-    let ram = ram_bytes(s, &layout, nonlinear);
+    let o = &SmallMpcOptions {
+        iterations: Some(iterations),
+        ..o.clone()
+    };
+    write_header(s, &layout, &points, estimator, o, &report, &mut t)?;
+    let ram = ram_bytes(s, &layout, nonlinear, estimator);
     if o.check_size {
         fits(t.bytes, ram, nonlinear)?;
     }
@@ -300,14 +403,35 @@ fn solved_point(
 }
 
 /// Size of the controller's state, `lmpc_t`.
-fn ram_bytes(s: &MicroProblem, l: &Layout, nonlinear: bool) -> usize {
-    let (nx, nu, ny) = (s.states.len(), s.inputs.len(), s.sp.len());
-    let mut b = 4 * (nx + nu + ny + 1 + s.p.len() * usize::from(nonlinear));
-    b += 8 * l.rows() + 8 * nu;
+fn ram_bytes(s: &MicroProblem, l: &Layout, nonlinear: bool, e: Option<&Estimator>) -> usize {
+    let (nx, nu) = (s.states.len(), s.inputs.len());
+    let mut b = 4 * (nx + nu + biases(s, e) + rates(e).len());
+    b += 4 * s.p.len() * usize::from(nonlinear);
+    b += 4 * (l.rows() + l.limits()) + 8 * nu;
     if nonlinear {
         b += 4 * l.z() + 4 * s.h.len() * nx + 2;
+        b += 4 * nx * usize::from(l.feedback.is_some());
     }
     b + 1 + 2 + 8
+}
+
+/// Number of output biases the board keeps: none if the estimator does not use them.
+fn biases(s: &MicroProblem, e: Option<&Estimator>) -> usize {
+    match e {
+        Some(e) if !e.unknowns.iter().any(|u| matches!(u, Unknown::Bias(_))) => 0,
+        _ => s.sp.len(),
+    }
+}
+
+/// States with an estimated constant in their rate.
+fn rates(e: Option<&Estimator>) -> Vec<usize> {
+    let all = e.map_or(&[][..], |e| &e.unknowns);
+    all.iter()
+        .filter_map(|u| match u {
+            Unknown::Rate(i) => Some(*i),
+            _ => None,
+        })
+        .collect()
 }
 
 fn fits(tables: usize, ram: usize, nonlinear: bool) -> Result<(), ModelError> {
@@ -452,17 +576,18 @@ fn write_header(
     s: &MicroProblem,
     l: &Layout,
     points: &[Point],
+    estimator: Option<&Estimator>,
     o: &SmallMpcOptions,
     notes: &[String],
     t: &mut Tables,
 ) -> Result<(), ModelError> {
-    let nonlinear = o.method == Method::PseudoNmpc;
+    let nonlinear = o.method == Method::RtiNmpc;
     let (nx, nu, ny, nc) = (s.states.len(), s.inputs.len(), s.sp.len(), s.outputs.len());
     let (n, nz, m, np) = (s.h.len(), l.z(), l.rows(), points.len());
     let one_line = |v: &[String]| v.join(", ").replace("*/", "* /").replace(['\n', '\r'], " ");
     let kind = match o.method {
         Method::Linear => "linear models at the operating points below",
-        Method::PseudoNmpc => "pseudo-NMPC: simulates the nonlinear model",
+        Method::RtiNmpc => "RTI-NMPC: simulates the nonlinear model",
     };
     let _ = write!(
         t.text,
@@ -482,7 +607,7 @@ fn write_header(
         } else {
             one_line(&s.outputs[..ny])
         },
-        ram_bytes(s, l, nonlinear),
+        ram_bytes(s, l, nonlinear, estimator),
         notes.iter().map(|n| format!(" * {n}\n")).collect::<String>(),
         s.h[0],
     );
@@ -523,13 +648,19 @@ fn write_header(
         ("N", n),
         ("NZ", nz),
         ("M", m),
+        ("LIMITS", l.limits()),
+        ("STABILIZED", l.feedback.is_some().into()),
         ("NS", l.limited.len()),
         ("MOVES", l.moves.into()),
         ("POINTS", np),
         ("SHIFT", l.shift.into()),
         ("NONLINEAR", nonlinear.into()),
         ("MAX_SWEEPS", o.max_sweeps.into()),
-        ("ITERATIONS", o.iterations.into()),
+        ("ITERATIONS", o.iterations.unwrap_or(1).into()),
+        ("BIASES", biases(s, estimator)),
+        ("RATES", rates(estimator).len()),
+        ("GAINS", estimator.map_or(0, |e| e.sets.len())),
+        ("MEASURED", estimator.map_or(0, |e| e.measured.len())),
     ] {
         t.define(name, v);
     }
@@ -587,7 +718,56 @@ fn write_header(
     if ny > 0 {
         t.put("FEEDBACK", &[ny], &flags(&s.cv_feedback));
     }
+    if let Some(e) = estimator {
+        // Where the unknowns are in lmpc_t, counted in floats: x, w, bias, rate, p.
+        let bias = nx + nu;
+        let rate = bias + biases(s, estimator);
+        let p = rate + rates(estimator).len();
+        let mut at: Vec<usize> = (0..nx).collect();
+        for u in &e.unknowns {
+            at.push(match *u {
+                Unknown::Bias(i) => bias + i,
+                Unknown::Rate(_) => {
+                    let before = at[nx..].iter().filter(|&&a| (rate..p).contains(&a));
+                    rate + before.count()
+                }
+                Unknown::Parameter(i) => p + i,
+            });
+        }
+        t.put("ESTIMATED", &[at.len()], &bytes(&at));
+        t.put("SENSOR", &[e.measured.len()], &bytes(&e.measured));
+        let x: Vec<f64> = e.sets.iter().flat_map(|g| g.x.clone()).collect();
+        let k: Vec<f64> = e.sets.iter().flat_map(|g| g.k.concat()).collect();
+        let close = estimate::closeness(e.sets.iter().map(|g| &g.x[..]));
+        for v in [&x, &k, &close] {
+            single(v)?;
+        }
+        if e.sets.len() > 1 {
+            t.put("GAINS_AT", &[e.sets.len(), nx], &x);
+            t.put("GAINS_NEAR", &[nx], &close);
+        }
+        t.put("KALMAN", &[e.sets.len(), at.len(), e.measured.len()], &k);
+        let rates = rates(estimator);
+        if !rates.is_empty() {
+            t.put("RATE_OF", &[rates.len()], &bytes(&rates));
+        }
+    }
     if nonlinear {
+        if let Some(f) = &l.feedback {
+            let f = f.concat();
+            single(&f)?;
+            t.put("STATE_GAIN", &[nu, nx], &f);
+            let path: Vec<f64> = points.iter().flat_map(|p| p.path.concat()).collect();
+            t.put("PATH", &[np, n, nx], &path);
+        }
+        t.define("SIMULATION_TOLERANCE", o.simulation_tolerance.text());
+        let laws: Vec<_> = points.iter().map(|p| p.law(l)).collect();
+        let factors: Vec<f64> = laws.iter().flat_map(|l| l.0.concat()).collect();
+        let values: Vec<f64> = laws.iter().flat_map(|l| l.1.clone()).collect();
+        single(&factors)?;
+        single(&values)?;
+        t.put("LAW", &[np, nu, width], &factors);
+        t.put("LAW0", &[np, nu], &values);
         if !s.p.is_empty() {
             t.put("P", &[s.p.len()], &s.p);
         }
@@ -829,7 +1009,7 @@ mod tests {
 
     #[test]
     fn both_kinds_are_generated_and_sizes_are_checked() {
-        for method in [Method::Linear, Method::PseudoNmpc] {
+        for method in [Method::Linear, Method::RtiNmpc] {
             let c = generate(&problem(12), &SmallMpcOptions::new(method)).unwrap();
             assert!(c.header.contains("#define LMPC_N 12\n"));
             assert!(c.header.contains("static uint8_t lmpc_step("));

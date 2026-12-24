@@ -20,7 +20,7 @@ Public API:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import _native
@@ -104,6 +104,9 @@ def generate_controller(
     *,
     method: str | None = None,
     set_points: Sequence[Sequence[float]] | None = None,
+    unknowns: Mapping[str, float] | None = None,
+    noise: Mapping[str, float] | None = None,
+    iterations: int | None = None,
 ) -> str:
     """Return source code of a model predictive controller for the IMODE 6 model ``m``.
 
@@ -115,11 +118,19 @@ def generate_controller(
     ``"uno_r4"``
         Rust source, to be built with the ``gekko-rs-micro`` crate: the full nonlinear controller.
     ``"uno_r3"``
-        One C header that needs nothing else. ``method="pseudo_nmpc"`` (default) simulates the
-        nonlinear model on the board and corrects its plan with a stored matrix.
-        ``method="linear"`` is faster and smaller: it stores linear models at the operating points
-        that follow the nonlinear controller best on the way through ``set_points``, a list with one
-        value per CV each (default: the model's set points).
+        One C header that needs nothing else. ``method="rti_nmpc"`` (default; ``"pseudo_nmpc"`` is
+        its old name) is nonlinear real-time iteration: the board simulates the nonlinear model and
+        corrects its plan with stored matrices, at most ``iterations`` times per cycle (default: 1 to
+        10, by an estimate of the error; fewer are faster).
+        ``method="linear"`` is faster and smaller: it stores linear models. Both prepare for the way
+        through ``set_points``, a list with one value per CV each (default: the model's set points),
+        so list the range you will use.
+
+        The nonlinear controller estimates all states, and one slowly changing unknown per measured
+        CV, with a Kalman filter. ``unknowns`` names parameters (``m.Param``) to be those unknowns,
+        each with how much it may change within one horizon: ``{"ta": 2.0}``. ``noise`` gives the
+        standard deviation of the measurement of a CV, ``{"tc1": 0.2}``; the default is a guess from
+        the model. Larger values make the estimates smoother and slower.
 
     Raises :class:`ModelError` listing every part of the model the controller cannot represent, or
     saying that the controller does not fit an Uno R3. ``embedded/README.md`` shows how to build and
@@ -131,11 +142,20 @@ def generate_controller(
             raise ValueError(f'method={method!r} is not available for board="uno_r4"')
         if set_points is not None:
             raise ValueError('set_points is only used for board="uno_r3"')
+        if unknowns or noise or iterations is not None:
+            raise ValueError('unknowns, noise and iterations are only used for board="uno_r3"')
         return _native.micro_controller_raw(extract(m))
     if board == "uno_r3":
-        method = "pseudo_nmpc" if method is None else method
-        if method not in ("pseudo_nmpc", "linear"):
-            raise ValueError(f'method must be "pseudo_nmpc" or "linear", not {method!r}')
+        method = "rti_nmpc" if method in (None, "pseudo_nmpc") else method
+        if method not in ("rti_nmpc", "linear"):
+            raise ValueError(f'method must be "rti_nmpc" or "linear", not {method!r}')
+        if method == "linear" and (unknowns or noise or iterations is not None):
+            raise ValueError('unknowns, noise and iterations need method="rti_nmpc"')
+        if iterations is not None and not 1 <= iterations <= 255:
+            raise ValueError("iterations must be from 1 to 255")
         rows = [[float(v) for v in sp] for sp in set_points or []]
-        return _native.small_controller_raw(extract(m), method, rows)
+        sizes = [[(k, float(v)) for k, v in (d or {}).items()] for d in (unknowns, noise)]
+        return _native.small_controller_raw(
+            extract(m), method, rows, unknowns=sizes[0], noise=sizes[1], iterations=iterations
+        )
     raise ValueError(f'board must be "uno_r3" or "uno_r4", not {board!r}')

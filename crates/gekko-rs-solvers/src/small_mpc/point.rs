@@ -16,6 +16,8 @@ pub(super) struct Point {
     sp: Vec<f64>,
     /// Planned free inputs.
     pub z: Vec<f64>,
+    /// States after each step of the plan.
+    pub path: Rows,
     /// State after the first step of the plan.
     pub x1: Vec<f64>,
     /// First step: change of the state by the state and by the inputs.
@@ -42,6 +44,11 @@ pub(super) struct Point {
     pub hi: Vec<f64>,
     /// Tolerances of the rows.
     pub tol: Vec<f64>,
+    /// The inverse curvature of the objective by the free inputs that the tables contain.
+    pub inverse: Rows,
+    /// The rows by the free variables. The first ones are the inputs: not the identity with a
+    /// feedback.
+    pub rows: Rows,
 }
 
 /// The program before its dual is taken. Every quantity is an affine function of
@@ -52,18 +59,18 @@ struct Condensed {
     rows: Rows,
 }
 
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-fn add_scaled(to: &mut [f64], factor: f64, v: &[f64]) {
+pub(super) fn add_scaled(to: &mut [f64], factor: f64, v: &[f64]) {
     if factor != 0.0 {
         to.iter_mut().zip(v).for_each(|(t, v)| *t += factor * v);
     }
 }
 
 /// `m r` for a matrix stored by rows, `width` wide, and a list of rows.
-fn combine(m: &[f64], width: usize, r: &[Vec<f64>]) -> Rows {
+pub(super) fn combine(m: &[f64], width: usize, r: &[Vec<f64>]) -> Rows {
     m.chunks(width.max(1))
         .map(|c| {
             let mut out = vec![0.0; r[0].len()];
@@ -172,6 +179,7 @@ impl Point {
             w: w.to_vec(),
             sp: sp.to_vec(),
             z: plan.z.clone(),
+            path: plan.path.clone(),
             x1: plan.path[0].clone(),
             a,
             bu,
@@ -185,16 +193,28 @@ impl Point {
             lo: Vec::new(),
             hi: Vec::new(),
             tol: Vec::new(),
+            inverse: Vec::new(),
+            rows: Vec::new(),
         };
         // The curvature of the model itself is used if the reduced Hessian stays positive
         // definite with it; if not, only the convex part of the objective's.
         let nz = layout.z();
         let hessian =
             |c: &Condensed| -> Rows { c.q[..nz].iter().map(|r| r[..nz].to_vec()).collect() };
-        let convex = p.condense(s, layout, plan, &now, false)?;
-        let exact = p.condense(s, layout, plan, &now, true)?;
-        let (convex_e, convex_v) = eigen(&hessian(&convex));
-        let (e, v) = eigen(&hessian(&exact));
+        // Compared by the inputs' ranges: their units must not matter.
+        let scaled = |h: &Rows| -> Rows {
+            (0..nz)
+                .map(|i| {
+                    (0..nz)
+                        .map(|j| h[i][j] * layout.width[i] * layout.width[j])
+                        .collect()
+                })
+                .collect()
+        };
+        let convex = condense(s, layout, (w, sp), plan, &now, false)?;
+        let exact = condense(s, layout, (w, sp), plan, &now, true)?;
+        let (convex_e, convex_v) = eigen(&scaled(&hessian(&convex)));
+        let (e, v) = eigen(&scaled(&hessian(&exact)));
         if e[0] > 1e-3 * convex_e[0] && e[0] > 1e-7 * e[nz - 1] {
             p.dual(layout, &exact, &e, &v, least)?;
         } else {
@@ -208,132 +228,20 @@ impl Point {
         [&self.x[..], &self.w, &self.sp].concat()
     }
 
-    /// Eliminate the states.
-    fn condense(
-        &self,
-        s: &MicroProblem,
-        layout: &Layout,
-        plan: &Plan,
-        now: &PointValues,
-        exact: bool,
-    ) -> Result<Condensed, ModelError> {
-        let (nx, nu, ny, nz) = (s.states.len(), s.inputs.len(), s.sp.len(), layout.z());
-        let size = nz + nx + nu + ny + 1;
-        let one = size - 1;
-        let unit = |i: usize| -> Vec<f64> { (0..size).map(|j| f64::from(i == j)).collect() };
-        // Added symmetrically: `weight row²`, and `weight row`.
-        fn square(q: &mut Rows, weight: f64, row: &[f64]) {
-            for (q, &r) in q.iter_mut().zip(row) {
-                add_scaled(q, 2.0 * weight * r, row);
-            }
-        }
-        fn linear(q: &mut Rows, weight: f64, row: &[f64]) {
-            let one = row.len() - 1;
-            add_scaled(&mut q[one], weight, row);
-            q.iter_mut()
-                .zip(row)
-                .for_each(|(q, r)| q[one] += weight * r);
-        }
-        let mut q = vec![vec![0.0; size]; size];
-        let none = (vec![0.0; nx], vec![0.0; s.outputs.len()]);
-
-        // Before the first step: changes of the state and the inputs, and the values themselves.
-        let mut dx: Rows = (0..nx).map(|i| unit(nz + i)).collect();
-        let mut du: Rows = (0..nu).map(|j| unit(nz + nx + j)).collect();
-        let affine = |m: &PointValues, dx: &Rows, du: &Rows, i: usize| -> Vec<f64> {
-            let mut y = vec![0.0; size];
-            (0..nx).for_each(|j| add_scaled(&mut y, m.cx[i * nx + j], &dx[j]));
-            (0..nu).for_each(|j| add_scaled(&mut y, m.cu[i * nu + j], &du[j]));
-            y[one] += m.c[i];
-            y
-        };
-        let with = |mut row: Vec<f64>, constant: f64| -> Vec<f64> {
-            row[one] += constant;
-            row
-        };
-        let start: Rows = (0..ny).map(|i| affine(now, &dx, &du, i)).collect();
-        let r: Rows = (0..ny)
-            .map(|i| with(unit(nz + nx + nu + i), self.sp[i]))
+    /// The first inputs without any limits, as a linear function of [`Point::at`]: rows of
+    /// factors, and constants.
+    pub fn law(&self, layout: &Layout) -> (Rows, Vec<f64>) {
+        let rows: Rows = (0..layout.nu)
+            .map(|j| self.k[j].iter().map(|k| k * self.gain[j]).collect())
             .collect();
-        let mut before: Rows = (0..nu).map(|j| with(du[j].clone(), self.w[j])).collect();
-        let mut distance = vec![1.0; ny];
-        let mut outputs = Vec::new();
-        let mut next = 0..nz;
-        for (k, u_plan) in inputs(s, &plan.z).iter().enumerate() {
-            for (du, _) in du.iter_mut().zip(&s.move_allowed[k]).filter(|(_, &a)| a) {
-                *du = unit(next.next().expect("one index per free input"));
-            }
-            let weights = if exact { &plan.curvature[k] } else { &none };
-            let m = s.evaluate(&plan.path[k], u_plan, &weights.0, &weights.1)?;
-            let inverse = step_inverse(&m, nx, s.h[k]).map_err(numeric)?;
-            let mut moved = combine(&m.fu, nu, &du);
-            for (m, x) in moved.iter_mut().zip(&dx) {
-                m.iter_mut().zip(x).for_each(|(m, x)| *m = x + s.h[k] * *m);
-            }
-            dx = combine(&inverse.concat(), nx, &moved);
-            let u: Rows = (0..nu).map(|j| with(du[j].clone(), u_plan[j])).collect();
-            for i in 0..ny {
-                let y = affine(&m, &dx, &du, i);
-                distance[i] *= s.cv_decay[k][i];
-                let mut e = y.clone();
-                add_scaled(&mut e, -1.0, &r[i]);
-                if s.cv_recenter[i] {
-                    add_scaled(&mut e, -distance[i], &start[i]);
-                    add_scaled(&mut e, distance[i], &r[i]);
-                }
-                square(&mut q, s.cv_weight[k][i], &e);
-                linear(&mut q, s.cv_cost[k][i], &y);
-            }
-            for j in 0..nu {
-                let mut step = u[j].clone();
-                add_scaled(&mut step, -1.0, &before[j]);
-                square(&mut q, s.move_weight[k][j], &step);
-                linear(&mut q, s.u_cost[j], &u[j]);
-            }
-            let both: Rows = dx.iter().chain(&du).cloned().collect();
-            let mut second: Rows = (0..nx + nu)
-                .map(|i| {
-                    (0..nx + nu)
-                        .map(|j| match (i < nx, j < nx) {
-                            (true, true) => (m.hxx[i * nx + j] + m.hxx[j * nx + i]) / 2.0,
-                            (true, false) => m.hxu[i * nu + j - nx],
-                            (false, true) => m.hxu[j * nu + i - nx],
-                            (false, false) => {
-                                let (i, j) = (i - nx, j - nx);
-                                (m.huu[i * nu + j] + m.huu[j * nu + i]) / 2.0
-                            }
-                        })
-                        .collect()
-                })
-                .collect();
-            if !exact {
-                let (e, v) = eigen(&second);
-                second = from_eigen(&e, &v, |e| e.max(0.0));
-            }
-            for (row, curved) in both.iter().zip(combine(&second.concat(), nx + nu, &both)) {
-                for (q, &r) in q.iter_mut().zip(row) {
-                    add_scaled(q, r, &curved);
-                }
-            }
-            for (&g, row) in m.lx.iter().chain(&m.lu).zip(&both) {
-                linear(&mut q, g, row);
-            }
-            outputs.extend(layout.limited.iter().map(|&i| affine(&m, &dx, &du, i)));
-            before = u;
-        }
-        let mut rows: Rows = (0..nz).map(|i| with(unit(i), plan.z[i])).collect();
-        if layout.moves {
-            for i in nu..nz {
-                let mut step = rows[i].clone();
-                add_scaled(&mut step, -1.0, &rows[layout.before[i]]);
-                rows.push(step);
-            }
-        }
-        rows.extend(outputs);
-        Ok(Condensed { q, rows })
+        let value = (0..layout.nu)
+            .map(|j| self.v0[j] * self.gain[j] + layout.offset[j])
+            .collect();
+        (rows, value)
     }
 
-    /// The tables of the dual, from the eigenvalues and eigenvectors of the reduced Hessian.
+    /// The tables of the dual, from the eigenvalues and eigenvectors of the reduced Hessian for
+    /// inputs relative to their range.
     fn dual(
         &mut self,
         layout: &Layout,
@@ -353,13 +261,19 @@ impl Point {
             .into());
         }
         // Directions the objective does not see get a little curvature: the inverse must exist.
-        let inverse = from_eigen(e, v, |e| 1.0 / e.max(least * largest));
+        let mut inverse = from_eigen(e, v, |e| 1.0 / e.max(least * largest));
+        for (i, row) in inverse.iter_mut().enumerate() {
+            for (j, b) in row.iter_mut().enumerate() {
+                *b *= layout.width[i] * layout.width[j];
+            }
+        }
         let effect: Rows = c
             .rows
             .iter()
             .map(|r| inverse.iter().map(|i| dot(i, &r[..nz])).collect())
             .collect();
         let gram = |i: usize, j: usize| dot(&effect[i], &c.rows[j][..nz]);
+        self.rows = c.rows.iter().map(|r| r[..nz].to_vec()).collect();
         let m = c.rows.len();
         let gain: Vec<f64> = (0..m).map(|i| gram(i, i).max(0.0).sqrt()).collect();
         // A quantity the inputs hardly move, such as an output one step ahead, has no limit here.
@@ -403,12 +317,174 @@ impl Point {
             self.hi.push(limit(layout.upper[i], f64::INFINITY));
             self.tol.push(TOLERANCE * layout.width[i] / g);
         }
+        self.inverse = inverse;
         Ok(())
     }
 }
 
+/// Values of the rows for a plan and the path it takes from `x`, and the gradient of the objective
+/// by the free variables.
+pub(super) fn linearized(
+    s: &MicroProblem,
+    layout: &Layout,
+    x: &[f64],
+    w: &[f64],
+    sp: &[f64],
+    plan: &Plan,
+) -> Result<(Vec<f64>, Vec<f64>), ModelError> {
+    let none = (vec![0.0; x.len()], vec![0.0; s.outputs.len()]);
+    let now = s.evaluate(x, w, &none.0, &none.1)?;
+    let mut c = condense(s, layout, (w, sp), plan, &now, false)?;
+    let mut g = c.q.pop().expect("a row for the constant");
+    g.truncate(layout.z());
+    let values = c.rows.iter().map(|r| r[r.len() - 1]).collect();
+    Ok((values, g))
+}
+
+/// Eliminate the states.
+fn condense(
+    s: &MicroProblem,
+    layout: &Layout,
+    (w, sp): (&[f64], &[f64]),
+    plan: &Plan,
+    now: &PointValues,
+    exact: bool,
+) -> Result<Condensed, ModelError> {
+    let (nx, nu, ny, nz) = (s.states.len(), s.inputs.len(), s.sp.len(), layout.z());
+    let size = nz + nx + nu + ny + 1;
+    let one = size - 1;
+    let unit = |i: usize| -> Vec<f64> { (0..size).map(|j| f64::from(i == j)).collect() };
+    // Added symmetrically: `weight row²`, and `weight row`.
+    fn square(q: &mut Rows, weight: f64, row: &[f64]) {
+        for (q, &r) in q.iter_mut().zip(row) {
+            add_scaled(q, 2.0 * weight * r, row);
+        }
+    }
+    fn linear(q: &mut Rows, weight: f64, row: &[f64]) {
+        let one = row.len() - 1;
+        add_scaled(&mut q[one], weight, row);
+        q.iter_mut()
+            .zip(row)
+            .for_each(|(q, r)| q[one] += weight * r);
+    }
+    let mut q = vec![vec![0.0; size]; size];
+    let none = (vec![0.0; nx], vec![0.0; s.outputs.len()]);
+
+    // Before the first step: changes of the state and the inputs, and the values themselves.
+    let mut dx: Rows = (0..nx).map(|i| unit(nz + i)).collect();
+    let mut du: Rows = (0..nu).map(|j| unit(nz + nx + j)).collect();
+    let affine = |m: &PointValues, dx: &Rows, du: &Rows, i: usize| -> Vec<f64> {
+        let mut y = vec![0.0; size];
+        (0..nx).for_each(|j| add_scaled(&mut y, m.cx[i * nx + j], &dx[j]));
+        (0..nu).for_each(|j| add_scaled(&mut y, m.cu[i * nu + j], &du[j]));
+        y[one] += m.c[i];
+        y
+    };
+    let with = |mut row: Vec<f64>, constant: f64| -> Vec<f64> {
+        row[one] += constant;
+        row
+    };
+    let start: Rows = (0..ny).map(|i| affine(now, &dx, &du, i)).collect();
+    let r: Rows = (0..ny)
+        .map(|i| with(unit(nz + nx + nu + i), sp[i]))
+        .collect();
+    let mut before: Rows = (0..nu).map(|j| with(du[j].clone(), w[j])).collect();
+    let mut distance = vec![1.0; ny];
+    let mut outputs = Vec::new();
+    let mut moves = Vec::new();
+    let mut next = 0..nz;
+    for (k, u_plan) in inputs(s, &plan.z).iter().enumerate() {
+        for (j, du) in du.iter_mut().enumerate() {
+            if !s.move_allowed[k][j] {
+                continue;
+            }
+            *du = unit(next.next().expect("one index per free input"));
+            // The free variable is what the feedback adds to; the state before the first step
+            // is given.
+            if let (Some(f), true) = (&layout.feedback, k > 0) {
+                (0..nx).for_each(|i| add_scaled(du, f[j][i], &dx[i]));
+            }
+            moves.push(du.clone());
+        }
+        let weights = if exact { &plan.curvature[k] } else { &none };
+        let m = s.evaluate(&plan.path[k], u_plan, &weights.0, &weights.1)?;
+        let inverse = step_inverse(&m, nx, s.h[k]).map_err(numeric)?;
+        let mut moved = combine(&m.fu, nu, &du);
+        for (m, x) in moved.iter_mut().zip(&dx) {
+            m.iter_mut().zip(x).for_each(|(m, x)| *m = x + s.h[k] * *m);
+        }
+        dx = combine(&inverse.concat(), nx, &moved);
+        let u: Rows = (0..nu).map(|j| with(du[j].clone(), u_plan[j])).collect();
+        for i in 0..ny {
+            let y = affine(&m, &dx, &du, i);
+            distance[i] *= s.cv_decay[k][i];
+            let mut e = y.clone();
+            add_scaled(&mut e, -1.0, &r[i]);
+            if s.cv_recenter[i] {
+                add_scaled(&mut e, -distance[i], &start[i]);
+                add_scaled(&mut e, distance[i], &r[i]);
+            }
+            square(&mut q, s.cv_weight[k][i], &e);
+            linear(&mut q, s.cv_cost[k][i], &y);
+        }
+        for j in 0..nu {
+            let mut step = u[j].clone();
+            add_scaled(&mut step, -1.0, &before[j]);
+            square(&mut q, s.move_weight[k][j], &step);
+            linear(&mut q, s.u_cost[j], &u[j]);
+        }
+        let both: Rows = dx.iter().chain(&du).cloned().collect();
+        let mut second: Rows = (0..nx + nu)
+            .map(|i| {
+                (0..nx + nu)
+                    .map(|j| match (i < nx, j < nx) {
+                        (true, true) => (m.hxx[i * nx + j] + m.hxx[j * nx + i]) / 2.0,
+                        (true, false) => m.hxu[i * nu + j - nx],
+                        (false, true) => m.hxu[j * nu + i - nx],
+                        (false, false) => {
+                            let (i, j) = (i - nx, j - nx);
+                            (m.huu[i * nu + j] + m.huu[j * nu + i]) / 2.0
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+        if !exact {
+            let (e, v) = eigen(&second);
+            second = from_eigen(&e, &v, |e| e.max(0.0));
+        }
+        for (row, curved) in both.iter().zip(combine(&second.concat(), nx + nu, &both)) {
+            for (q, &r) in q.iter_mut().zip(row) {
+                add_scaled(q, r, &curved);
+            }
+        }
+        for (&g, row) in m.lx.iter().chain(&m.lu).zip(&both) {
+            linear(&mut q, g, row);
+        }
+        outputs.extend(layout.limited.iter().map(|&i| affine(&m, &dx, &du, i)));
+        before = u;
+    }
+    let mut rows: Rows = moves
+        .into_iter()
+        .zip(&plan.z)
+        .map(|(row, &z)| with(row, z))
+        .collect();
+    if layout.moves {
+        for i in nu..nz {
+            let mut step = rows[i].clone();
+            add_scaled(&mut step, -1.0, &rows[layout.before[i]]);
+            rows.push(step);
+        }
+    }
+    rows.extend(outputs);
+    if layout.feedback.is_some() {
+        rows.extend((0..nz).map(|i| with(unit(i), plan.z[i])));
+    }
+    Ok(Condensed { q, rows })
+}
+
 /// `(I − h fx)⁻¹`, by rows.
-fn step_inverse(m: &PointValues, nx: usize, h: f64) -> Result<Rows, LinalgError> {
+pub(super) fn step_inverse(m: &PointValues, nx: usize, h: f64) -> Result<Rows, LinalgError> {
     let mut a = DenseMatrix::zeros(nx);
     for i in 0..nx {
         for j in 0..nx {

@@ -139,6 +139,10 @@ int main(void) {
             put_text("ok");
         } else if (what == 'S' || what == 'O') {
             request_solve(what);
+#if LMPC_NP
+        } else if (what == 'U') {
+            for (uint8_t i = 0; i < LMPC_NP; i++) put_float(mpc.p[i]);
+#endif
         } else if (what == 'L') {
 #if LMPC_NONLINEAR
             for (uint8_t i = 0; i < LMPC_NZ; i++) put_float(mpc.z[i]);

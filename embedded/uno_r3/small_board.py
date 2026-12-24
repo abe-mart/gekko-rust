@@ -150,7 +150,7 @@ def closed_loop(board, s, set_points, cycles):
     return np.array(us), np.array(xs), results
 
 
-def generate(m, method="pseudo_nmpc", set_points=(), **options):
+def generate(m, method="rti_nmpc", set_points=(), **options):
     """The header ``gekko_rust.generate_controller`` returns, with the options meant for tests:
     ``points``, ``max_sweeps``, ``iterations`` and ``check_size``."""
     raw = gekko_rust.model_adapter.extract(m)
@@ -206,6 +206,10 @@ class SmallBoard(build_controller.Board):
     def set_state(self, x):
         """Replace the model's state with a measured one; the warm start stays."""
         self.ask(f"T {build_controller._hex(x)}")
+
+    def tracked(self):
+        """The model's parameters, with the estimates of those that are tracked."""
+        return build_controller._floats(self.ask("U"))
 
     def __exit__(self, *_):
         super().__exit__()
