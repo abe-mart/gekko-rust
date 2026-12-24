@@ -8,14 +8,24 @@ controller of [micro-mpc.md](micro-mpc.md) does not fit. Two smaller ones do, wi
 - **Pseudo-NMPC**: the board simulates the nonlinear model every cycle and corrects its plan with a
   matrix computed on the PC.
 
-**They have run only on a simulated chip (simavr), never on a board.** Code: `embedded/uno_r3/`.
-The board code is C, because the pinned Rust toolchain has no AVR library; the generator is Python.
+```python
+header = gekko_rust.generate_controller(m, "uno_r3")                    # pseudo-NMPC
+header = gekko_rust.generate_controller(m, "uno_r3", method="linear", set_points=[[50, 40], [40, 45]])
+```
+
+The result is one C header that needs no other file; call `lmpc_init` once and `lmpc_step` every
+control interval. Generating needs no compiler. A controller that cannot fit the chip is refused,
+with the sizes.
+
+**They have run only on a simulated chip (simavr), never on a board.** The generator is
+`crates/gekko-rs-solvers/src/small_mpc/`; the board code there, `small_mpc.h`, is C because the pinned
+Rust toolchain has no AVR library. Test firmware and comparisons: `embedded/uno_r3/`.
 
 ## Which one
 
 | | Linear, switched | Pseudo-NMPC |
 |---|---|---|
-| Time per cycle in the examples | 9 to 17 ms, `fed_batch` 1 s | 66 to 216 ms, `fed_batch` 1.3 s |
+| Time per cycle in the examples | 9 to 21 ms, `fed_batch` 1 s | 66 to 216 ms, `fed_batch` 1.2 s |
 | RAM left of 2048 B | about 1100 B | 220 to 770 B |
 | Works near one operating point | yes | yes |
 | Works across the operating range | only as far as the stored models reach | yes |
@@ -24,9 +34,9 @@ Use pseudo-NMPC unless its time or RAM is too much.
 
 ## Method
 
-**Tables** (`build_small.py`, on the PC). The model, with the same limitations, is the one
+**Tables** (on the PC). The model, with the same limitations, is the one
 `gekko_rust.generate_controller(m)` describes. At an operating point, the nonlinear controller plans
-from there; dynamics, outputs and objective are linearized along that plan, with the curvature of
+from there, solved by the filter interior-point method; dynamics, outputs and objective are linearized along that plan, with the curvature of
 the model included when the problem stays convex. Eliminating the states leaves a quadratic program
 in the free moves. Every limited quantity (input, move, output) is a row, scaled so that the matrix
 `G` of what the multiplier of one row does to another has a unit diagonal.
@@ -60,19 +70,18 @@ Flash includes the test program but no Arduino core; 31.5 KiB are available.
 | Model | Controller | Points | Flash, KiB | RAM + stack, B | ms per cycle, median (largest) | Input difference, mean (largest) |
 |---|---|---|---|---|---|---|
 | `tclab` | linear | 1 | 16.8 | 687 + 244 | 16 (81) | 0.10% (0.5%) |
-| | pseudo-NMPC | 1 | 23.4 | 1173 + 525 | 161 (249) | 0.08% (3.8%) |
-| `quad_tank` | linear | 1 | 17.1 | 703 + 240 | 16 (23) | 0.09% (1.2%) |
+| | pseudo-NMPC | 1 | 23.4 | 1173 + 525 | 162 (251) | 0.08% (3.8%) |
+| `quad_tank` | linear | 1 | 17.1 | 703 + 244 | 16 (23) | 0.09% (1.2%) |
 | | pseudo-NMPC | 1 | 23.6 | 1025 + 530 | 120 (186) | 0.18% (4.3%) |
 | `cstr` | linear | 1 | 15.6 | 671 + 194 | 9 (175) | 0.81% (7.9%) |
-| | pseudo-NMPC | 1 | 21.3 | 917 + 351 | 66 (123) | 0.35% (1.3%) |
-| `cart_pole` | linear, one model | 1 | 17.5 | 763 + 185 | 12 (12) | 10.77% (44.1%) |
-| | linear, switched | 2 | 28.0 | 763 + 196 | 17 (868) | 2.01% (25.4%) |
-| | pseudo-NMPC | 1 | 24.4 | 1365 + 461 | 216 (291) | 0.71% (2.3%) |
-| `fed_batch` | linear, one model | 1 | 14.2 | 619 + 192 | 836 (1164) | 34.98% (83.1%) |
-| | linear, switched | 3 | 28.4 | 619 + 196 | 995 (1157) | 3.00% (22.3%) |
-| | pseudo-NMPC | 1 | 21.1 | 1101 + 460 | 1295 (1325) | 0.03% (0.2%) |
+| | pseudo-NMPC | 1 | 21.3 | 917 + 351 | 66 (121) | 0.34% (1.3%) |
+| `cart_pole` | linear | 2 | 28.0 | 763 + 196 | 21 (650) | 1.33% (13.7%) |
+| | pseudo-NMPC | 1 | 24.4 | 1365 + 461 | 216 (307) | 0.71% (2.3%) |
+| `fed_batch` | linear | 3 | 28.4 | 619 + 196 | 994 (1165) | 2.99% (22.3%) |
+| | pseudo-NMPC | 1 | 21.1 | 1101 + 460 | 1235 (1321) | 0.03% (0.2%) |
 
-- For the first three, the generator chose a single linear model: more did not help.
+- For the first three, the generator chose a single linear model: more did not help. With one model
+  instead of several, the mean difference is 10.8 % for `cart_pole` and 35 % for `fed_batch`.
 - `cart_pole` needs an answer every 50 ms. Pseudo-NMPC takes 216 ms: right moves, **too slow** for
   that model. The switched linear one is fast enough in most cycles, not in the worst.
 - `fed_batch` stops at the 40 passes with limits not met to the 1e-4 tolerance, and both controllers
@@ -89,7 +98,7 @@ up to 1000 passes, and up to 20 correction steps for pseudo-NMPC:
 |---|---|---|---|
 | Linear controller, 120 linear models (first moves, 1e-3) | 109 | 7 | 4 |
 | Pseudo-NMPC, 120 linear models (all moves, 1e-3) | 113 | 3 | 4 |
-| Pseudo-NMPC, 96 nonlinear models (all moves, 2e-3) | 85 | 10 | 1 |
+| Pseudo-NMPC, 96 nonlinear models (all moves, 2e-3) | 86 | 9 | 1 |
 
 A model counts as "differ" also when the answer is right but the status is not "converged". Largest
 difference: 1.5e-3 (linear), 1.7e-3 (pseudo-NMPC, linear models) and 0.2 (nonlinear; not converged).
@@ -100,7 +109,7 @@ difference: 1.5e-3 (linear), 1.7e-3 (pseudo-NMPC, linear models) and 0.2 (nonlin
   only its temperature measured, the plan can become impossible to follow: status "model failure",
   and the last inputs are repeated. With the states measured it works. The linear controller is the
   safer choice there, but switching itself can destabilize it: with more operating points the `cstr`
-  loop was up to 18 % off on average, which is why the generator judges a set in closed loop.
+  loop of a prototype was up to 18 % off on average, which is why the generator judges a set in closed loop.
 - "Converged" means that no multiplier moved by more than its tolerance in a pass. With many
   limits that nearly coincide, the inputs can still be off by about 1e-3 of their range.
 - At most 250 limited quantities over the horizon. Flash grows with their square.

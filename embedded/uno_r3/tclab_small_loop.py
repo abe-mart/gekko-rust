@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "examples")]
 import tclab  # noqa: E402
 import tclab_closed_loop as r4  # noqa: E402
-from build_small import SmallBoard, flash_size, generate  # noqa: E402
+from small_board import SmallBoard, flash_size, generate  # noqa: E402
 
 
 def run(simulated=True, cycles=r4.CYCLES, nonlinear=False, full=True):
@@ -24,7 +24,7 @@ def run(simulated=True, cycles=r4.CYCLES, nonlinear=False, full=True):
     of both loops, solver diagnostics; and ``(flash, controller RAM, stack)``."""
     rows = []
     set_points = [r4.set_points(t) for t in (0, 500, 1300)]
-    text = generate(tclab.model(), nonlinear, set_points)
+    text = generate(tclab.model(), "pseudo_nmpc" if nonlinear else "linear", set_points)
     with SmallBoard(text, simulated) as board:
         lab, full_lab = r4.Lab(), r4.Lab()
         y = lab.measure()

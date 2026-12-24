@@ -22,7 +22,7 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
-from build_small import SmallBoard, generate
+from small_board import SmallBoard, generate, table
 from gekko import GEKKO
 
 import gekko_rust
@@ -91,27 +91,30 @@ def linear_model(seed):
 
 def compare(kind, seed):
     """``(outcome, line to print)``; the outcome is ``agree``, ``differ``, ``unsolved`` (the full
-    solver found no solution and the controller does not claim one) or ``too large``."""
+    solver found no solution and the controller does not claim one) or ``refused``
+    (only the generator found none)."""
     m = compare_random.model(seed) if kind == "nonlinear" else linear_model(seed)
-    pseudo = kind != "linear"
-    shift = np.random.default_rng(seed + 1000)
-
-    def elsewhere(s):
-        x, w = s.table("X0"), s.table("U0")
-        return [(x + shift.uniform(-0.1, 0.1, len(x)), w, s.table("SP"))]
-
+    method = "linear" if kind == "linear" else "pseudo_nmpc"
     try:
-        text = generate(m, pseudo, points=elsewhere, max_sweeps=1000)
-    except ValueError as e:
-        return "too large", f"{seed}: {e}"
+        text = generate(m, method, check_size=False)
+        x, w = (np.array(table(text, name)) for name in ("X0", "U0"))
+        shift = np.random.default_rng(seed + 1000).uniform(-0.1, 0.1, len(x))
+        sp = [v.SP for v in m._variables if type(v).__name__ == "GK_CV"]
+        points = [((x + shift).tolist(), w.tolist(), sp)]
+        text = generate(m, method, points=points, max_sweeps=1000, check_size=False)
+    except gekko_rust.ModelError as e:
+        text, refused = None, e
     m.options.RTOL = m.options.OTOL = 1e-9
     try:
         gekko_rust.solve(m, disp=False)
     except gekko_rust.SolveError:
         pass
+    if text is None:
+        outcome = "refused" if m._rust_result.success else "unsolved"
+        return outcome, f"{seed}: not generated: {refused}"
     inputs = [p for p in m._parameters if type(p).__name__ == "GK_MV"]
     with SmallBoard(text) as b:
-        r = b.solve([v.SP for v in m._variables if type(v).__name__ == "GK_CV"])
+        r = b.solve(sp)
         plan = b.plan()
     if not m._rust_result.success:
         claims = r.status == "converged"
@@ -149,9 +152,7 @@ def main():
         if outcome != "agree":
             print(f"{outcome:9} {line}")
     outcomes = [outcome for outcome, _ in results]
-    print(
-        ", ".join(f"{outcomes.count(k)} {k}" for k in ("agree", "differ", "unsolved", "too large"))
-    )
+    print(", ".join(f"{outcomes.count(k)} {k}" for k in ("agree", "differ", "unsolved", "refused")))
 
 
 if __name__ == "__main__":

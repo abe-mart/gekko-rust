@@ -14,6 +14,7 @@
 //! | [`minlp`] | Branch and bound over integer variables | `docs/numerical/minlp.md` |
 //! | [`integrate`] | Radau IIA, Dormand–Prince 5(4) and stepped collocation, with sensitivities | `docs/numerical/shooting.md` |
 //! | [`shooting`], [`shooting_ocp`] | Single and multiple shooting: simulation (IMODE 7), boundary-value problems, estimation and control (IMODE 8, 9) | `docs/numerical/shooting.md`, `shooting-pins.md` |
+//! | [`small_mpc`] | C controllers for 8-bit microcontrollers | `docs/numerical/small-mpc-uno-r3.md` |
 //! | [`sequential`] | Interval-by-interval start of a dynamic model (COLDSTART = 2) | `docs/numerical/estimation.md` |
 //!
 //! This crate must never depend on GEKKO, APMonitor, or Python.
@@ -30,6 +31,7 @@ pub mod nlp;
 pub mod sequential;
 pub mod shooting;
 pub mod shooting_ocp;
+pub mod small_mpc;
 
 pub use ipm::{
     solve, solve_from, Algorithm, IterationRecord, LinearSolver, MuStrategy, SolveOptions,

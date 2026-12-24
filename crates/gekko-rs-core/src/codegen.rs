@@ -12,8 +12,12 @@
 //!
 //! The generated problem is the one [`crate::transcribe`] builds with NODES = 2. A model that
 //! `gekko-rs-micro` cannot represent is refused with every reason listed; nothing is dropped.
+//!
+//! [`MicroProblem`] is that problem as data: tables, and functions to evaluate here or print in
+//! Rust or C. `gekko-rs-solvers` builds the controllers for smaller chips from it.
 
 use crate::builder::ModelBuilder;
+use crate::compile::CompiledModel;
 use crate::diag::{Diagnostic, ErrorKind, ModelError};
 use crate::expr::{BinaryOp, Func, Node, UnaryOp};
 use crate::ids::{ExprId, ParameterId, VariableId};
@@ -741,15 +745,7 @@ fn differentiate(m: &mut Explicit) -> Result<Derivatives, ModelError> {
 
 /// A finite value as an `f32` literal.
 fn literal(v: f64, what: &str) -> Result<String, ModelError> {
-    let f = v as f32;
-    if v.is_nan() || (v.is_finite() && !f.is_finite()) || (v != 0.0 && f == 0.0) {
-        return Err(Diagnostic::new(
-            ErrorKind::InvalidModel,
-            format!("{what} = {v:e} does not fit in single precision"),
-        )
-        .remedy("rescale the model's units")
-        .into());
-    }
+    let f = single(v, what)?;
     Ok(if f == f32::INFINITY {
         "f32::INFINITY".into()
     } else if f == f32::NEG_INFINITY {
@@ -759,10 +755,34 @@ fn literal(v: f64, what: &str) -> Result<String, ModelError> {
     })
 }
 
-/// Prints graph nodes as `let` statements.
+/// `v` in single precision, if it fits.
+fn single(v: f64, what: &str) -> Result<f32, ModelError> {
+    let f = v as f32;
+    if v.is_nan() || (v.is_finite() && !f.is_finite()) || (v != 0.0 && f == 0.0) {
+        return Err(Diagnostic::new(
+            ErrorKind::InvalidModel,
+            format!("{what} = {v:e} does not fit in single precision"),
+        )
+        .remedy("rescale the model's units")
+        .into());
+    }
+    Ok(f)
+}
+
+/// Language of the printed functions.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Language {
+    /// With `gekko_rs_micro::math`.
+    Rust,
+    /// C99 single precision, with `lmpc_powi` and `lmpc_sigmoid`.
+    C,
+}
+
+/// Prints graph nodes as one statement each.
 struct Printer<'a> {
     m: &'a Model,
     leaves: HashMap<Leaf, String>,
+    language: Language,
 }
 
 impl Printer<'_> {
@@ -772,13 +792,18 @@ impl Printer<'_> {
         let mark = self.m.exprs.reachable(&ids);
         let mut names: HashMap<ExprId, String> = HashMap::new();
         let mut s = String::new();
+        let c_text = self.language == Language::C;
+        let indent = if c_text { "    " } else { "        " };
         for i in (0..mark.len()).filter(|&i| mark[i]) {
             let id = ExprId(i as u32);
             let n = |e: ExprId| names[&e].as_str();
             let value = match self.m.exprs.node(id) {
                 Node::Const(c) => {
                     // An exponent or factor may be negative: parenthesize.
-                    let l = literal(c, "a constant")?;
+                    let mut l = literal(c, "a constant")?;
+                    if c_text {
+                        l.push('f');
+                    }
                     names.insert(
                         id,
                         if l.starts_with('-') {
@@ -801,11 +826,22 @@ impl Printer<'_> {
                 Node::Binary(BinaryOp::Pow, a, e) => match self.m.exprs.node(e) {
                     Node::Const(2.0) => format!("{0} * {0}", n(a)),
                     Node::Const(c) if c.fract() == 0.0 && c.abs() <= 64.0 => {
-                        format!("math::powi({}, {})", n(a), c as i32)
+                        let f = if c_text { "lmpc_powi" } else { "math::powi" };
+                        format!("{f}({}, {})", n(a), c as i32)
                     }
+                    _ if c_text => format!("powf({}, {})", n(a), n(e)),
                     _ => format!("math::powf({}, {})", n(a), n(e)),
                 },
                 Node::Binary(op, a, c) => format!("{} {} {}", n(a), op.symbol(), n(c)),
+                Node::Call(Func::Sigmoid, a) if c_text => format!("lmpc_sigmoid({})", n(a)),
+                Node::Call(f, _) if c_text && matches!(f, Func::Erf | Func::Erfc) => {
+                    return Err(unsupported(
+                        format!("{}() is not in the C library of this chip", f.name()),
+                        "micro.function",
+                    )
+                    .into())
+                }
+                Node::Call(f, a) if c_text => format!("{}f({})", f.name(), n(a)),
                 Node::Call(f, a) => {
                     let name = match f {
                         Func::Sigmoid => "sigmoid",
@@ -822,12 +858,13 @@ impl Printer<'_> {
                 }
             };
             let name = format!("t{i}");
-            let _ = writeln!(s, "        let {name} = {value};");
+            let declare = if c_text { "const float" } else { "let" };
+            let _ = writeln!(s, "{indent}{declare} {name} = {value};");
             names.insert(id, name);
         }
         for (target, root) in roots {
             let v = root.map_or("0.0", |r| names[&r].as_str());
-            let _ = writeln!(s, "        {target}{v};");
+            let _ = writeln!(s, "{indent}{target}{v};");
         }
         Ok(s)
     }
@@ -889,78 +926,345 @@ pub fn micro_controller(
     time: &[f64],
     feedback: &[bool],
 ) -> Result<String, ModelError> {
-    let errors = restrictions(model, time);
-    if !errors.is_empty() {
-        return Err(ModelError {
-            diagnostics: errors,
-        });
-    }
-    if feedback.len() != model.controls.len() {
-        return Err(Diagnostic::new(
-            ErrorKind::DimensionMismatch,
-            "one feedback flag per controlled variable is needed",
-        )
-        .into());
-    }
-    let mut m = explicit(model)?;
-    let d = differentiate(&mut m)?;
-    print(model, &m, &d, time, feedback)
+    MicroProblem::new(model, time, feedback)?.rust()
 }
 
-fn print(
-    model: &Model,
-    m: &Explicit,
-    d: &Derivatives,
-    time: &[f64],
-    feedback: &[bool],
-) -> Result<String, ModelError> {
-    let n = time.len() - 1;
-    let (nx, nu, np) = (m.states.len(), m.inputs.len(), m.params.len());
-    let (ny, nc) = (model.controls.len(), m.outputs.len());
-    let dims = format!("{nx}, {nu}, {np}, {ny}, {nc}, {n}");
-    let h: Vec<f64> = time.windows(2).map(|w| w[1] - w[0]).collect();
-    let pars = &model.parameters;
+/// The control problem of a small controller, with `ẋ = f(x, u, p)` stepped by implicit Euler:
+/// the fields of `gekko_rs_micro::Problem`, which documents them. Tables have one row per step.
+pub struct MicroProblem {
+    /// Names of the states in the source model.
+    pub states: Vec<String>,
+    /// Names of the inputs.
+    pub inputs: Vec<String>,
+    /// Names of the parameters.
+    pub parameters: Vec<String>,
+    /// Names (or equations) of the outputs: the controlled ones first, then the limited ones.
+    pub outputs: Vec<String>,
+    /// Step lengths.
+    pub h: Vec<f64>,
+    /// Lower input limits.
+    pub u_min: Vec<f64>,
+    /// Upper input limits.
+    pub u_max: Vec<f64>,
+    /// Largest decrease of an input per move.
+    pub move_down: Vec<f64>,
+    /// Largest increase of an input per move.
+    pub move_up: Vec<f64>,
+    /// Whether an input may move at a step.
+    pub move_allowed: Vec<Vec<bool>>,
+    /// Weights of the squared moves.
+    pub move_weight: Vec<Vec<f64>>,
+    /// Linear costs of the inputs.
+    pub u_cost: Vec<f64>,
+    /// Lower output limits.
+    pub c_min: Vec<f64>,
+    /// Upper output limits.
+    pub c_max: Vec<f64>,
+    /// Initial states.
+    pub x0: Vec<f64>,
+    /// Initial inputs.
+    pub u0: Vec<f64>,
+    /// Parameter values.
+    pub p: Vec<f64>,
+    /// Set points of the controlled outputs.
+    pub sp: Vec<f64>,
+    /// Whether measurements correct a controlled output through a bias.
+    pub cv_feedback: Vec<bool>,
+    /// Whether the reference trajectory starts at the present output.
+    pub cv_recenter: Vec<bool>,
+    /// Factor per step on the distance between reference and set point.
+    pub cv_decay: Vec<Vec<f64>>,
+    /// Weights of the squared set-point errors.
+    pub cv_weight: Vec<Vec<f64>>,
+    /// Linear costs of the controlled outputs.
+    pub cv_cost: Vec<Vec<f64>>,
+    symbolic: Explicit,
+    derivatives: Derivatives,
+    /// Everything [`MicroProblem::evaluate`] returns, as the intermediates of one model.
+    evaluator: CompiledModel,
+}
 
-    let mut leaves = HashMap::new();
-    for (i, &v) in m.states.iter().enumerate() {
-        leaves.insert(Leaf::Var(v), format!("x[{i}]"));
-    }
-    for (i, &(p, _)) in m.inputs.iter().enumerate() {
-        leaves.insert(Leaf::Param(p), format!("u[{i}]"));
-    }
-    for (i, &p) in m.params.iter().enumerate() {
-        leaves.insert(Leaf::Param(p), format!("p[{i}]"));
-    }
-    for (i, &p) in d.nu.iter().enumerate() {
-        leaves.insert(Leaf::Param(p), format!("nu[{i}]"));
-    }
-    for (i, &p) in d.eta.iter().enumerate() {
-        leaves.insert(Leaf::Param(p), format!("eta[{i}]"));
-    }
-    let pr = Printer {
-        m: m.b.model(),
-        leaves,
-    };
+/// Values and derivatives of the model at a point. Matrices are stored by rows.
+#[derive(Clone, Debug, Default)]
+pub struct PointValues {
+    /// State derivatives.
+    pub f: Vec<f64>,
+    /// `∂f/∂x`.
+    pub fx: Vec<f64>,
+    /// `∂f/∂u`.
+    pub fu: Vec<f64>,
+    /// Outputs.
+    pub c: Vec<f64>,
+    /// `∂c/∂x`.
+    pub cx: Vec<f64>,
+    /// `∂c/∂u`.
+    pub cu: Vec<f64>,
+    /// The user's objective `ℓ` for this point.
+    pub l: f64,
+    /// `∂ℓ/∂x`.
+    pub lx: Vec<f64>,
+    /// `∂ℓ/∂u`.
+    pub lu: Vec<f64>,
+    /// `∂²/∂x²` of `ℓ + νᵀf + ηᵀc`.
+    pub hxx: Vec<f64>,
+    /// `∂²/∂x∂u` of the same.
+    pub hxu: Vec<f64>,
+    /// `∂²/∂u²` of the same.
+    pub huu: Vec<f64>,
+}
 
-    let mut s = String::new();
-    let names = |v: Vec<&str>| format!("{v:?}");
-    let states = names(
-        m.states
-            .iter()
-            .map(|&v| model.variables[v].name.as_str())
-            .collect(),
-    );
-    let inputs = names(
-        m.inputs
-            .iter()
-            .map(|&(p, _)| pars[p].name.as_str())
-            .collect(),
-    );
-    let params = names(m.params.iter().map(|&p| pars[p].name.as_str()).collect());
-    let outputs = names(m.outputs.iter().map(|o| o.name.as_str()).collect());
-    let _ = write!(
-        s,
-        "// Generated by gekko_rs_core::codegen (docs/numerical/micro-mpc.md). Do not edit.
+impl MicroProblem {
+    /// The problem of `model` on the grid `time`; `feedback` as for [`micro_controller`].
+    pub fn new(model: &Model, time: &[f64], feedback: &[bool]) -> Result<Self, ModelError> {
+        let errors = restrictions(model, time);
+        if !errors.is_empty() {
+            return Err(ModelError {
+                diagnostics: errors,
+            });
+        }
+        if feedback.len() != model.controls.len() {
+            return Err(Diagnostic::new(
+                ErrorKind::DimensionMismatch,
+                "one feedback flag per controlled variable is needed",
+            )
+            .into());
+        }
+        let mut m = explicit(model)?;
+        let d = differentiate(&mut m)?;
+        let evaluator = evaluator(&m, &d)?;
+
+        let n = time.len() - 1;
+        let h: Vec<f64> = time.windows(2).map(|w| w[1] - w[0]).collect();
+        let pars = &model.parameters;
+        let of_inputs = |f: &dyn Fn(ParameterId, &DecisionSpec) -> f64| -> Vec<f64> {
+            m.inputs.iter().map(|(p, d)| f(*p, d)).collect()
+        };
+        let specs: Vec<_> = model.controls.iter().map(|c| c.spec).collect();
+        // Reference trajectory τ r' + r = sp by implicit Euler, like the model (A-18).
+        let decay = |k: usize| -> Vec<f64> {
+            specs
+                .iter()
+                .map(|c| {
+                    if c.tau > 0.0 {
+                        1.0 / (1.0 + h[k] / c.tau)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect()
+        };
+        // First penalized step and weight slope as in the transcription (A-18, A-42).
+        let penalized = |c: &crate::model::ControlSpec, k: usize| {
+            k + 1 >= c.weight_start.saturating_sub(1).max(1)
+        };
+        let weight = |k: usize| -> Vec<f64> {
+            specs
+                .iter()
+                .map(|c| {
+                    if penalized(c, k) {
+                        c.wsp + c.weight_slope * crate::transcribe::slope_index(k + 1, n + 1)
+                    } else {
+                        0.0
+                    }
+                })
+                .collect()
+        };
+        let cv_cost = |k: usize| -> Vec<f64> {
+            specs
+                .iter()
+                .map(|c| if penalized(c, k) { c.cost } else { 0.0 })
+                .collect()
+        };
+        let variables = &model.variables;
+        Ok(Self {
+            states: m
+                .states
+                .iter()
+                .map(|&v| variables[v].name.clone())
+                .collect(),
+            inputs: m
+                .inputs
+                .iter()
+                .map(|&(p, _)| pars[p].name.clone())
+                .collect(),
+            parameters: m.params.iter().map(|&p| pars[p].name.clone()).collect(),
+            outputs: m.outputs.iter().map(|o| o.name.clone()).collect(),
+            u_min: of_inputs(&|p, _| pars[p].lower),
+            u_max: of_inputs(&|p, _| pars[p].upper),
+            move_down: of_inputs(&|_, d| d.max_down),
+            move_up: of_inputs(&|_, d| d.max_up),
+            move_allowed: (0..n)
+                .map(|k| {
+                    m.inputs
+                        .iter()
+                        .map(|(_, d)| k % d.step.max(1) == 0)
+                        .collect()
+                })
+                .collect(),
+            move_weight: (0..n)
+                .map(|k| of_inputs(&|_, d| d.move_cost * (1.0 + d.move_cost_slope * k as f64)))
+                .collect(),
+            u_cost: of_inputs(&|_, d| d.cost),
+            c_min: m.outputs.iter().map(|o| o.lower).collect(),
+            c_max: m.outputs.iter().map(|o| o.upper).collect(),
+            x0: m
+                .states
+                .iter()
+                .map(|&v| first(&variables[v].initial))
+                .collect(),
+            u0: of_inputs(&|p, _| first(&pars[p].values)),
+            p: m.params.iter().map(|&p| first(&pars[p].values)).collect(),
+            sp: specs.iter().map(|c| c.sp).collect(),
+            cv_feedback: feedback.to_vec(),
+            cv_recenter: specs.iter().map(|c| c.tr_init != 0).collect(),
+            cv_decay: (0..n).map(decay).collect(),
+            cv_weight: (0..n).map(weight).collect(),
+            cv_cost: (0..n).map(cv_cost).collect(),
+            h,
+            symbolic: m,
+            derivatives: d,
+            evaluator,
+        })
+    }
+
+    /// Evaluate the model and its derivatives, with `nu` and `eta` the weights of `f` and `c` in
+    /// the second derivatives. Errors outside the domain of the model.
+    pub fn evaluate(
+        &self,
+        x: &[f64],
+        u: &[f64],
+        nu: &[f64],
+        eta: &[f64],
+    ) -> Result<PointValues, ModelError> {
+        let m = self.evaluator.model();
+        let (s, d) = (&self.symbolic, &self.derivatives);
+        // Algebraic variables are eliminated: their values are not used.
+        let mut vars = vec![0.0; m.variables.len()];
+        let mut pars = vec![0.0; m.parameters.len()];
+        for (v, &value) in s.states.iter().zip(x) {
+            vars[v.index()] = value;
+        }
+        let inputs = s.inputs.iter().map(|(p, _)| p);
+        for (p, &value) in inputs
+            .zip(u)
+            .chain(s.params.iter().zip(&self.p))
+            .chain(d.nu.iter().zip(nu))
+            .chain(d.eta.iter().zip(eta))
+        {
+            pars[p.index()] = value;
+        }
+        let mut v = self
+            .evaluator
+            .evaluate_intermediates(&vars, &pars)?
+            .into_iter();
+        let (nx, nu, nc) = (self.states.len(), self.inputs.len(), self.outputs.len());
+        let mut take = |k: usize| v.by_ref().take(k).collect::<Vec<f64>>();
+        Ok(PointValues {
+            f: take(nx),
+            fx: take(nx * nx),
+            fu: take(nx * nu),
+            c: take(nc),
+            cx: take(nc * nx),
+            cu: take(nc * nu),
+            l: take(1)[0],
+            lx: take(nx),
+            lu: take(nu),
+            hxx: take(nx * nx),
+            hxu: take(nx * nu),
+            huu: take(nu * nu),
+        })
+    }
+
+    fn printer(&self, language: Language) -> Printer<'_> {
+        let (m, d) = (&self.symbolic, &self.derivatives);
+        let mut leaves = HashMap::new();
+        for (i, &v) in m.states.iter().enumerate() {
+            leaves.insert(Leaf::Var(v), format!("x[{i}]"));
+        }
+        let inputs: Vec<ParameterId> = m.inputs.iter().map(|&(p, _)| p).collect();
+        let named = [
+            ("u", &inputs),
+            ("p", &m.params),
+            ("nu", &d.nu),
+            ("eta", &d.eta),
+        ];
+        for (name, ids) in named {
+            for (i, &p) in ids.iter().enumerate() {
+                leaves.insert(Leaf::Param(p), format!("{name}[{i}]"));
+            }
+        }
+        Printer {
+            m: m.b.model(),
+            leaves,
+            language,
+        }
+    }
+
+    /// The functions of `small_mpc.h` (docs/numerical/small-mpc-uno-r3.md) in C.
+    pub fn c_functions(&self) -> Result<String, ModelError> {
+        let (m, d) = (&self.symbolic, &self.derivatives);
+        let pr = self.printer(Language::C);
+        let mut s = String::new();
+        let mut function =
+            |name: &str, args: &str, unused: &str, roots: &[(String, Option<ExprId>)]| {
+                let body = pr.body(roots)?;
+                let _ = write!(
+                s,
+                "static void __attribute__((noinline)) lmpc_{name}(const float *x, const float *u, \
+                 const float *p, {args}) {{\n    (void)x, (void)u, (void)p, {unused};\n{body}}}\n"
+            );
+                Ok::<(), ModelError>(())
+            };
+        let mut roots = vector("f", &some(&m.rates));
+        roots.extend(entries("fx", &d.fx));
+        function(
+            "dynamics",
+            "float *f, float (*fx)[LMPC_NX]",
+            "(void)f, (void)fx",
+            &roots,
+        )?;
+        function(
+            "input_jacobian",
+            "float (*fu)[LMPC_NU]",
+            "(void)fu",
+            &entries("fu", &d.fu),
+        )?;
+        let out: Vec<ExprId> = m.outputs.iter().map(|o| o.expr).collect();
+        function("outputs", "float *c", "(void)c", &vector("c", &some(&out)))?;
+        let mut roots = entries("cx", &d.cx);
+        roots.extend(entries("cu", &d.cu));
+        function(
+            "output_jacobians",
+            "float (*cx)[LMPC_NX], float (*cu)[LMPC_NU]",
+            "(void)cx, (void)cu",
+            &roots,
+        )?;
+        let mut roots = vector("lx", &d.lx);
+        roots.extend(vector("lu", &d.lu));
+        function(
+            "cost_gradient",
+            "float *lx, float *lu",
+            "(void)lx, (void)lu",
+            &roots,
+        )?;
+        Ok(s)
+    }
+
+    /// The source text [`micro_controller`] returns.
+    pub fn rust(&self) -> Result<String, ModelError> {
+        let (m, d) = (&self.symbolic, &self.derivatives);
+        let n = self.h.len();
+        let (nx, nu, np) = (m.states.len(), m.inputs.len(), m.params.len());
+        let (ny, nc) = (self.sp.len(), m.outputs.len());
+        let dims = format!("{nx}, {nu}, {np}, {ny}, {nc}, {n}");
+        let pr = self.printer(Language::Rust);
+
+        let mut s = String::new();
+        let (states, inputs) = (&self.states, &self.inputs);
+        let (params, outputs) = (&self.parameters, &self.outputs);
+        let _ = write!(
+            s,
+            "// Generated by gekko_rs_core::codegen (docs/numerical/micro-mpc.md). Do not edit.
 #[allow(unused_imports)]
 use gekko_rs_micro::{{math, Problem}};
 
@@ -977,13 +1281,13 @@ pub const NC: usize = {nc};
 /// Steps in the horizon.
 pub const N: usize = {n};
 /// Names in the source model.
-pub const STATES: [&str; NX] = {states};
+pub const STATES: [&str; NX] = {states:?};
 /// Names in the source model.
-pub const INPUTS: [&str; NU] = {inputs};
+pub const INPUTS: [&str; NU] = {inputs:?};
 /// Names in the source model.
-pub const PARAMETERS: [&str; NP] = {params};
+pub const PARAMETERS: [&str; NP] = {params:?};
 /// Names (or equations) in the source model.
-pub const OUTPUTS: [&str; NC] = {outputs};
+pub const OUTPUTS: [&str; NC] = {outputs:?};
 
 /// The generated control problem.
 pub struct Model;
@@ -994,175 +1298,157 @@ pub type Controller = gekko_rs_micro::Controller<Model, {dims}>;
 #[allow(clippy::all, unused)]
 impl Problem<{dims}> for Model {{
 "
-    );
+        );
 
-    let mut constant = |name: &str, ty: String, value: String| {
-        let _ = writeln!(s, "    const {name}: {ty} = {value};");
-    };
-    let vec_ty = |k: usize| format!("[f32; {k}]");
-    let tab_ty = |k: usize| format!("[[f32; {k}]; {n}]");
-    let of_inputs = |f: &dyn Fn(ParameterId, &DecisionSpec) -> f64| -> Vec<f64> {
-        m.inputs.iter().map(|(p, d)| f(*p, d)).collect()
-    };
-    constant("H", vec_ty(n), array(&h, "a step length")?);
-    let lo = of_inputs(&|p, _| pars[p].lower);
-    let hi = of_inputs(&|p, _| pars[p].upper);
-    constant("U_MIN", vec_ty(nu), array(&lo, "an input limit")?);
-    constant("U_MAX", vec_ty(nu), array(&hi, "an input limit")?);
-    let down = of_inputs(&|_, d| d.max_down);
-    let up = of_inputs(&|_, d| d.max_up);
-    constant("MOVE_DOWN", vec_ty(nu), array(&down, "a move limit")?);
-    constant("MOVE_UP", vec_ty(nu), array(&up, "a move limit")?);
-    let allowed: Vec<String> = (0..n)
-        .map(|k| {
-            let r: Vec<bool> = m
-                .inputs
-                .iter()
-                .map(|(_, d)| k % d.step.max(1) == 0)
-                .collect();
-            format!("{r:?}")
-        })
-        .collect();
-    constant(
-        "MOVE_ALLOWED",
-        format!("[[bool; {nu}]; {n}]"),
-        table(&allowed),
-    );
-    let rows = |f: &dyn Fn(usize) -> Vec<f64>, what: &str| -> Result<String, ModelError> {
-        let r: Vec<String> = (0..n)
-            .map(|k| array(&f(k), what))
-            .collect::<Result<_, _>>()?;
-        Ok(table(&r))
-    };
-    let moves = rows(
-        &|k| of_inputs(&|_, d| d.move_cost * (1.0 + d.move_cost_slope * k as f64)),
-        "a move weight",
-    )?;
-    constant("MOVE_WEIGHT", tab_ty(nu), moves);
-    let u_cost = of_inputs(&|_, d| d.cost);
-    constant("U_COST", vec_ty(nu), array(&u_cost, "an input cost")?);
-    let c_lo: Vec<f64> = m.outputs.iter().map(|o| o.lower).collect();
-    let c_hi: Vec<f64> = m.outputs.iter().map(|o| o.upper).collect();
-    constant("C_MIN", vec_ty(nc), array(&c_lo, "an output limit")?);
-    constant("C_MAX", vec_ty(nc), array(&c_hi, "an output limit")?);
-    let x0: Vec<f64> = m
-        .states
-        .iter()
-        .map(|&v| first(&model.variables[v].initial))
-        .collect();
-    constant("X0", vec_ty(nx), array(&x0, "an initial value")?);
-    let u0 = of_inputs(&|p, _| first(&pars[p].values));
-    constant("U0", vec_ty(nu), array(&u0, "an initial value")?);
-    let p0: Vec<f64> = m.params.iter().map(|&p| first(&pars[p].values)).collect();
-    constant("P", vec_ty(np), array(&p0, "a parameter")?);
-    let specs: Vec<_> = model.controls.iter().map(|c| c.spec).collect();
-    let sp: Vec<f64> = specs.iter().map(|c| c.sp).collect();
-    constant("SP", vec_ty(ny), array(&sp, "a set point")?);
-    constant(
-        "CV_FEEDBACK",
-        format!("[bool; {ny}]"),
-        format!("{feedback:?}"),
-    );
-    let recenter: Vec<bool> = specs.iter().map(|c| c.tr_init != 0).collect();
-    constant(
-        "CV_RECENTER",
-        format!("[bool; {ny}]"),
-        format!("{recenter:?}"),
-    );
-    // Reference trajectory τ r' + r = sp by implicit Euler, like the model (A-18).
-    let decay = |k: usize| -> Vec<f64> {
-        specs
-            .iter()
-            .map(|c| {
-                if c.tau > 0.0 {
-                    1.0 / (1.0 + h[k] / c.tau)
-                } else {
-                    0.0
-                }
-            })
-            .collect()
-    };
-    constant("CV_DECAY", tab_ty(ny), rows(&decay, "a decay factor")?);
-    // First penalized step and weight slope as in the transcription (A-18, A-42).
-    let penalized =
-        |c: &crate::model::ControlSpec, k: usize| k + 1 >= c.weight_start.saturating_sub(1).max(1);
-    let weight = |k: usize| -> Vec<f64> {
-        specs
-            .iter()
-            .map(|c| {
-                if penalized(c, k) {
-                    c.wsp + c.weight_slope * crate::transcribe::slope_index(k + 1, n + 1)
-                } else {
-                    0.0
-                }
-            })
-            .collect()
-    };
-    constant(
-        "CV_WEIGHT",
-        tab_ty(ny),
-        rows(&weight, "a set-point weight")?,
-    );
-    let cv_cost = |k: usize| -> Vec<f64> {
-        specs
-            .iter()
-            .map(|c| if penalized(c, k) { c.cost } else { 0.0 })
-            .collect()
-    };
-    constant("CV_COST", tab_ty(ny), rows(&cv_cost, "an output cost")?);
-
-    let args = format!("x: &[f32; {nx}], u: &[f32; {nu}], p: &[f32; {np}]");
-    let mut function =
-        |sig: String, roots: Vec<(String, Option<ExprId>)>| -> Result<(), ModelError> {
-            let body = pr.body(&roots)?;
-            let _ = write!(s, "\n    {sig} {{\n{body}    }}\n");
-            Ok(())
+        let mut constant = |name: &str, ty: String, value: String| {
+            let _ = writeln!(s, "    const {name}: {ty} = {value};");
         };
-    let some = |v: &[ExprId]| v.iter().map(|&e| Some(e)).collect::<Vec<_>>();
-    let mut roots = vector("f", &some(&m.rates));
-    roots.extend(entries("fx", &d.fx));
-    roots.extend(entries("fu", &d.fu));
-    function(
+        let vec_ty = |k: usize| format!("[f32; {k}]");
+        let tab_ty = |k: usize| format!("[[f32; {k}]; {n}]");
+        constant("H", vec_ty(n), array(&self.h, "a step length")?);
+        let rows = |t: &[Vec<f64>], what: &str| -> Result<String, ModelError> {
+            let r: Vec<String> = t.iter().map(|r| array(r, what)).collect::<Result<_, _>>()?;
+            Ok(table(&r))
+        };
+        constant("U_MIN", vec_ty(nu), array(&self.u_min, "an input limit")?);
+        constant("U_MAX", vec_ty(nu), array(&self.u_max, "an input limit")?);
+        constant(
+            "MOVE_DOWN",
+            vec_ty(nu),
+            array(&self.move_down, "a move limit")?,
+        );
+        constant("MOVE_UP", vec_ty(nu), array(&self.move_up, "a move limit")?);
+        let allowed: Vec<String> = self.move_allowed.iter().map(|r| format!("{r:?}")).collect();
+        constant(
+            "MOVE_ALLOWED",
+            format!("[[bool; {nu}]; {n}]"),
+            table(&allowed),
+        );
+        constant(
+            "MOVE_WEIGHT",
+            tab_ty(nu),
+            rows(&self.move_weight, "a move weight")?,
+        );
+        constant("U_COST", vec_ty(nu), array(&self.u_cost, "an input cost")?);
+        constant("C_MIN", vec_ty(nc), array(&self.c_min, "an output limit")?);
+        constant("C_MAX", vec_ty(nc), array(&self.c_max, "an output limit")?);
+        constant("X0", vec_ty(nx), array(&self.x0, "an initial value")?);
+        constant("U0", vec_ty(nu), array(&self.u0, "an initial value")?);
+        constant("P", vec_ty(np), array(&self.p, "a parameter")?);
+        constant("SP", vec_ty(ny), array(&self.sp, "a set point")?);
+        constant(
+            "CV_FEEDBACK",
+            format!("[bool; {ny}]"),
+            format!("{:?}", self.cv_feedback),
+        );
+        constant(
+            "CV_RECENTER",
+            format!("[bool; {ny}]"),
+            format!("{:?}", self.cv_recenter),
+        );
+        constant(
+            "CV_DECAY",
+            tab_ty(ny),
+            rows(&self.cv_decay, "a decay factor")?,
+        );
+        constant(
+            "CV_WEIGHT",
+            tab_ty(ny),
+            rows(&self.cv_weight, "a set-point weight")?,
+        );
+        constant(
+            "CV_COST",
+            tab_ty(ny),
+            rows(&self.cv_cost, "an output cost")?,
+        );
+
+        let args = format!("x: &[f32; {nx}], u: &[f32; {nu}], p: &[f32; {np}]");
+        let mut function =
+            |sig: String, roots: Vec<(String, Option<ExprId>)>| -> Result<(), ModelError> {
+                let body = pr.body(&roots)?;
+                let _ = write!(s, "\n    {sig} {{\n{body}    }}\n");
+                Ok(())
+            };
+        let mut roots = vector("f", &some(&m.rates));
+        roots.extend(entries("fx", &d.fx));
+        roots.extend(entries("fu", &d.fu));
+        function(
         format!("fn dynamics({args}, f: &mut [f32; {nx}], fx: &mut [[f32; {nx}]; {nx}], fu: &mut [[f32; {nu}]; {nx}])"),
         roots,
     )?;
-    let out: Vec<ExprId> = m.outputs.iter().map(|o| o.expr).collect();
-    function(
-        format!("fn outputs({args}, c: &mut [f32; {nc}])"),
-        vector("c", &some(&out)),
-    )?;
-    let mut roots = entries("cx", &d.cx);
-    roots.extend(entries("cu", &d.cu));
-    function(
+        let out: Vec<ExprId> = m.outputs.iter().map(|o| o.expr).collect();
+        function(
+            format!("fn outputs({args}, c: &mut [f32; {nc}])"),
+            vector("c", &some(&out)),
+        )?;
+        let mut roots = entries("cx", &d.cx);
+        roots.extend(entries("cu", &d.cu));
+        function(
         format!("fn output_jacobians({args}, cx: &mut [[f32; {nx}]; {nc}], cu: &mut [[f32; {nu}]; {nc}])"),
         roots,
     )?;
-    function(
-        format!("fn cost({args}) -> f32"),
-        vec![("return ".into(), Some(m.cost))],
-    )?;
-    let mut roots = vector("lx", &d.lx);
-    roots.extend(vector("lu", &d.lu));
-    function(
-        format!("fn cost_gradient({args}, lx: &mut [f32; {nx}], lu: &mut [f32; {nu}])"),
-        roots,
-    )?;
-    let mut roots = entries("hxx", &d.hxx);
-    roots.extend(entries("hxu", &d.hxu));
-    roots.extend(entries("huu", &d.huu));
-    function(
+        function(
+            format!("fn cost({args}) -> f32"),
+            vec![("return ".into(), Some(m.cost))],
+        )?;
+        let mut roots = vector("lx", &d.lx);
+        roots.extend(vector("lu", &d.lu));
+        function(
+            format!("fn cost_gradient({args}, lx: &mut [f32; {nx}], lu: &mut [f32; {nu}])"),
+            roots,
+        )?;
+        let mut roots = entries("hxx", &d.hxx);
+        roots.extend(entries("hxu", &d.hxu));
+        roots.extend(entries("huu", &d.huu));
+        function(
         format!("fn hessian({args}, nu: &[f32; {nx}], eta: &[f32; {nc}], hxx: &mut [[f32; {nx}]; {nx}], hxu: &mut [[f32; {nu}]; {nx}], huu: &mut [[f32; {nu}]; {nu}])"),
         roots,
     )?;
-    s.push_str("}\n");
-    Ok(s)
+        s.push_str("}\n");
+        Ok(s)
+    }
+}
+
+fn some(v: &[ExprId]) -> Vec<Option<ExprId>> {
+    v.iter().map(|&e| Some(e)).collect()
+}
+
+/// A model whose intermediates are the fields of [`PointValues`], in order.
+fn evaluator(m: &Explicit, d: &Derivatives) -> Result<CompiledModel, ModelError> {
+    let mut b = ModelBuilder::from_model(m.b.model().clone());
+    let flat = |v: &[Vec<Option<ExprId>>]| v.concat();
+    let out: Vec<ExprId> = m.outputs.iter().map(|o| o.expr).collect();
+    let all = [
+        some(&m.rates),
+        flat(&d.fx),
+        flat(&d.fu),
+        some(&out),
+        flat(&d.cx),
+        flat(&d.cu),
+        vec![Some(m.cost)],
+        d.lx.clone(),
+        d.lu.clone(),
+        flat(&d.hxx),
+        flat(&d.hxu),
+        flat(&d.huu),
+    ];
+    let zero = b.num(0.0);
+    let mut model = b.finish();
+    // The equations still hold ẋ, and the model's own intermediates come first otherwise.
+    model.constraints = Default::default();
+    model.objectives = Default::default();
+    model.intermediates = Default::default();
+    let mut b = ModelBuilder::from_model(model);
+    for (i, e) in all.concat().into_iter().enumerate() {
+        b.intermediate(format!("value {i}"), e.unwrap_or(zero));
+    }
+    CompiledModel::new(b.finish())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::builder::origin;
-    use crate::compile::CompiledModel;
     use crate::model::ControlSpec;
 
     fn spec() -> DecisionSpec {

@@ -53,15 +53,29 @@ if out.status.has_solution() { apply(out.u) } else { safe_state() }
 
 ## Arduino Uno R3
 
-The controller above does not fit an R3. `uno_r3/` is an experiment with two smaller ones for the same
-models, in C with an integer solver: linear models at several operating points, and pseudo-NMPC,
-which simulates the nonlinear model on the board
+The controller above does not fit an R3. `board="uno_r3"` generates one of two smaller ones for the
+same models, as one C header with an integer solver: pseudo-NMPC, which simulates the nonlinear
+model on the board, or linear models at several operating points
 ([docs/numerical/small-mpc-uno-r3.md](../docs/numerical/small-mpc-uno-r3.md)). Both control the
-simulated TCLab as well as the full solver. They need `gcc-avr`, `avr-libc`, `libsimavr-dev` and
+simulated TCLab as well as the full solver.
+
+```bash
+python embedded/build_controller.py embedded/examples/tclab.py --board uno_r3 -o controller.h
+```
+
+```c
+#include "controller.h"
+static lmpc_t mpc;                      // lmpc_init(&mpc) in setup()
+float sp[] = {50, 40}, y[] = {t1, t2}, u[LMPC_NU];
+uint8_t status = lmpc_step(&mpc, sp, y, u);  // once per control interval
+```
+
+A status of `LMPC_MODEL_FAILURE` or `LMPC_INVALID_INPUT` means that `u` repeats the last inputs.
+
+`uno_r3/` runs them on a simulated chip. That needs `gcc-avr`, `avr-libc`, `libsimavr-dev` and
 `libelf-dev`:
 
 ```bash
-python embedded/uno_r3/build_small.py embedded/examples/tclab.py -o controller.h --nonlinear
 python embedded/uno_r3/tclab_small_loop.py --nonlinear
 python embedded/uno_r3/compare_controllers.py       # all examples: size, time, quality
 python embedded/uno_r3/compare_small.py nonlinear   # random models against the full solver

@@ -1,8 +1,8 @@
 /* Model predictive control on very small microcontrollers (Arduino Uno R3: 8 bits, 2 KB RAM).
  *
- * Include it through a file written by build_small.py, which defines the sizes (LMPC_*) and the
- * constant tables. Plain C, no heap; tables stay in flash on AVR. Two controllers share the
- * integer solver for the limits:
+ * The generator (gekko-rs-solvers, small_mpc) puts the sizes (LMPC_*), the constant tables and the
+ * model's functions in front of this text. Plain C, no heap; tables stay in flash on AVR. Two
+ * controllers share the integer solver for the limits:
  *
  * - LMPC_NONLINEAR 0: linear models at LMPC_POINTS operating points; each cycle uses the nearest.
  * - LMPC_NONLINEAR 1: "pseudo-NMPC". Each cycle simulates the nonlinear model along the last plan,
@@ -22,9 +22,6 @@
  * Fixed point: rows are int32 in units of 1/LMPC_SCALE; multipliers are int32 in units 128 times
  * larger, so that a change times an entry of G is a 16 x 16 bit product.
  */
-#ifndef SMALL_MPC_H
-#define SMALL_MPC_H
-
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -594,5 +591,3 @@ static uint8_t lmpc_step(lmpc_t *c, const float *sp, const float *y, float *u) {
     lmpc_shift(c);
     return status;
 }
-
-#endif

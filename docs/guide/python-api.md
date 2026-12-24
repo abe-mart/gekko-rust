@@ -16,7 +16,7 @@ import gekko_rust
 | [`compile_model(m)`](#compile_model) | function | Compile to a [`CompiledModel`](#compiledmodel) for evaluation and derivatives |
 | [`solver_options(m)`](#solver_options) | function | The solver settings derived from `m.options` |
 | [`set_cspline(m, kind)`](#set_cspline) | function | Choose which cubic spline `m.cspline` builds |
-| [`generate_controller(m)`](#generate_controller) | function | Rust source of a small predictive controller for a microcontroller |
+| [`generate_controller(m, board)`](#generate_controller) | function | Source code of a predictive controller for an Arduino Uno R3 or R4 |
 | [`RustSolveResult`](#rustsolveresult) | class | Diagnostics of one solve, stored as `m._rust_result` |
 | [`CompiledModel`](#compiledmodel) | class | A compiled model: evaluation, exact derivatives |
 | [Exceptions](#exceptions) | classes | `GekkoRustError` and its subclasses, `SolveError`, `UnsupportedGekkoVersion` |
@@ -218,14 +218,25 @@ Background: [object-data.md](../numerical/object-data.md).
 ## `generate_controller`
 
 ```python
-gekko_rust.generate_controller(m) -> str
+gekko_rust.generate_controller(m, board="uno_r4", *, method=None, set_points=None) -> str
 ```
 
-Returns Rust source of a controller for an IMODE 6 model that has not been solved yet
-(`NODES = 2`, `CV_TYPE = 2`). With the `gekko-rs-micro` crate it fits a chip like the Arduino Uno
-R4; so far it has run on an emulated one only. Raises `ModelError` listing every part of the model
-the controller cannot represent. Supported models and accuracy:
-[micro-mpc.md](../numerical/micro-mpc.md); building and emulating: `embedded/README.md`.
+Returns source code of a predictive controller for an IMODE 6 model that has not been solved yet
+(`NODES = 2`, `CV_TYPE = 2`). So far these have run on emulated chips only.
+
+| `board` | `method` | Result |
+|---|---|---|
+| `"uno_r4"` | | Rust, to be built with the `gekko-rs-micro` crate: the full nonlinear controller ([micro-mpc.md](../numerical/micro-mpc.md)) |
+| `"uno_r3"` | `"pseudo_nmpc"` (default) | One C header: simulates the nonlinear model, corrects the plan with a stored matrix ([small-mpc-uno-r3.md](../numerical/small-mpc-uno-r3.md)) |
+| `"uno_r3"` | `"linear"` | One C header: linear models at a few operating points; faster and smaller |
+
+`set_points` (Uno R3 only) lists the set points to expect, each a list with one value per CV with
+`STATUS = 1`, in the order the model creates them. The generator picks the operating points of the
+linear controller along the way through them. Default: the model's set points.
+
+Raises `ModelError` listing every part of the model the controller cannot represent, or saying that
+the controller does not fit an Uno R3; `ValueError` for an unknown board or method. Building and
+emulating: `embedded/README.md`.
 
 ## `RustSolveResult`
 

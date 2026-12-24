@@ -3105,6 +3105,11 @@ pub fn lower_dynamic_parts(
 /// (`gekko_rs_core::codegen`, docs/numerical/micro-mpc.md). Options whose effect the controller
 /// does not reproduce are refused.
 pub fn micro_controller(raw: &RawModel) -> Result<String, ModelError> {
+    micro_problem(raw)?.rust()
+}
+
+/// The control problem of [`micro_controller`], for either kind of board.
+pub fn micro_problem(raw: &RawModel) -> Result<gekko_rs_core::codegen::MicroProblem, ModelError> {
     let mut diags = Vec::new();
     let mut need = |name: &str, default: f64, want: f64, why: &str| {
         let v = global(raw, name).unwrap_or(default);
@@ -3181,7 +3186,7 @@ pub fn micro_controller(raw: &RawModel) -> Result<String, ModelError> {
         })
         .collect();
     let time = raw.time.clone().unwrap_or_default();
-    match gekko_rs_core::codegen::micro_controller(&model, &time, &feedback) {
+    match gekko_rs_core::codegen::MicroProblem::new(&model, &time, &feedback) {
         Ok(s) if diags.is_empty() => Ok(s),
         Ok(_) => Err(ModelError { diagnostics: diags }),
         Err(e) => {

@@ -1849,6 +1849,46 @@ fn micro_controller_raw(py: Python<'_>, raw: &Bound<'_, PyDict>) -> PyResult<Str
     })
 }
 
+/// C header of a controller for an Arduino Uno R3 (docs/numerical/small-mpc-uno-r3.md). `method` is
+/// "pseudo_nmpc" or "linear". `points` (state, last inputs, set points), `max_sweeps`, `iterations`
+/// and `check_size` are for tests.
+#[pyfunction]
+#[pyo3(signature = (raw, method, set_points, points=vec![], max_sweeps=40, iterations=1, check_size=true))]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn small_controller_raw(
+    py: Python<'_>,
+    raw: &Bound<'_, PyDict>,
+    method: &str,
+    set_points: Vec<Vec<f64>>,
+    points: Vec<(Vec<f64>, Vec<f64>, Vec<f64>)>,
+    max_sweeps: u16,
+    iterations: u8,
+    check_size: bool,
+) -> PyResult<String> {
+    use gekko_rs_solvers::small_mpc::{generate, Method, SmallMpcOptions};
+    guarded(|| {
+        let raw = raw_from_py(raw)?;
+        let method = match method {
+            "pseudo_nmpc" => Method::PseudoNmpc,
+            "linear" => Method::Linear,
+            other => {
+                return Err(PyValueError::new_err(format!("unknown method {other:?}")));
+            }
+        };
+        let options = SmallMpcOptions {
+            set_points,
+            points,
+            max_sweeps,
+            iterations,
+            check_size,
+            ..SmallMpcOptions::new(method)
+        };
+        py.allow_threads(|| generate(&crate::lower::micro_problem(&raw)?, &options))
+            .map(|c| c.header)
+            .map_err(|e| model_error_to_py(py, &e))
+    })
+}
+
 /// Serialize a raw model dict to `raw-gekko/0` JSON (fixtures and bug reports; not a hot path).
 #[pyfunction]
 fn raw_to_json(raw: &Bound<'_, PyDict>) -> PyResult<String> {
@@ -1920,6 +1960,7 @@ fn _native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(check_raw, m)?)?;
     m.add_function(wrap_pyfunction!(raw_to_json, m)?)?;
     m.add_function(wrap_pyfunction!(micro_controller_raw, m)?)?;
+    m.add_function(wrap_pyfunction!(small_controller_raw, m)?)?;
     m.add_function(wrap_pyfunction!(canonical_expression, m)?)?;
     Ok(())
 }

@@ -1,6 +1,7 @@
 """Generate a controller from a GEKKO model, build it, and talk to it.
 
     python embedded/build_controller.py embedded/examples/tclab.py -o embedded/controllers/tclab.rs
+    python embedded/build_controller.py embedded/examples/tclab.py --board uno_r3 -o controller.h
 
 The model file defines ``model()``, which returns a GEKKO model that has not been solved. As a
 module this file provides :class:`Board`, which runs the controller either as a PC program or as
@@ -36,7 +37,8 @@ def load_model(path):
 def build(controller, emulated=False, program="host"):
     """Compile the generated source file ``controller``; return the program's path.
 
-    ``program`` names the PC program. Every controller gets its own copy of the program, so several can be used at once.
+    ``program`` names the PC program. Every controller gets its own copy of the program, so several
+    can be used at once.
     """
     controller = Path(controller).resolve()
     env = dict(os.environ, GEKKO_CONTROLLER=str(controller))
@@ -145,11 +147,18 @@ class Board:
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("model", help="Python file that defines model()")
-    a.add_argument("-o", "--output", required=True, help="Rust file to write")
-    args = a.parse_args()
-    Path(args.output).write_text(
-        gekko_rust.generate_controller(load_model(args.model)), encoding="utf-8", newline="\n"
+    a.add_argument("-o", "--output", required=True, help="source file to write")
+    a.add_argument("--board", default="uno_r4", choices=["uno_r3", "uno_r4"])
+    a.add_argument("--method", help="for uno_r3: pseudo_nmpc (default) or linear")
+    a.add_argument(
+        "--set-points", action="append", metavar="A,B", help="for uno_r3: to expect (repeatable)"
     )
+    args = a.parse_args()
+    set_points = args.set_points and [[float(v) for v in sp.split(",")] for sp in args.set_points]
+    text = gekko_rust.generate_controller(
+        load_model(args.model), args.board, method=args.method, set_points=set_points
+    )
+    Path(args.output).write_text(text, encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

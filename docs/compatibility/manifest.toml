@@ -2120,12 +2120,16 @@ limitations = "Direct recovery from one HVP per color; the distance-2 or the sta
 [[feature]]
 id = "codegen.microcontroller"
 category = "integration"
-gekko_api = "(GEKKO-RS only) gekko_rust.generate_controller(m)"
+gekko_api = "(GEKKO-RS only) gekko_rust.generate_controller(m, board)"
 status = "experimental"
 tests = [
   "tests/python/test_micro.py::test_generated_controller_matches_the_full_solver",
   "tests/python/test_micro.py::test_emulated_uno_r4_matches_the_full_solver",
   "tests/python/test_micro.py::test_cycles_with_an_exact_model_all_converge",
   "tests/python/test_micro.py::test_unsupported_model_parts_are_refused",
+  "tests/python/test_small_mpc.py::test_one_call_for_both_boards",
+  "tests/python/test_small_mpc.py::test_agrees_with_the_full_solver_on_linear_models",
+  "tests/python/test_small_mpc.py::test_tclab_on_a_simulated_uno_r3",
+  "tests/python/test_small_mpc.py::test_what_does_not_fit_an_uno_r3_is_refused",
 ]
-limitations = "IMODE 6 with NODES=2 and CV_TYPE=2; explicit ODEs and algebraic variables; no FV decisions, tables, integers, abs or parameter trajectories; run on an emulated Arduino Uno R4 only, never on hardware"
+limitations = "IMODE 6 with NODES=2 and CV_TYPE=2; explicit ODEs and algebraic variables; no FV decisions, tables, integers, abs or parameter trajectories; for an Arduino Uno R3 an approximate controller (linear models or pseudo-NMPC) with at most 250 limited quantities; run on emulated chips only, never on hardware"

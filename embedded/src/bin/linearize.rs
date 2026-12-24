@@ -1,4 +1,4 @@
-//! Values and derivatives of the generated model, for `uno_r3/build_small.py`.
+//! Values and derivatives of the generated model, for `uno_r3/small_board.py`.
 //!
 //! Each input line holds `x… u… nu… eta…` as decimal numbers. The reply is
 //! `f fx fu c cx cu lx lu hxx hxu huu`, matrices by rows, where `l` is the user's objective and

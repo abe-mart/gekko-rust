@@ -3,16 +3,16 @@
     python embedded/uno_r3/compare_controllers.py [model ...]
 
 Each controller runs its own loop on the example's nonlinear model, without model error and with
-the states measured; the full nonlinear controller of the Uno R4 (PC build) is the reference. "Input difference" is the
-difference between their inputs, cycle by cycle, relative to the input's range. Clock cycles come
-from simavr, which models the chip's instruction times.
+the states measured; the full nonlinear controller of the Uno R4 (PC build) is the reference. "Input
+difference" is the difference between their inputs, cycle by cycle, relative to the input's range.
+Clock cycles come from simavr, which models the chip's instruction times.
 """
 
 import argparse
 import re
 
 import numpy as np
-from build_small import (
+from small_board import (
     HERE,
     SmallBoard,
     Source,
@@ -31,11 +31,7 @@ SET_POINTS = {
     "quad_tank": [[15, 14], [12, 11]],
     "cstr": [[350]],
 }
-KINDS = {
-    "linear, one model": dict(budget=0),
-    "linear, switched": dict(),
-    "pseudo-NMPC": dict(nonlinear=True),
-}
+KINDS = {"linear": "linear models", "pseudo_nmpc": "pseudo-NMPC"}
 CYCLES = 30  # per set point
 
 
@@ -47,8 +43,8 @@ def compare(name):
         set_points = SET_POINTS.get(name, [s.table("SP").tolist()])
         width = s.table("U_MAX") - s.table("U_MIN")
         full, met = drive(s, set_points, CYCLES)
-        for kind, options in KINDS.items():
-            text = generate(build_controller.load_model(path), set_points=set_points, **options)
+        for method, kind in KINDS.items():
+            text = generate(build_controller.load_model(path), method, SET_POINTS.get(name, ()))
             points = re.search(r"LMPC_POINTS (\d+)", text)[1]
             with SmallBoard(text, simulated=True) as b:
                 us, _, results = closed_loop(b, s, set_points, CYCLES)
