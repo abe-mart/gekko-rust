@@ -26,6 +26,7 @@ if not REQUIRED and not (shutil.which("cargo") and shutil.which("cc")):
 
 import compare_controllers  # noqa: E402
 import compare_small  # noqa: E402
+import robustness  # noqa: E402
 import cstr  # noqa: E402
 import tclab  # noqa: E402
 import tclab_small_loop  # noqa: E402
@@ -44,12 +45,12 @@ def quick_builds(monkeypatch):
     monkeypatch.setenv("CARGO_PROFILE_RELEASE_OPT_LEVEL", "0")
 
 
-METHODS = ["linear", "pseudo_nmpc"]
+METHODS = ["linear", "rti_nmpc"]
 
 
 # Limits on inputs, moves and outputs, uneven grids, blocked moves, reference trajectories, user
 # objectives; 25 has no feasible solution, which the generator says.
-@pytest.mark.parametrize("kind", ["linear", "pseudo"])
+@pytest.mark.parametrize("kind", ["linear", "rti"])
 @pytest.mark.parametrize("seed", [0, 1, 5, 7, 14, 23, 25, 36, 43, 50])
 def test_agrees_with_the_full_solver_on_linear_models(kind, seed):
     outcome, line = compare_small.compare(kind, seed)
@@ -57,7 +58,7 @@ def test_agrees_with_the_full_solver_on_linear_models(kind, seed):
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2, 3, 5, 6, 7, 8, 9, 10])
-def test_pseudo_nmpc_finds_the_nonlinear_solution(seed):
+def test_rti_nmpc_finds_the_nonlinear_solution(seed):
     outcome, line = compare_small.compare("nonlinear", seed)
     assert outcome == "agree", line
 
@@ -72,7 +73,14 @@ def test_tclab_on_a_simulated_uno_r3(nonlinear):
     assert ram + stack < RAM - 200
     assert c["ms"].max() < 1000  # of the 10 s between two cycles
     assert set(c["status"].tolist()) <= {"converged", "iteration limit"}
-    assert np.abs(c["t"] - c["full_t"]).max() < 0.3  # degC
+    if nonlinear:
+        # It estimates the states, the full solver only an output bias: the loops differ.
+        rms = [np.sqrt(np.mean((c[t] - c["sp"]) ** 2, axis=0)) for t in ("t", "full_t")]
+        assert (rms[0] < 1.005 * rms[1]).all()
+        for end in (50, 130, 150):  # before each change of the set points and at the end
+            assert np.abs((c["t"] - c["sp"])[end - 10 : end].mean(axis=0)).max() < 0.3
+    else:
+        assert np.abs(c["t"] - c["full_t"]).max() < 0.3  # degC
     assert c["q"].min() >= 0 and c["q"].max() <= 100
     assert np.abs(np.diff(c["q"], axis=0)).max() < 50.01  # DMAX
 
@@ -193,3 +201,75 @@ def test_bad_measurements_repeat_the_last_inputs(nonlinear):
         r = b.step([50, 40], [float("nan"), 23])
         assert (r.status, r.u) == ("invalid", u)
         assert b.step([50, 40], [30, 26]).status in ("converged", "iteration limit")
+
+
+# Weighted distance to the set points over the range, with wrong inputs, disturbances and noise. The
+# linear MPC solved on the PC gets 2.5 for the first, 1.2 for the second, and loses the CSTR and the
+# levitation.
+@pytest.mark.parametrize(
+    ("name", "most"),
+    [("van_de_vusse", 0.5), ("ph_tank", 0.8), ("cstr", 4.2), ("pendulum", 0.5), ("maglev", 1.3)],
+)
+def test_rti_nmpc_holds_a_plant_unlike_its_model(name, most):
+    rms, _, statuses = robustness.compare(name, full=False, seed=1)["RTI-NMPC"]
+    assert rms < most
+    assert "model failure" not in statuses
+
+
+def test_the_board_estimates_what_kalman_gains_say():
+    """Against the same filter written in Python on the generated Rust model."""
+    spec = robustness.SCENARIOS["pendulum"]
+    text = generate(robustness.load("pendulum"), set_points=spec["set_points"])
+    with (
+        robustness.Source(gekko_rust.generate_controller(robustness.load("pendulum"))) as s,
+        SmallBoard(text) as b,
+    ):
+        mirror = robustness.Estimator(s, text)
+        rng = np.random.default_rng(3)
+        for _ in range(30):
+            y = np.array([0.02, 0.01]) * rng.standard_normal(2)
+            mirror.measure(y)
+            u = b.step([0.1, 0], y).u
+            mirror.advance(np.array(u))
+            np.testing.assert_allclose(b.state(), mirror.x, atol=2e-4)
+
+
+def test_a_tracked_parameter_finds_its_value():
+    m, real = tclab.model(), tclab.model()
+    next(p for p in real._parameters if p.name == "ta").VALUE = 18.0
+    text = gekko_rust.generate_controller(m, "uno_r3", unknowns={"ta": 2.0}, noise={"tc1": 0.1})
+    spec = dict(set_points=[[50, 40]], cycles=60, noise=[0.05, 0.05])
+    with (
+        robustness.Source(gekko_rust.generate_controller(real)) as plant,
+        robustness.Small(text) as b,
+    ):
+        assert b.tracked() == [23.0]
+        robustness.loop(plant, b, spec, exact=False)
+        assert abs(b.tracked()[0] - 18) < 0.5
+
+
+def test_a_cycle_without_a_simulation_still_gets_inputs():
+    with SmallBoard(generate(cstr.model())) as b:
+        last = b.step([350], [324.5]).u[0]
+        b.set_state([0.9, 1e30])  # nothing can be simulated from here
+        for _ in range(3):
+            r = b.solve([350])
+            assert r.status == "model failure"
+            assert 250 <= r.u[0] <= 350 and abs(r.u[0] - last) <= 20.001  # DMAX
+
+
+def test_wrong_unknowns_noise_and_iterations_are_refused():
+    m = tclab.model()
+    for arguments in (
+        dict(unknowns={"q1": 1.0}),
+        dict(unknowns={"ta": 0.0}),
+        dict(noise={"th1": 0.1}),
+        dict(noise={"tc1": -1.0}),
+    ):
+        with pytest.raises(gekko_rust.ModelError):
+            gekko_rust.generate_controller(m, "uno_r3", **arguments)
+    for arguments in (dict(iterations=0), dict(iterations=2, method="linear")):
+        with pytest.raises(ValueError):
+            gekko_rust.generate_controller(m, "uno_r3", **arguments)
+    with pytest.raises(ValueError):
+        gekko_rust.generate_controller(m, "uno_r4", iterations=2)

@@ -31,7 +31,7 @@ SET_POINTS = {
     "quad_tank": [[15, 14], [12, 11]],
     "cstr": [[350]],
 }
-KINDS = {"linear": "linear models", "pseudo_nmpc": "pseudo-NMPC"}
+KINDS = {"linear": "linear models", "rti_nmpc": "RTI-NMPC"}
 CYCLES = 30  # per set point
 
 

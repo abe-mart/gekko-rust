@@ -218,7 +218,8 @@ Background: [object-data.md](../numerical/object-data.md).
 ## `generate_controller`
 
 ```python
-gekko_rust.generate_controller(m, board="uno_r4", *, method=None, set_points=None) -> str
+gekko_rust.generate_controller(m, board="uno_r4", *, method=None, set_points=None,
+                              unknowns=None, noise=None, iterations=None) -> str
 ```
 
 Returns source code of a predictive controller for an IMODE 6 model that has not been solved yet
@@ -227,15 +228,25 @@ Returns source code of a predictive controller for an IMODE 6 model that has not
 | `board` | `method` | Result |
 |---|---|---|
 | `"uno_r4"` | | Rust, to be built with the `gekko-rs-micro` crate: the full nonlinear controller ([micro-mpc.md](../numerical/micro-mpc.md)) |
-| `"uno_r3"` | `"pseudo_nmpc"` (default) | One C header: simulates the nonlinear model, corrects the plan with a stored matrix ([small-mpc-uno-r3.md](../numerical/small-mpc-uno-r3.md)) |
+| `"uno_r3"` | `"rti_nmpc"` (default) | One C header: real-time iteration NMPC. Simulates the nonlinear model, corrects the plan with a stored matrix, estimates the states ([small-mpc-uno-r3.md](../numerical/small-mpc-uno-r3.md)) |
 | `"uno_r3"` | `"linear"` | One C header: linear models at a few operating points; faster and smaller |
 
 `set_points` (Uno R3 only) lists the set points to expect, each a list with one value per CV with
-`STATUS = 1`, in the order the model creates them. The generator picks the operating points of the
-linear controller along the way through them. Default: the model's set points.
+`STATUS = 1`, in the order the model creates them. The generator prepares both
+methods along the way through them. Default: the model's set points. List the range you will use.
+
+For `"rti_nmpc"` only (the old name `"pseudo_nmpc"` still works):
+
+- `unknowns`: parameters (`m.Param`) to estimate while running, each with how much it may change over
+  one horizon, such as `{"ta": 2.0}`. At most one per measured CV. By default the controller
+  estimates constant errors in the rates or outputs instead.
+- `noise`: standard deviation of a CV's measurement, such as `{"tc1": 0.2}`. More makes the estimates
+  smoother and slower. Default: a guess from the model.
+- `iterations`: corrections of the plan per cycle, at most. By default the generator chooses 1, 3 or 10;
+  fewer are faster.
 
 Raises `ModelError` listing every part of the model the controller cannot represent, or saying that
-the controller does not fit an Uno R3; `ValueError` for an unknown board or method. Building and
+the controller does not fit an Uno R3; `ValueError` for an unknown board or method, or an option the method does not have. Building and
 emulating: `embedded/README.md`.
 
 ## `RustSolveResult`

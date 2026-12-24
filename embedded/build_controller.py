@@ -149,7 +149,7 @@ def main():
     a.add_argument("model", help="Python file that defines model()")
     a.add_argument("-o", "--output", required=True, help="source file to write")
     a.add_argument("--board", default="uno_r4", choices=["uno_r3", "uno_r4"])
-    a.add_argument("--method", help="for uno_r3: pseudo_nmpc (default) or linear")
+    a.add_argument("--method", help="for uno_r3: rti_nmpc (default) or linear")
     a.add_argument(
         "--set-points", action="append", metavar="A,B", help="for uno_r3: to expect (repeatable)"
     )

@@ -1,7 +1,7 @@
 # GEKKO controllers on a microcontroller
 
 Turns a GEKKO predictive control model into a program for a small microcontroller and tests it on
-an emulated Arduino Uno R4. It is not tied to one plant: `examples/` has five. Method, supported
+an emulated Arduino Uno R4. It is not tied to one plant: `examples/` has ten. Method, supported
 models and results: [docs/numerical/micro-mpc.md](../docs/numerical/micro-mpc.md).
 
 **Nothing here has run on a real board yet.**
@@ -44,7 +44,7 @@ if out.status.has_solution() { apply(out.u) } else { safe_state() }
 
 | | |
 |---|---|
-| `examples/` | TCLab, stirred reactor, quadruple tank, cart-pole, fed-batch reactor |
+| `examples/` | TCLab, stirred reactor, quadruple tank, cart-pole, fed-batch reactor; so far only for the R3: crane, pendulum, magnetic levitation, pH tank, van de Vusse reactor |
 | `examples/tclab_closed_loop.py` | 150 cycles against a simulated TCLab and the full solver |
 | `measure.py` | Flash, RAM, stack and instruction counts of every example |
 | `compare_random.py` | Random models against the full solver |
@@ -54,8 +54,8 @@ if out.status.has_solution() { apply(out.u) } else { safe_state() }
 ## Arduino Uno R3
 
 The controller above does not fit an R3. `board="uno_r3"` generates one of two smaller ones for the
-same models, as one C header with an integer solver: pseudo-NMPC, which simulates the nonlinear
-model on the board, or linear models at several operating points
+same models, as one C header with an integer solver: real-time iteration NMPC, which simulates
+the nonlinear model on the board and estimates its states, or linear models at several operating points
 ([docs/numerical/small-mpc-uno-r3.md](../docs/numerical/small-mpc-uno-r3.md)). Both control the
 simulated TCLab as well as the full solver.
 
@@ -70,7 +70,9 @@ float sp[] = {50, 40}, y[] = {t1, t2}, u[LMPC_NU];
 uint8_t status = lmpc_step(&mpc, sp, y, u);  // once per control interval
 ```
 
-A status of `LMPC_MODEL_FAILURE` or `LMPC_INVALID_INPUT` means that `u` repeats the last inputs.
+With a status of `LMPC_INVALID_INPUT` (a measurement is not finite) `u` repeats the last inputs. With
+`LMPC_MODEL_FAILURE` the model could not be simulated: `u` comes from the last plan or a stored
+feedback.
 
 `uno_r3/` runs them on a simulated chip. That needs `gcc-avr`, `avr-libc`, `libsimavr-dev` and
 `libelf-dev`:
@@ -79,6 +81,7 @@ A status of `LMPC_MODEL_FAILURE` or `LMPC_INVALID_INPUT` means that `u` repeats 
 python embedded/uno_r3/tclab_small_loop.py --nonlinear
 python embedded/uno_r3/compare_controllers.py       # all examples: size, time, quality
 python embedded/uno_r3/compare_small.py nonlinear   # random models against the full solver
+python embedded/uno_r3/robustness.py                # model errors and noise, against full NMPC and linear MPC
 ```
 
 For a real TCLab, [`uno_r3/tclab_mpc/`](uno_r3/tclab_mpc/README.md) is an Arduino sketch, ready to flash.

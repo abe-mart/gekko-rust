@@ -1,26 +1,41 @@
 //! Chooses the operating points of the linear controller by running it against the nonlinear one.
 
+use super::follow::difference;
 use super::plan::{euler, plan, Plan};
-use super::point::Point;
-use super::{no_solution, write_header, Layout, Method, SmallMpcOptions, Tables, CURVATURE};
+use super::point::{add_scaled, dot, Point};
+use super::{
+    no_solution, write_header, Layout, Method, SmallMpcOptions, Tables, BUDGET_NONLINEAR, CURVATURE,
+};
 use gekko_rs_core::codegen::MicroProblem;
 use gekko_rs_core::diag::ModelError;
 
 /// Stop adding points when no first input is off by more than this, relative to its range.
 const ENOUGH: f64 = 0.01;
 const MAX_POINTS: usize = 12;
+/// Corrections per cycle for RTI-NMPC to try.
+const CORRECTIONS: [u8; 3] = [1, 3, 10];
+/// Of how many states of the way through the set points it may store a correction, and how many.
+const CANDIDATES: usize = 12;
+const MAX_CORRECTORS: usize = 4;
+/// States of that way at which the stability of the model is judged.
+const JUDGED: usize = 120;
+
+/// Cycles per set point of [`drive`].
+pub(super) fn cycles(s: &MicroProblem) -> usize {
+    s.h.len().max(20)
+}
 
 /// A situation the nonlinear controller met, and its answer.
-struct Met {
-    x: Vec<f64>,
-    w: Vec<f64>,
-    sp: Vec<f64>,
-    plan: Plan,
+pub(super) struct Met {
+    pub x: Vec<f64>,
+    pub w: Vec<f64>,
+    pub sp: Vec<f64>,
+    pub plan: Plan,
 }
 
 /// What the nonlinear controller does when it drives its own model from the initial values through
 /// the set points: the inputs of every cycle, and the cycles it could solve.
-fn drive(
+pub(super) fn drive(
     s: &MicroProblem,
     layout: &Layout,
     set_points: &[Vec<f64>],
@@ -111,38 +126,14 @@ impl<'a> Board<'a> {
     }
 
     fn nearest(&self, sp: &[f64]) -> &'a Point {
-        let now = self.now(sp);
-        let distance = |p: &Point| -> f64 {
-            let at = p.at();
-            (0..at.len())
-                .map(|i| ((now[i] - at[i]) * self.near[i]).powi(2))
-                .sum()
-        };
-        let mut best = (&self.points[0], f64::INFINITY);
-        for p in self.points {
-            let d = distance(p);
-            if d < best.1 {
-                best = (p, d);
-            }
-        }
-        best.0
+        nearest(self.points, &self.near, &self.now(sp))
     }
 
     /// The first inputs of the plan, and the largest violation in tolerances.
     pub fn solve(&mut self, sp: &[f64]) -> (Vec<f64>, f64) {
         let p = self.nearest(sp);
         let (l, m, nu) = (self.layout, self.layout.rows(), self.layout.nu);
-        let (mut lo, mut hi) = (p.lo.clone(), p.hi.clone());
-        for j in 0..nu {
-            let (down, up) = (
-                self.w[j] - self.s.move_down[j],
-                self.w[j] + self.s.move_up[j],
-            );
-            let high = self.s.u_max[j].min(up).max(down);
-            let low = self.s.u_min[j].max(down).min(high);
-            lo[j] = (low - l.offset[j]) / p.gain[j];
-            hi[j] = (high - l.offset[j]) / p.gain[j];
-        }
+        let (lo, hi) = limits(self.s, l, p, &self.w);
         let from: Vec<f64> = self
             .now(sp)
             .iter()
@@ -156,30 +147,7 @@ impl<'a> Board<'a> {
                 p.v0[r] + k - g
             })
             .collect();
-        for _ in 0..self.max_sweeps {
-            let mut busy = false;
-            for r in 0..m {
-                let lam = self.lam[r];
-                let above = (lam + v[r] - hi[r]).max(0.0);
-                let new = if above > 0.0 {
-                    above
-                } else {
-                    (lam + v[r] - lo[r]).min(0.0)
-                };
-                let d = new - lam;
-                if d != 0.0 {
-                    self.lam[r] = new;
-                    v.iter_mut().zip(&p.gram[r]).for_each(|(v, g)| *v -= d * g);
-                    busy |= d.abs() > p.tol[r];
-                }
-            }
-            if !busy {
-                break;
-            }
-        }
-        let violation = (nu..m)
-            .map(|r| (v[r] - hi[r]).max(lo[r] - v[r]) / p.tol[r])
-            .fold(0.0, f64::max);
+        let violation = ascend(p, &lo, &hi, self.max_sweeps, &mut v, &mut self.lam);
         let u = (0..nu)
             .map(|j| {
                 let u = v[j].min(hi[j]).max(lo[j]) * p.gain[j] + l.offset[j];
@@ -201,24 +169,98 @@ impl<'a> Board<'a> {
         }
         let (u, violation) = self.solve(sp);
         self.w = u.clone();
-        if violation > 100.0 {
-            self.lam.fill(0.0);
+        carry(self.layout, &mut self.lam, violation);
+        u
+    }
+}
+
+/// The stored point for state, last inputs and set points `now`.
+pub(super) fn nearest<'a>(points: &'a [Point], near: &[f64], now: &[f64]) -> &'a Point {
+    let distance = |p: &Point| -> f64 {
+        p.at()
+            .iter()
+            .zip(now)
+            .zip(near)
+            .map(|((a, b), n)| ((a - b) * n).powi(2))
+            .sum()
+    };
+    let mut best = (&points[0], f64::INFINITY);
+    for p in points {
+        let d = distance(p);
+        if d < best.1 {
+            best = (p, d);
         }
-        if self.layout.shift {
-            let (nu, nz, ns) = (self.layout.nu, self.layout.z(), self.layout.limited.len());
-            let moves = if self.layout.moves { nz - nu } else { 0 };
-            for (range, by) in [
-                (0..nz, nu),
-                (nz..nz + moves, nu),
-                (nz + moves..self.lam.len(), ns),
-            ] {
-                if range.len() > by {
-                    self.lam
-                        .copy_within(range.start + by..range.end, range.start);
-                }
+    }
+    best.0
+}
+
+/// Limits of the rows of a stored point when the inputs applied last are `w`.
+pub(super) fn limits(s: &MicroProblem, l: &Layout, p: &Point, w: &[f64]) -> (Vec<f64>, Vec<f64>) {
+    let (mut lo, mut hi) = (p.lo.clone(), p.hi.clone());
+    for j in 0..l.nu {
+        let (down, up) = (w[j] - s.move_down[j], w[j] + s.move_up[j]);
+        let high = s.u_max[j].min(up).max(down);
+        let low = s.u_min[j].max(down).min(high);
+        lo[j] = (low - l.offset[j]) / p.gain[j];
+        hi[j] = (high - l.offset[j]) / p.gain[j];
+    }
+    (lo, hi)
+}
+
+/// Coordinate ascent on the dual, from rows `v` that include the effect of `lam`. Returns the
+/// largest violation of a limit in tolerances.
+pub(super) fn ascend(
+    p: &Point,
+    lo: &[f64],
+    hi: &[f64],
+    max_sweeps: u16,
+    v: &mut [f64],
+    lam: &mut [f64],
+) -> f64 {
+    let m = p.lo.len();
+    for _ in 0..max_sweeps {
+        let mut busy = false;
+        for r in 0..m {
+            let above = (lam[r] + v[r] - hi[r]).max(0.0);
+            let new = if above > 0.0 {
+                above
+            } else {
+                (lam[r] + v[r] - lo[r]).min(0.0)
+            };
+            let d = new - lam[r];
+            if d != 0.0 {
+                lam[r] = new;
+                add_scaled(v, -d, &p.gram[r]);
+                busy |= d.abs() > p.tol[r];
             }
         }
-        u
+        if !busy {
+            break;
+        }
+    }
+    (0..m)
+        .map(|r| (v[r] - hi[r]).max(lo[r] - v[r]) / p.tol[r])
+        .fold(0.0, f64::max)
+}
+
+/// The multipliers the next cycle starts from.
+pub(super) fn carry(l: &Layout, lam: &mut [f64], violation: f64) {
+    if violation > 100.0 {
+        lam.fill(0.0);
+    }
+    if !l.shift {
+        return;
+    }
+    let (nz, ns) = (l.z(), l.limited.len());
+    let moves = if l.moves { nz - l.nu } else { 0 };
+    for (range, by) in [
+        (0..nz, l.nu),
+        (nz..nz + moves, l.nu),
+        (nz + moves..l.limits(), ns),
+    ] {
+        if range.len() > by {
+            lam.copy_within(range.start + by..range.end, range.start);
+        }
     }
 }
 
@@ -236,7 +278,7 @@ pub(super) fn choose(
     budget: usize,
     report: &mut Vec<String>,
 ) -> Result<Vec<Point>, ModelError> {
-    let cycles = s.h.len().max(20);
+    let cycles = cycles(s);
     let (wanted, met) = drive(s, layout, set_points, cycles)?;
     let off = |a: &[f64], b: &[f64]| -> f64 {
         (0..layout.nu)
@@ -253,6 +295,7 @@ pub(super) fn choose(
             s,
             layout,
             &chosen,
+            None,
             &SmallMpcOptions::new(Method::Linear),
             &[],
             &mut t,
@@ -319,4 +362,175 @@ fn closed_loop(
         }
     }
     Ok(out)
+}
+
+/// What [`choose_nonlinear`] chose.
+pub(super) struct Chosen {
+    pub points: Vec<Point>,
+    pub corrections: u8,
+    /// By which it was judged, and the part of it without wrong inputs.
+    pub error: f64,
+    /// See `error`.
+    pub exact: f64,
+    /// Size of the tables.
+    pub bytes: usize,
+    pub report: String,
+}
+
+/// Points, and corrections per cycle, for which RTI-NMPC does what the nonlinear controller does.
+///
+/// Each choice drives the model through the set points in [`super::follow`], and is judged by the
+/// difference there plus the largest one with inputs of the wrong strength. Estimates of one
+/// correction's error proved to be a poor guide: whether the loop works depends on the limits. The
+/// best point comes first; others are added while they help and the tables stay within
+/// [`BUDGET_NONLINEAR`] bytes.
+pub(super) fn choose_nonlinear(
+    s: &MicroProblem,
+    layout: &Layout,
+    (set_points, wanted, met): (&[Vec<f64>], &[Vec<f64>], &[Met]),
+    least: f64,
+    o: &SmallMpcOptions,
+    size: impl Fn(&[Point]) -> Result<usize, ModelError>,
+) -> Result<Chosen, ModelError> {
+    let budget = if o.check_size {
+        BUDGET_NONLINEAR
+    } else {
+        usize::MAX
+    };
+    let candidates: Vec<Point> = met
+        .iter()
+        .step_by(met.len().div_ceil(CANDIDATES))
+        .filter_map(|m| Point::new(s, layout, &m.x, &m.w, &m.sp, &m.plan, least).ok())
+        .collect();
+    // The best addition to some points: its differences without and with wrong inputs, by whose sum
+    // it is judged, and the points.
+    let add = |kept: &[Point], n: u8| -> Result<(f64, f64, Vec<Point>), ModelError> {
+        let mut best: Option<(f64, f64, Vec<Point>)> = None;
+        for c in &candidates {
+            let set = [kept, std::slice::from_ref(c)].concat();
+            let (exact, worst) = difference(s, layout, &set, n, o, set_points, wanted)?;
+            if !matches!(&best, Some((e, w, _)) if e + w <= exact + worst) {
+                best = Some((exact, worst, set));
+            }
+        }
+        best.ok_or_else(no_solution)
+    };
+    let given = o.iterations.map(|n| [n]);
+    let counts = given.as_ref().map_or(&CORRECTIONS[..], |n| n);
+    let mut corrections = counts[0];
+    let (mut exact, mut worst, mut chosen) = add(&[], corrections)?;
+    // More corrections, and more points, must be worth their time and flash.
+    for &n in &counts[1..] {
+        if exact <= ENOUGH {
+            break;
+        }
+        let (e, w, set) = add(&[], n)?;
+        if e + w < 0.8 * (exact + worst) {
+            (exact, worst, chosen, corrections) = (e, w, set, n);
+        }
+    }
+    while exact > ENOUGH && chosen.len() < MAX_CORRECTORS {
+        let (e, w, set) = add(&chosen, corrections)?;
+        if e + w >= 0.8 * (exact + worst) || size(&set)? > budget {
+            break;
+        }
+        (exact, worst, chosen) = (e, w, set);
+    }
+    let report = format!(
+        "{} stored correction(s), used up to {corrections} time(s) per cycle. In a simulated run \
+         through the set points, the inputs differ from full NMPC by {:.1} % of their range on average",
+        chosen.len(),
+        100.0 * exact,
+    );
+    Ok(Chosen {
+        bytes: size(&chosen)?,
+        points: chosen,
+        corrections,
+        error: exact + worst,
+        exact,
+        report,
+    })
+}
+
+/// A feedback to plan around, if the model is unstable enough for it to matter.
+///
+/// Over a long horizon an unstable model answers to the first inputs so much more than to the rest
+/// that one stored inverse Hessian cannot correct both. In terms of changes on top of a stabilizing
+/// feedback, all inputs matter about equally (Rossiter, Kouvaritakis & Rice, Automatica 34:65,
+/// 1998). The feedback is the linear-quadratic one at the visited state that is the least stable.
+pub(super) fn feedback(
+    s: &MicroProblem,
+    layout: &Layout,
+    met: &[Met],
+) -> Result<Option<Vec<Vec<f64>>>, ModelError> {
+    use super::estimate::{inverse, product, settle, transpose, Rows};
+    let (nx, nu, h) = (s.states.len(), s.inputs.len(), s.h[0]);
+    let none = (vec![0.0; nx], vec![0.0; s.outputs.len()]);
+    let mut worst: Option<(f64, Rows, Rows)> = None;
+    let mut moved = vec![0.0f64; nx];
+    for m in met.iter().step_by(met.len().div_ceil(JUDGED)) {
+        let v = s.evaluate(&m.plan.path[0], &m.plan.z[..nu], &none.0, &none.1)?;
+        let Ok(a) = super::point::step_inverse(&v, nx, h) else {
+            continue;
+        };
+        let fu: Vec<Vec<f64>> = v.fu.chunks(nu).map(<[f64]>::to_vec).collect();
+        let mut b = product(&a, &fu);
+        b.iter_mut().flatten().for_each(|b| *b *= h);
+        for (moved, b) in moved.iter_mut().zip(&b) {
+            let by: f64 = b.iter().zip(&layout.width).map(|(b, w)| b.abs() * w).sum();
+            *moved = moved.max(by);
+        }
+        // Growth over the horizon.
+        let mut x = vec![1.0; nx];
+        let mut growth = 0.0;
+        for _ in 0..50 * nx {
+            x = a.iter().map(|r| dot(r, &x)).collect();
+            let size = x.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            if size == 0.0 {
+                break;
+            }
+            growth = size.ln();
+            x.iter_mut().for_each(|v| *v /= size);
+        }
+        let growth = growth * s.h.iter().sum::<f64>() / h;
+        if !matches!(&worst, Some((g, _, _)) if *g >= growth) {
+            worst = Some((growth, a, b));
+        }
+    }
+    let Some((growth, a, b)) = worst else {
+        return Ok(None);
+    };
+    if growth < 1.0 || moved.contains(&0.0) {
+        return Ok(None);
+    }
+    let gain = |p: &Vec<Vec<f64>>| -> Option<Vec<Vec<f64>>> {
+        let bp = product(&transpose(&b), p);
+        let mut r = product(&bp, &b);
+        for (j, row) in r.iter_mut().enumerate() {
+            row[j] += layout.width[j].powi(-2);
+        }
+        let mut k = product(&inverse(&r)?, &product(&bp, &a));
+        k.iter_mut().flatten().for_each(|k| *k = -*k);
+        Some(k)
+    };
+    let weight = |i: usize| 0.1 / moved[i].powi(2);
+    let start = (0..nx)
+        .map(|i| {
+            (0..nx)
+                .map(|j| if i == j { weight(i) } else { 0.0 })
+                .collect()
+        })
+        .collect();
+    let p = settle(start, |p| {
+        let mut closed = product(&b, &gain(p)?);
+        for (c, a) in closed.iter_mut().zip(&a) {
+            c.iter_mut().zip(a).for_each(|(c, a)| *c += a);
+        }
+        let mut next = product(&transpose(&a), &product(p, &closed));
+        for (i, row) in next.iter_mut().enumerate() {
+            row[i] += weight(i);
+        }
+        Some(next)
+    });
+    Ok(p.and_then(|p| gain(&p)))
 }

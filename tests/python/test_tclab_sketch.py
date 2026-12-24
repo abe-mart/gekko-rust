@@ -65,8 +65,9 @@ def test_reaches_the_set_points_on_time_and_within_memory(bench):
     assert np.abs(r[15:, 3:5] - [50, 40]).max() < 1.0  # settled after 150 s
     assert set(r[:, 7]) <= {0, 1}
     assert r[:, 8].max() < 1000
-    # The pins carry the logged percentages, with the shield's scaling.
-    np.testing.assert_allclose(np.array(b.duty) * [127.5, 255], r[-1, 5:7], atol=1)
+    # The pins carry the logged percentages, with the shield's scaling. analogWrite(n) is on for
+    # n + 1 of 256 counts at pin 5, and n is rounded.
+    np.testing.assert_allclose(np.array(b.duty) * [127.5, 255], r[-1, 5:7], atol=1.6)
     assert b.free_ram() > 60
     b.run(10)
     assert sketch.rows(b.log)[-1, 1:3].tolist() == [40, 45]
@@ -215,7 +216,8 @@ def test_the_python_package_works_with_the_sketch(bench, monkeypatch):
     with example.MPCLab() as lab:
         assert lab.set_points(60, 60) == (60, 60)
         assert lab.start() == 1
-        port.advance(1)
+        port.advance(1)  # the first cycle, without a plan to start from, takes most of it
+        port.advance(1)  # `duty` is that of the last call
         assert min(bench.duty) > 0.1
         assert lab.Q1(30) == 30  # takes over
         assert lab.state == 0

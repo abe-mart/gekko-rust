@@ -1,13 +1,13 @@
 """Random models: the Uno R3 controllers (PC build) against the full solver.
 
-    python embedded/uno_r3/compare_small.py {linear,pseudo,nonlinear} [first] [count]
+    python embedded/uno_r3/compare_small.py {linear,rti,nonlinear} [first] [count]
 
 * ``linear``: the linear controller on linear models. The linearization is exact, so the two must
   agree. That checks the elimination of the states and the integer solver separately from the error
   a linear controller makes on a nonlinear plant.
-* ``pseudo``: pseudo-NMPC on the same linear models.
-* ``nonlinear``: pseudo-NMPC on the nonlinear models of ``../compare_random.py``. The two may end at
-  different local optima, or pseudo-NMPC may not converge.
+* ``rti``: RTI-NMPC on the same linear models.
+* ``nonlinear``: RTI-NMPC on the nonlinear models of ``../compare_random.py``. The two may end at
+  different local optima, or RTI-NMPC may not converge.
 
 The stored matrices come from another state than the one that is solved from (off by up to 0.1 in
 every state), as they do in use.
@@ -31,7 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import compare_random  # noqa: E402
 
 # Largest accepted difference of an input, relative to its range.
-AGREE = {"linear": 1e-3, "pseudo": 1e-3, "nonlinear": 2e-3}
+AGREE = {"linear": 1e-3, "rti": 1e-3, "nonlinear": 2e-3}
 
 
 def linear_model(seed):
@@ -94,7 +94,7 @@ def compare(kind, seed):
     solver found no solution and the controller does not claim one) or ``refused``
     (only the generator found none)."""
     m = compare_random.model(seed) if kind == "nonlinear" else linear_model(seed)
-    method = "linear" if kind == "linear" else "pseudo_nmpc"
+    method = "linear" if kind == "linear" else "rti_nmpc"
     try:
         text = generate(m, method, check_size=False)
         x, w = (np.array(table(text, name)) for name in ("X0", "U0"))
