@@ -84,7 +84,7 @@ jobs:
 
   microcontroller:
     # Generated controllers on emulated Arduinos (docs/numerical/micro-mpc.md and
-    # linear-mpc-uno-r3.md).
+    # small-mpc-uno-r3.md).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -110,7 +110,7 @@ jobs:
           cargo clippy --all-targets -- -D warnings
           cargo clippy --no-default-features --features firmware --bin uno_r4 --target thumbv7em-none-eabihf -- -D warnings
       - name: Test
-        run: pytest -q tests/python/test_micro.py tests/python/test_linear_mpc.py
+        run: pytest -q tests/python/test_micro.py tests/python/test_small_mpc.py
         env:
           GEKKO_REQUIRE_EMULATOR: "1"
 

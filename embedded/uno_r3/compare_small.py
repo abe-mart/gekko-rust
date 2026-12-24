@@ -1,26 +1,40 @@
-"""Random linear models: the Uno R3 controller (PC build) against the full solver.
+"""Random models: the Uno R3 controllers (PC build) against the full solver.
 
-    python embedded/uno_r3/compare_linear.py [first] [count]
+    python embedded/uno_r3/compare_small.py {linear,pseudo,nonlinear} [first] [count]
 
-For a linear model the linearization is exact, so the two must agree. That checks the elimination
-of the states and the small solver separately from the error a linear controller makes on a
-nonlinear plant. About 15 seconds for 40 models.
+* ``linear``: the linear controller on linear models. The linearization is exact, so the two must
+  agree. That checks the elimination of the states and the integer solver separately from the error
+  a linear controller makes on a nonlinear plant.
+* ``pseudo``: pseudo-NMPC on the same linear models.
+* ``nonlinear``: pseudo-NMPC on the nonlinear models of ``../compare_random.py``. The two may end at
+  different local optima, or pseudo-NMPC may not converge.
+
+The stored matrices come from another state than the one that is solved from (off by up to 0.1 in
+every state), as they do in use.
 """
 
 import argparse
 import multiprocessing
 import os
+import sys
 import tempfile
 from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
 
 import numpy as np
-from build_linear import LinearBoard, generate
+from build_small import SmallBoard, generate
 from gekko import GEKKO
 
 import gekko_rust
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import compare_random  # noqa: E402
 
-def model(seed):
+# Largest accepted difference of an input, relative to its range.
+AGREE = {"linear": 1e-3, "pseudo": 1e-3, "nonlinear": 2e-3}
+
+
+def linear_model(seed):
     r = np.random.default_rng(seed)
     m = GEKKO(remote=False)
     nx, nu, n = r.integers(1, 5), r.integers(1, 3), r.integers(5, 21)
@@ -75,32 +89,42 @@ def model(seed):
     return m
 
 
-def compare(seed):
-    """Line to print, and whether the two agree (to 1e-3 of each input's range)."""
-    m = model(seed)
-    text = generate(m, "start")
+def compare(kind, seed):
+    """``(outcome, line to print)``; the outcome is ``agree``, ``differ``, ``unsolved`` (the full
+    solver found no solution and the controller does not claim one) or ``too large``."""
+    m = compare_random.model(seed) if kind == "nonlinear" else linear_model(seed)
+    pseudo = kind != "linear"
+    shift = np.random.default_rng(seed + 1000)
+
+    def elsewhere(s):
+        x, w = s.table("X0"), s.table("U0")
+        return [(x + shift.uniform(-0.1, 0.1, len(x)), w, s.table("SP"))]
+
+    try:
+        text = generate(m, pseudo, points=elsewhere, max_sweeps=1000)
+    except ValueError as e:
+        return "too large", f"{seed}: {e}"
     m.options.RTOL = m.options.OTOL = 1e-9
     try:
         gekko_rust.solve(m, disp=False)
     except gekko_rust.SolveError:
-        full = None
+        pass
     inputs = [p for p in m._parameters if type(p).__name__ == "GK_MV"]
-    with LinearBoard(text) as b:
+    with SmallBoard(text) as b:
         r = b.solve([v.SP for v in m._variables if type(v).__name__ == "GK_CV"])
         plan = b.plan()
-    if m._rust_result.success:
-        # The free moves only: MV_STEP_HOR holds the others.
-        n = len(m.time) - 1
-        free = [(k, p) for k in range(n) for p in inputs if k % max(1, p.MV_STEP_HOR or 1) == 0]
-        full = [p.value[k + 1] for k, p in free]
-        error = np.abs(np.subtract(plan, full)) / [p.UPPER - p.LOWER for _, p in free]
-        ok = r.status == "converged" and error.max() < 1e-3
-        first = error[: len(inputs)].max()
-        detail = f"largest input difference {error.max():.1e}, of the first moves {first:.1e}"
-    else:
-        ok = r.status == "limit violated"
-        detail = "the full solver found no solution"
-    return f"{seed}: {r.status}, {r.iterations} sweeps, {detail}", ok
+    if not m._rust_result.success:
+        claims = r.status == "converged"
+        line = f"{seed}: {r.status}; the full solver found no solution"
+        return ("differ" if claims else "unsolved"), line
+    # The free moves only: MV_STEP_HOR holds the others. The linear controller reports the first.
+    n = len(m.time) - 1
+    free = [(k, p) for k in range(n) for p in inputs if k % max(1, p.MV_STEP_HOR or 1) == 0]
+    free = free[: len(plan)]
+    full = [p.value[k + 1] for k, p in free]
+    error = np.max(np.abs(np.subtract(plan, full)) / [p.UPPER - p.LOWER for _, p in free])
+    line = f"{seed}: {r.status}, {r.iterations} sweeps, largest input difference {error:.1e}"
+    return ("agree" if r.status == "converged" and error < AGREE[kind] else "differ"), line
 
 
 def _worker_setup(folder):
@@ -112,6 +136,7 @@ def _worker_setup(folder):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    a.add_argument("kind", choices=AGREE)
     a.add_argument("first", type=int, nargs="?", default=0)
     a.add_argument("count", type=int, nargs="?", default=40)
     a.add_argument("--jobs", type=int, default=4)
@@ -119,10 +144,14 @@ def main():
     seeds = range(args.first, args.first + args.count)
     with tempfile.TemporaryDirectory() as tmp:
         with ProcessPoolExecutor(args.jobs, initializer=_worker_setup, initargs=(tmp,)) as pool:
-            results = list(pool.map(compare, seeds))
-    for line, ok in results:
-        print(("      " if ok else "DIFF  ") + line)
-    print(f"{sum(ok for _, ok in results)} of {len(results)} agree")
+            results = list(pool.map(compare, [args.kind] * len(seeds), seeds))
+    for outcome, line in results:
+        if outcome != "agree":
+            print(f"{outcome:9} {line}")
+    outcomes = [outcome for outcome, _ in results]
+    print(
+        ", ".join(f"{outcomes.count(k)} {k}" for k in ("agree", "differ", "unsolved", "too large"))
+    )
 
 
 if __name__ == "__main__":

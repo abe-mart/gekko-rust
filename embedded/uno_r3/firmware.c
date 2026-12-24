@@ -1,4 +1,4 @@
-/* A linear controller behind the line protocol of embedded/src/lib.rs, for the PC (standard input
+/* A controller behind the line protocol of embedded/src/lib.rs, for the PC (standard input
  * and output) and for an ATmega328P (serial port), so that build_controller.Board can drive both.
  * Numbers are floats written as 8 hex digits of their bits. */
 #include "controller.h"
@@ -110,7 +110,7 @@ static void __attribute__((noinline)) request_solve(char what) {
     get_floats(sp, LMPC_NY);
     if (what == 'S') get_floats(y, LMPC_NY);
     uint32_t start = cycles();
-    uint8_t status = what == 'S' ? lmpc_step(&mpc, sp, y, u) : lmpc_solve(&mpc, sp, u);
+    uint8_t status = what == 'S' ? lmpc_step(&mpc, sp, y, u) : lmpc_solve(&mpc, sp, u, 20);
     uint32_t cost = cycles() - start;
     for (uint8_t j = 0; j < LMPC_NU; j++) put_float(u[j]);
     put_number(status);
@@ -118,7 +118,11 @@ static void __attribute__((noinline)) request_solve(char what) {
     put_number(mpc.sweeps);
     put(' ');
     put_float(NAN); /* the objective is not computed */
+#if LMPC_NONLINEAR
+    put_float(mpc.change);
+#else
     put_float(0);
+#endif
     put_float(mpc.violation);
     put_number(cost);
 }
@@ -130,13 +134,19 @@ int main(void) {
         char what = get();
         if (what == 'R') {
             request_reset();
+        } else if (what == 'T') {
+            get_floats(mpc.x, LMPC_NX);
+            put_text("ok");
         } else if (what == 'S' || what == 'O') {
             request_solve(what);
         } else if (what == 'L') {
-            for (uint8_t i = 0; i < LMPC_NZ; i++)
-                put_float(mpc.z[i] + LMPC_F(LMPC_UOP[LMPC_B(LMPC_INPUT[i])]));
+#if LMPC_NONLINEAR
+            for (uint8_t i = 0; i < LMPC_NZ; i++) put_float(mpc.z[i]);
+#else
+            for (uint8_t i = 0; i < LMPC_NU; i++) put_float(lmpc_input(&mpc, i));
+#endif
         } else if (what == 'X') {
-            for (uint8_t i = 0; i < LMPC_NX; i++) put_float(mpc.x[i] + LMPC_F(LMPC_XOP[i]));
+            for (uint8_t i = 0; i < LMPC_NX; i++) put_float(mpc.x[i]);
         } else if (what == 'M') {
             put_number(sizeof mpc);
             put(' ');

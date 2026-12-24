@@ -53,7 +53,10 @@ def build(controller, emulated=False, program="host"):
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
     out = target_dir / "controllers" / f"{controller.stem}-{program.name}"
     out.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(program, out)
+    # Replaced, not overwritten: an earlier copy may still be running.
+    fresh = out.with_name(f"{out.name}.{os.getpid()}")
+    shutil.copy2(program, fresh)
+    os.replace(fresh, out)
     return out
 
 

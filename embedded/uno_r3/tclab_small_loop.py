@@ -1,6 +1,6 @@
-"""Closed loop: the linear Uno R3 controller and the full nonlinear solver on a simulated TCLab.
+"""Closed loop: an Uno R3 controller and the full nonlinear solver on a simulated TCLab.
 
-    python embedded/uno_r3/tclab_linear_loop.py [--pc] [--at-start]
+    python embedded/uno_r3/tclab_small_loop.py [--nonlinear] [--pc]
 
 The simulated lab, its faults and the set points are those of ``examples/tclab_closed_loop.py``.
 Each controller has a lab of its own; the comparison is the control quality.
@@ -16,14 +16,16 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "examples")]
 import tclab  # noqa: E402
 import tclab_closed_loop as r4  # noqa: E402
-from build_linear import LinearBoard, flash_size, generate  # noqa: E402
+from build_small import SmallBoard, flash_size, generate  # noqa: E402
 
 
-def run(simulated=True, cycles=r4.CYCLES, at="steady", full=True):
+def run(simulated=True, cycles=r4.CYCLES, nonlinear=False, full=True):
     """Dictionary of arrays, one entry per cycle: set points, true sensor temperatures and heaters
     of both loops, solver diagnostics; and ``(flash, controller RAM, stack)``."""
     rows = []
-    with LinearBoard(generate(tclab.model(), at), simulated) as board:
+    set_points = [r4.set_points(t) for t in (0, 500, 1300)]
+    text = generate(tclab.model(), nonlinear, set_points)
+    with SmallBoard(text, simulated) as board:
         lab, full_lab = r4.Lab(), r4.Lab()
         y = lab.measure()
         start = [y[0], y[1], y[0], y[1]]
@@ -49,9 +51,9 @@ def run(simulated=True, cycles=r4.CYCLES, at="steady", full=True):
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("--pc", action="store_true", help="run the controller as a PC program")
-    a.add_argument("--at-start", action="store_true", help="linearize at the cold start")
+    a.add_argument("--nonlinear", action="store_true", help="pseudo-NMPC")
     args = a.parse_args()
-    c, (flash, ram, stack) = run(not args.pc, at="start" if args.at_start else "steady")
+    c, (flash, ram, stack) = run(not args.pc, nonlinear=args.nonlinear)
     print(f"{len(c['q'])} cycles, statuses: {sorted(set(c['status'].tolist()))}")
     for i in range(2):
         rms = [np.sqrt(np.mean((c[t][:, i] - c["sp"][:, i]) ** 2)) for t in ("t", "full_t")]

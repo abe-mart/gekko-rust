@@ -53,14 +53,18 @@ if out.status.has_solution() { apply(out.u) } else { safe_state() }
 
 ## Arduino Uno R3
 
-The controller above does not fit an R3. `uno_r3/` is an experiment that linearizes the same models
-instead; it fits, and controls the simulated TCLab as well as the full solver
-([docs/numerical/linear-mpc-uno-r3.md](../docs/numerical/linear-mpc-uno-r3.md)). It needs `gcc-avr`,
-`avr-libc`, `libsimavr-dev` and `libelf-dev`:
+The controller above does not fit an R3. `uno_r3/` is an experiment with two smaller ones for the same
+models, in C with an integer solver: linear models at several operating points, and pseudo-NMPC,
+which simulates the nonlinear model on the board
+([docs/numerical/small-mpc-uno-r3.md](../docs/numerical/small-mpc-uno-r3.md)). Both control the
+simulated TCLab as well as the full solver. They need `gcc-avr`, `avr-libc`, `libsimavr-dev` and
+`libelf-dev`:
 
 ```bash
-python embedded/uno_r3/build_linear.py embedded/examples/tclab.py -o controller.h
-python embedded/uno_r3/tclab_linear_loop.py
+python embedded/uno_r3/build_small.py embedded/examples/tclab.py -o controller.h --nonlinear
+python embedded/uno_r3/tclab_small_loop.py --nonlinear
+python embedded/uno_r3/compare_controllers.py       # all examples: size, time, quality
+python embedded/uno_r3/compare_small.py nonlinear   # random models against the full solver
 ```
 
 ## Before connecting a real R4 and TCLab
