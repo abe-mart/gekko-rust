@@ -28,7 +28,7 @@
  },
  "controllers": {
   "tclab/10/rti": {
-   "header": "controllers/tclab-10-rti.h",
+   "header": "controllers/tclab-10-rti.h.txt",
    "avr": {
     "flash": 20866,
     "ram": 890,
@@ -46,7 +46,7 @@
    }
   },
   "tclab/10/linear": {
-   "header": "controllers/tclab-10-linear.h",
+   "header": "controllers/tclab-10-linear.h.txt",
    "avr": {
     "flash": 15062,
     "ram": 644,
@@ -64,7 +64,7 @@
    }
   },
   "tclab/15/rti": {
-   "header": "controllers/tclab-15-rti.h",
+   "header": "controllers/tclab-15-rti.h.txt",
    "avr": {
     "flash": 23418,
     "ram": 1170,
@@ -82,7 +82,7 @@
    }
   },
   "tclab/15/linear": {
-   "header": "controllers/tclab-15-linear.h",
+   "header": "controllers/tclab-15-linear.h.txt",
    "avr": {
     "flash": 17612,
     "ram": 804,
@@ -100,7 +100,7 @@
    }
   },
   "tclab/20/rti": {
-   "header": "controllers/tclab-20-rti.h",
+   "header": "controllers/tclab-20-rti.h.txt",
    "avr": {
     "flash": 26780,
     "ram": 1450,
@@ -118,7 +118,7 @@
    }
   },
   "tclab/20/linear": {
-   "header": "controllers/tclab-20-linear.h",
+   "header": "controllers/tclab-20-linear.h.txt",
    "avr": {
     "flash": 20974,
     "ram": 964,
@@ -136,7 +136,7 @@
    }
   },
   "tclab/25/rti": {
-   "header": "controllers/tclab-25-rti.h",
+   "header": "controllers/tclab-25-rti.h.txt",
    "avr": {
     "flash": 30932,
     "ram": 1730,
@@ -154,7 +154,7 @@
    }
   },
   "tclab/25/linear": {
-   "header": "controllers/tclab-25-linear.h",
+   "header": "controllers/tclab-25-linear.h.txt",
    "avr": {
     "flash": 25124,
     "ram": 1124,
@@ -175,7 +175,7 @@
    "refused": "UnsupportedFeature: the controller does not fit: it needs 1733 bytes of RAM and a stack of at least 330, of 2048 bytes\n  hint: use fewer time steps, MV_STEP_HOR, fewer limits on variables, or method=\"linear\""
   },
   "tclab/30/linear": {
-   "header": "controllers/tclab-30-linear.h",
+   "header": "controllers/tclab-30-linear.h.txt",
    "avr": {
     "flash": 30074,
     "ram": 1284,
@@ -193,7 +193,7 @@
    }
   },
   "single_heater/10/rti": {
-   "header": "controllers/single_heater-10-rti.h",
+   "header": "controllers/single_heater-10-rti.h.txt",
    "avr": {
     "flash": 16052,
     "ram": 574,
@@ -211,7 +211,7 @@
    }
   },
   "single_heater/10/linear": {
-   "header": "controllers/single_heater-10-linear.h",
+   "header": "controllers/single_heater-10-linear.h.txt",
    "avr": {
     "flash": 11692,
     "ram": 452,
@@ -229,7 +229,7 @@
    }
   },
   "single_heater/20/rti": {
-   "header": "controllers/single_heater-20-rti.h",
+   "header": "controllers/single_heater-20-rti.h.txt",
    "avr": {
     "flash": 17894,
     "ram": 854,
@@ -247,7 +247,7 @@
    }
   },
   "single_heater/20/linear": {
-   "header": "controllers/single_heater-20-linear.h",
+   "header": "controllers/single_heater-20-linear.h.txt",
    "avr": {
     "flash": 13370,
     "ram": 612,
@@ -265,7 +265,7 @@
    }
   },
   "single_heater/30/rti": {
-   "header": "controllers/single_heater-30-rti.h",
+   "header": "controllers/single_heater-30-rti.h.txt",
    "avr": {
     "flash": 20510,
     "ram": 1134,
@@ -283,7 +283,7 @@
    }
   },
   "single_heater/30/linear": {
-   "header": "controllers/single_heater-30-linear.h",
+   "header": "controllers/single_heater-30-linear.h.txt",
    "avr": {
     "flash": 15802,
     "ram": 772,
@@ -301,7 +301,7 @@
    }
   },
   "single_heater/40/rti": {
-   "header": "controllers/single_heater-40-rti.h",
+   "header": "controllers/single_heater-40-rti.h.txt",
    "avr": {
     "flash": 23934,
     "ram": 1414,
@@ -319,7 +319,7 @@
    }
   },
   "single_heater/40/linear": {
-   "header": "controllers/single_heater-40-linear.h",
+   "header": "controllers/single_heater-40-linear.h.txt",
    "avr": {
     "flash": 19046,
     "ram": 932,
@@ -337,7 +337,7 @@
    }
   },
   "quad_tank/8/rti": {
-   "header": "controllers/quad_tank-8-rti.h",
+   "header": "controllers/quad_tank-8-rti.h.txt",
    "avr": {
     "flash": 21178,
     "ram": 820,
@@ -355,7 +355,7 @@
    }
   },
   "quad_tank/8/linear": {
-   "header": "controllers/quad_tank-8-linear.h",
+   "header": "controllers/quad_tank-8-linear.h.txt",
    "avr": {
     "flash": 15340,
     "ram": 658,
@@ -373,7 +373,7 @@
    }
   },
   "quad_tank/12/rti": {
-   "header": "controllers/quad_tank-12-rti.h",
+   "header": "controllers/quad_tank-12-rti.h.txt",
    "avr": {
     "flash": 23772,
     "ram": 1060,
@@ -391,7 +391,7 @@
    }
   },
   "quad_tank/12/linear": {
-   "header": "controllers/quad_tank-12-linear.h",
+   "header": "controllers/quad_tank-12-linear.h.txt",
    "avr": {
     "flash": 17966,
     "ram": 818,
@@ -409,7 +409,7 @@
    }
   },
   "quad_tank/16/rti": {
-   "header": "controllers/quad_tank-16-rti.h",
+   "header": "controllers/quad_tank-16-rti.h.txt",
    "avr": {
     "flash": 27144,
     "ram": 1300,
@@ -427,7 +427,7 @@
    }
   },
   "quad_tank/16/linear": {
-   "header": "controllers/quad_tank-16-linear.h",
+   "header": "controllers/quad_tank-16-linear.h.txt",
    "avr": {
     "flash": 21402,
     "ram": 978,
@@ -589,7 +589,7 @@
    }
   },
   "motor_speed/10/rti": {
-   "header": "controllers/motor_speed-10-rti.h",
+   "header": "controllers/motor_speed-10-rti.h.txt",
    "avr": {
     "flash": 15242,
     "ram": 608,
@@ -607,7 +607,7 @@
    }
   },
   "motor_speed/10/linear": {
-   "header": "controllers/motor_speed-10-linear.h",
+   "header": "controllers/motor_speed-10-linear.h.txt",
    "avr": {
     "flash": 12062,
     "ram": 526,
@@ -625,7 +625,7 @@
    }
   },
   "motor_speed/20/rti": {
-   "header": "controllers/motor_speed-20-rti.h",
+   "header": "controllers/motor_speed-20-rti.h.txt",
    "avr": {
     "flash": 18722,
     "ram": 928,
@@ -643,7 +643,7 @@
    }
   },
   "motor_speed/20/linear": {
-   "header": "controllers/motor_speed-20-linear.h",
+   "header": "controllers/motor_speed-20-linear.h.txt",
    "avr": {
     "flash": 15342,
     "ram": 766,
@@ -661,7 +661,7 @@
    }
   },
   "motor_speed/30/rti": {
-   "header": "controllers/motor_speed-30-rti.h",
+   "header": "controllers/motor_speed-30-rti.h.txt",
    "avr": {
     "flash": 24020,
     "ram": 1248,
@@ -679,7 +679,7 @@
    }
   },
   "motor_speed/30/linear": {
-   "header": "controllers/motor_speed-30-linear.h",
+   "header": "controllers/motor_speed-30-linear.h.txt",
    "avr": {
     "flash": 20438,
     "ram": 1006,

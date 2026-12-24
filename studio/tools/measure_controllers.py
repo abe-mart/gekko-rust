@@ -49,7 +49,7 @@ def small(name, steps, method):
         text = generate_header(name, steps, method)
     except gekko_rust.ModelError as e:
         return {"refused": str(e)}
-    file = f"controllers/{name}-{steps}-{method}.h"
+    file = f"controllers/{name}-{steps}-{method}.h.txt"
     (STUDIO / file).write_text(text, encoding="utf-8")
     out = {"header": file}
     try:
