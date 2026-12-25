@@ -41,6 +41,7 @@ SCENARIOS = {
         cycles=50,
         gain=[0.9, 1.05],
         rate={"h3": -0.01},  # a leak
+        floor=0.0,  # a tank can run dry, not below
         noise=[0.05, 0.05],
     ),
     "cstr": dict(
@@ -296,6 +297,8 @@ class Plant:
             self.gain[:], self.offset[:], self.rate[:], self.noise[:] = 1, 0, 0, 0
         self.exact = exact
         self.u = s.table("U0")
+        self.floor = spec.get("floor", -np.inf)
+        self.split = spec.get("split", 1)  # control cycles in one step of the model's horizon
 
     def outputs(self):
         return self.s.linearize(self.x, self.u)["c"][: self.s.ny]
@@ -309,17 +312,18 @@ class Plant:
             self.x = self.s.simulate(self.x, [self.u])[0]
             return
         real = self.gain * self.u + self.offset
-        h = self.s.h[0] / steps
+        steps //= self.split
+        h = self.s.h[0] / self.split / steps
 
         def f(x):
-            return self.s.linearize(x, real)["f"] + self.rate
+            return self.s.linearize(np.maximum(x, self.floor), real)["f"] + self.rate
 
         for _ in range(steps):
             a = f(self.x)
             b = f(self.x + h / 2 * a)
             c = f(self.x + h / 2 * b)
             d = f(self.x + h * c)
-            self.x = self.x + h / 6 * (a + 2 * b + 2 * c + d)
+            self.x = np.maximum(self.x + h / 6 * (a + 2 * b + 2 * c + d), self.floor)
 
 
 def load(name):

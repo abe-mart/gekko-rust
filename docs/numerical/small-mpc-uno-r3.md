@@ -144,6 +144,41 @@ convergence in double precision.
   lost `pendulum` and `maglev`. (Three examples changed slightly since: needless limits removed; the pendulum's
   set points were 1 m apart.)
 
+**Against well-tuned PID** (`pid_baseline.py`). The same plants, errors, noise, input limits and cycles. Every PID has a
+filtered derivative, set point weight and anti-windup. "Enhanced" adds static feedforward from the model, set
+point filters, decoupling, gains scheduled over the range, and for `ph_tank` the inverse titration curve. The
+tuning (`pid_tuning.json`) is by global optimization on simulated runs of the model with 10 % wrong inputs (5 % for
+`maglev`), with the predictive controller's own objective. RMS distance to the set points over 6 noise samples, lower
+is better; "backwards" is the same set points in reverse order:
+
+| Model | Plain PID | Enhanced PID | RTI-NMPC, R3 | Backwards: plain | enhanced | RTI-NMPC |
+|---|---|---|---|---|---|---|
+| `tclab` | 8.70 to 9.45 | 8.72 to 9.60 | 9.25 to 9.35 | 9.83 to 10.7 | 10.3 to 10.9 | 10.3 to 10.4 |
+| `quad_tank` | 1.91 to 1.94 | 1.61 to 1.63 | 1.79 | 1.86 to 1.89 | 1.63 to 1.66 | 1.87 to 1.88 |
+| `crane` | 0.805 to 0.806 | 0.818 to 0.832 | 0.839 to 0.846 | 0.726 to 0.727 | 0.702 to 0.750 | 0.762 to 0.766 |
+| `pendulum` | 0.448 to 0.453 | 0.444 to 0.451 | 0.445 to 0.457 | 0.426 to 0.431 | 0.422 to 0.432 | 0.384 to 0.396 |
+| `van_de_vusse` | 0.483 to 0.544 | 0.444 to 0.447 | 0.439 to 0.440 | 0.561 to 0.601 | 0.450 to 0.451 | 0.443 to 0.444 |
+| `ph_tank` | 0.362 to 0.368 | 0.334 to 0.342 | 0.52 to 0.62 | 0.339 to 0.348 | 0.289 to 0.294 | 0.58 to 0.63 |
+| `cstr` | 3.22 to 3.78 | 3.22 to 9.63 | 3.72 to 3.95 | 3.20 to 3.66 | 3.18 to 4.21 | 3.52 to 3.68 |
+| `maglev` | 2.39 to 2.44 | 1.97 to 1.98 | 1.06 to 1.14 | 2.21 to 2.23 | 2.24 to 2.29 | 1.24 to 1.26 |
+
+- By this number a tuned PID is a match for predictive control on most of these examples. RTI-NMPC is clearly better for
+  `maglev` at the same cycle, and PID clearly better for `ph_tank`, where 10 corrections are not enough.
+- With five times faster cycles, the enhanced PID gets 0.96 to 1.00 for `maglev` (1.22 to 1.49 backwards): as good as
+  RTI-NMPC. It did not help `pendulum`. One loop with scheduling and feedforward takes 0.3 ms on the simulated
+  chip (a separate small test program), so PID can run all of these on an R3 and RTI-NMPC cannot run the
+  three mechanical ones.
+- The RMS number hides differences. PID moves the heaters of `tclab` by about 20 % of their range per cycle, RTI-NMPC
+  by 4 %, because its reference trajectory is slow on purpose. At the end of a set point the crane's load is still up
+  to 0.16 m off with PID and 2 mm with RTI-NMPC; the pendulum's cart 0.22 m and 3 mm. PID knows no limits
+  on states: the enhanced one overfills an upper tank of `quad_tank` by 10 % of its allowed range (RTI-NMPC 4 %), and
+  exceeded the `cstr` temperature limit by 22 % in the noise sample with 9.63.
+- PID had the advantage of the tuning: 6 to 26 numbers per example found from thousands of simulated runs of the model.
+  The predictive controllers' weights were never tuned for this number.
+- The first tuning used the test's own schedule and gave better numbers that were not real: the crane's PID had learned when
+  the set point changes and drifted there early. Orders and durations are random now.
+- Not tested: set points known in advance, which predictive control can use and PID cannot.
+
 Size and time of these controllers on the simulated chip:
 
 | Model | Time between cycles | ms per cycle, median (largest; first) | Flash, KiB | RAM + stack, B |

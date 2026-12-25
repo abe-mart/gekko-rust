@@ -82,6 +82,7 @@ python embedded/uno_r3/tclab_small_loop.py --nonlinear
 python embedded/uno_r3/compare_controllers.py       # all examples: size, time, quality
 python embedded/uno_r3/compare_small.py nonlinear   # random models against the full solver
 python embedded/uno_r3/robustness.py                # model errors and noise, against full NMPC and linear MPC
+python embedded/uno_r3/pid_baseline.py              # the same against tuned PID
 ```
 
 For a real TCLab, [`uno_r3/tclab_mpc/`](uno_r3/tclab_mpc/README.md) is an Arduino sketch, ready to flash.
